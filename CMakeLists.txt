@@ -28,6 +28,7 @@ add_library(vyx-core
     src/sema/type.cpp
     src/sema/symbol_table.cpp
     src/sema/semantic.cpp
+    src/sema/module_resolver.cpp
     src/ir/ir_printer.cpp
     src/ir/lowering.cpp
     src/backend/vm/bytecode_emitter.cpp
