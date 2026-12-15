@@ -16,6 +16,7 @@ endif()
 add_library(vyx-core
     src/support/source.cpp
     src/support/utf8.cpp
+    src/support/config.cpp
     src/support/diagnostic.cpp
     src/support/version.cpp
     src/frontend/token.cpp
