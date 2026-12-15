@@ -64,11 +64,13 @@ void testBundleRoundTrip() {
 void runLexerTests();
 void runParserTests();
 void runModuleTests();
+void runStdlibTests();
 
 int main() {
     runLexerTests();
     runParserTests();
     runModuleTests();
+    runStdlibTests();
     testTypeError();
     testVmRun();
     testBundleRoundTrip();
