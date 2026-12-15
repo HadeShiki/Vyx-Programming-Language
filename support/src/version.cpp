@@ -1,8 +1,8 @@
-#include "support/version.hpp"
+#include "vyx/support/version.hpp"
 #include "vyx/vyx.h"
 #include "vyx/vyx.hpp"
 
-#include "driver/driver.hpp"
+#include "vyx/driver/driver.hpp"
 
 namespace vyx {
 
