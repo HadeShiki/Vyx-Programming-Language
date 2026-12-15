@@ -1,0 +1,112 @@
+#pragma once
+
+#include "vyx/support/source.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace vyx::ast {
+
+struct BaseExpr {
+    SourceLocation location;
+    virtual ~BaseExpr() = default;
+};
+
+struct LiteralExpr : BaseExpr {
+    std::variant<std::monostate, bool, std::int64_t, double, std::string> value;
+};
+
+struct IdentifierExpr : BaseExpr {
+    std::string name;
+    int resolvedSlot = -1;
+};
+
+struct UnaryExpr : BaseExpr {
+    std::string op;
+    std::unique_ptr<BaseExpr> operand;
+};
+
+struct BinaryExpr : BaseExpr {
+    std::string op;
+    std::unique_ptr<BaseExpr> left;
+    std::unique_ptr<BaseExpr> right;
+};
+
+struct CallExpr : BaseExpr {
+    std::string callee;
+    std::vector<std::unique_ptr<BaseExpr>> arguments;
+    int resolvedFunction = -1;
+};
+
+struct BaseStmt {
+    SourceLocation location;
+    virtual ~BaseStmt() = default;
+};
+
+struct BlockStmt;
+
+struct LetStmt : BaseStmt {
+    std::string name;
+    SourceLocation nameLocation;
+    std::optional<std::string> annotation;
+    std::unique_ptr<BaseExpr> initializer;
+    int slot = -1;
+};
+
+struct AssignStmt : BaseStmt {
+    std::string name;
+    SourceLocation nameLocation;
+    std::unique_ptr<BaseExpr> value;
+    int resolvedSlot = -1;
+};
+
+struct ExprStmt : BaseStmt {
+    std::unique_ptr<BaseExpr> expression;
+};
+
+struct ReturnStmt : BaseStmt {
+    std::unique_ptr<BaseExpr> value;
+};
+
+struct IfStmt : BaseStmt {
+    std::unique_ptr<BaseExpr> condition;
+    std::unique_ptr<BlockStmt> thenBranch;
+    std::unique_ptr<BlockStmt> elseBranch;
+};
+
+struct ImportStmt : BaseStmt {
+    std::string path;
+    SourceLocation pathLocation;
+};
+
+struct BlockStmt : BaseStmt {
+    std::vector<std::unique_ptr<BaseStmt>> statements;
+};
+
+struct Parameter {
+    std::string name;
+    std::optional<std::string> annotation;
+    SourceLocation location;
+};
+
+struct FunctionDecl {
+    std::string name;
+    SourceLocation location;
+    std::string returnAnnotation;
+    std::vector<Parameter> parameters;
+    std::unique_ptr<BlockStmt> body;
+    int index = -1;
+    int maxSlots = 0;
+};
+
+struct Module {
+    std::vector<FunctionDecl> functions;
+    std::vector<std::unique_ptr<BaseStmt>> statements;
+    int maxSlots = 0;
+};
+
+}

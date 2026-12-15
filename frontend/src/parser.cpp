@@ -1,0 +1,387 @@
+#include "vyx/frontend/parser.hpp"
+#include "vyx/frontend/lexer.hpp"
+
+#include <cstdlib>
+
+namespace vyx {
+
+Parser::Parser(std::vector<Token> tokens, DiagnosticEngine& diagnostics)
+    : tokens_(std::move(tokens)), diagnostics_(diagnostics) {}
+
+const Token& Parser::peek() const {
+    return tokens_[current_];
+}
+
+const Token& Parser::previous() const {
+    return tokens_[current_ - 1];
+}
+
+Token Parser::advance() {
+    Token token = tokens_[current_];
+    if (current_ + 1 < tokens_.size()) ++current_;
+    return token;
+}
+
+bool Parser::check(TokenKind kind) const {
+    return peek().kind == kind;
+}
+
+bool Parser::match(TokenKind kind) {
+    if (!check(kind)) return false;
+    advance();
+    return true;
+}
+
+Token Parser::matchOrError(TokenKind kind, const char* message) {
+    if (check(kind)) return advance();
+    errorAt(peek(), message);
+    return peek();
+}
+
+void Parser::synchronize() {
+    advance();
+    while (!check(TokenKind::End)) {
+        if (previous().kind == TokenKind::Semi) return;
+        switch (peek().kind) {
+        case TokenKind::Let:
+        case TokenKind::Fn:
+        case TokenKind::Return:
+        case TokenKind::If:
+            return;
+        default:
+            break;
+        }
+        advance();
+    }
+}
+
+void Parser::errorAt(const Token& token, const std::string& message) {
+    hadError_ = true;
+    diagnostics_.error(token.location, message);
+}
+
+ast::Module Parser::parseModule() {
+    ast::Module module;
+    while (!check(TokenKind::End)) {
+        if (check(TokenKind::Fn)) {
+            module.functions.push_back(parseFunction());
+        } else {
+            auto stmt = parseStatement();
+            if (stmt) module.statements.push_back(std::move(stmt));
+        }
+        if (hadError_) synchronize();
+    }
+    return module;
+}
+
+std::string Parser::parseTypeName() {
+    Token token = matchOrError(TokenKind::Identifier, "expected a type name");
+    return std::string(token.lexeme);
+}
+
+ast::FunctionDecl Parser::parseFunction() {
+    Token keyword = advance();
+    ast::FunctionDecl fn;
+    fn.location = keyword.location;
+    Token name = matchOrError(TokenKind::Identifier, "expected a function name");
+    fn.name = std::string(name.lexeme);
+    fn.location = name.location;
+    matchOrError(TokenKind::LParen, "expected '(' after function name");
+    if (!check(TokenKind::RParen)) {
+        while (true) {
+            Token paramName = matchOrError(TokenKind::Identifier, "expected a parameter name");
+            ast::Parameter parameter;
+            parameter.name = std::string(paramName.lexeme);
+            parameter.location = paramName.location;
+            if (match(TokenKind::Colon)) {
+                parameter.annotation = parseTypeName();
+            }
+            fn.parameters.push_back(std::move(parameter));
+            if (!match(TokenKind::Comma)) break;
+        }
+    }
+    matchOrError(TokenKind::RParen, "expected ')' after parameters");
+    if (match(TokenKind::Colon)) {
+        fn.returnAnnotation = parseTypeName();
+    }
+    fn.body = parseBlock();
+    return fn;
+}
+
+std::unique_ptr<ast::BlockStmt> Parser::parseBlock() {
+    Token open = matchOrError(TokenKind::LBrace, "expected '{'");
+    auto block = std::make_unique<ast::BlockStmt>();
+    block->location = open.location;
+    while (!check(TokenKind::RBrace) && !check(TokenKind::End)) {
+        auto stmt = parseStatement();
+        if (stmt) block->statements.push_back(std::move(stmt));
+        if (hadError_) synchronize();
+    }
+    matchOrError(TokenKind::RBrace, "expected '}'");
+    return block;
+}
+
+std::unique_ptr<ast::BaseStmt> Parser::parseLet() {
+    Token keyword = advance();
+    Token nameTok = matchOrError(TokenKind::Identifier, "expected a variable name after 'let'");
+    auto stmt = std::make_unique<ast::LetStmt>();
+    stmt->location = keyword.location;
+    stmt->name = std::string(nameTok.lexeme);
+    stmt->nameLocation = nameTok.location;
+    if (match(TokenKind::Colon)) {
+        stmt->annotation = parseTypeName();
+    }
+    matchOrError(TokenKind::Equal, "expected '=' in variable declaration");
+    stmt->initializer = parseExpression();
+    match(TokenKind::Semi);
+    return stmt;
+}
+
+std::unique_ptr<ast::BaseStmt> Parser::parseImport() {
+    Token keyword = advance();
+    Token pathTok = matchOrError(TokenKind::StringLiteral, "expected a string literal after 'import'");
+    auto stmt = std::make_unique<ast::ImportStmt>();
+    stmt->location = keyword.location;
+    stmt->path = vyx::Lexer::decodeString(pathTok.lexeme);
+    stmt->pathLocation = pathTok.location;
+    matchOrError(TokenKind::Semi, "expected ';' after import path");
+    return stmt;
+}
+
+std::unique_ptr<ast::BaseStmt> Parser::parseReturn() {
+    Token keyword = advance();
+    auto stmt = std::make_unique<ast::ReturnStmt>();
+    stmt->location = keyword.location;
+    if (!check(TokenKind::Semi)) {
+        stmt->value = parseExpression();
+    }
+    match(TokenKind::Semi);
+    return stmt;
+}
+
+std::unique_ptr<ast::BaseStmt> Parser::parseIf() {
+    Token keyword = advance();
+    auto stmt = std::make_unique<ast::IfStmt>();
+    stmt->location = keyword.location;
+    matchOrError(TokenKind::LParen, "expected '(' after 'if'");
+    stmt->condition = parseExpression();
+    matchOrError(TokenKind::RParen, "expected ')' after if condition");
+    stmt->thenBranch = parseBlock();
+    if (match(TokenKind::Else)) {
+        stmt->elseBranch = parseBlock();
+    }
+    return stmt;
+}
+
+std::unique_ptr<ast::BaseStmt> Parser::parseStatement() {
+    if (check(TokenKind::Let)) return parseLet();
+    if (check(TokenKind::Import)) return parseImport();
+    if (check(TokenKind::Return)) return parseReturn();
+    if (check(TokenKind::If)) return parseIf();
+    if (check(TokenKind::LBrace)) return parseBlock();
+    if (check(TokenKind::Identifier) && current_ + 1 < tokens_.size() && tokens_[current_ + 1].kind == TokenKind::Equal) {
+        Token nameTok = advance();
+        advance();
+        auto stmt = std::make_unique<ast::AssignStmt>();
+        stmt->location = nameTok.location;
+        stmt->name = std::string(nameTok.lexeme);
+        stmt->nameLocation = nameTok.location;
+        stmt->value = parseExpression();
+        match(TokenKind::Semi);
+        return stmt;
+    }
+    auto stmt = std::make_unique<ast::ExprStmt>();
+    stmt->location = peek().location;
+    stmt->expression = parseExpression();
+    match(TokenKind::Semi);
+    return stmt;
+}
+
+std::unique_ptr<ast::BaseExpr> Parser::parseExpression() {
+    return parseOr();
+}
+
+std::unique_ptr<ast::BaseExpr> Parser::parseOr() {
+    auto left = parseAnd();
+    while (match(TokenKind::OrOr)) {
+        Token op = previous();
+        auto expr = std::make_unique<ast::BinaryExpr>();
+        expr->location = op.location;
+        expr->op = std::string(op.lexeme);
+        expr->left = std::move(left);
+        expr->right = parseAnd();
+        left = std::move(expr);
+    }
+    return left;
+}
+
+std::unique_ptr<ast::BaseExpr> Parser::parseAnd() {
+    auto left = parseEquality();
+    while (match(TokenKind::AndAnd)) {
+        Token op = previous();
+        auto expr = std::make_unique<ast::BinaryExpr>();
+        expr->location = op.location;
+        expr->op = std::string(op.lexeme);
+        expr->left = std::move(left);
+        expr->right = parseEquality();
+        left = std::move(expr);
+    }
+    return left;
+}
+
+std::unique_ptr<ast::BaseExpr> Parser::parseEquality() {
+    auto left = parseComparison();
+    while (check(TokenKind::EqualEqual) || check(TokenKind::BangEqual)) {
+        Token op = advance();
+        auto expr = std::make_unique<ast::BinaryExpr>();
+        expr->location = op.location;
+        expr->op = std::string(op.lexeme);
+        expr->left = std::move(left);
+        expr->right = parseComparison();
+        left = std::move(expr);
+    }
+    return left;
+}
+
+std::unique_ptr<ast::BaseExpr> Parser::parseComparison() {
+    auto left = parseTerm();
+    while (check(TokenKind::Lt) || check(TokenKind::Gt) || check(TokenKind::LtEqual) || check(TokenKind::GtEqual)) {
+        Token op = advance();
+        auto expr = std::make_unique<ast::BinaryExpr>();
+        expr->location = op.location;
+        expr->op = std::string(op.lexeme);
+        expr->left = std::move(left);
+        expr->right = parseTerm();
+        left = std::move(expr);
+    }
+    return left;
+}
+
+std::unique_ptr<ast::BaseExpr> Parser::parseTerm() {
+    auto left = parseFactor();
+    while (check(TokenKind::Plus) || check(TokenKind::Minus)) {
+        Token op = advance();
+        auto expr = std::make_unique<ast::BinaryExpr>();
+        expr->location = op.location;
+        expr->op = std::string(op.lexeme);
+        expr->left = std::move(left);
+        expr->right = parseFactor();
+        left = std::move(expr);
+    }
+    return left;
+}
+
+std::unique_ptr<ast::BaseExpr> Parser::parseFactor() {
+    auto left = parseUnary();
+    while (check(TokenKind::Star) || check(TokenKind::Slash) || check(TokenKind::Percent)) {
+        Token op = advance();
+        auto expr = std::make_unique<ast::BinaryExpr>();
+        expr->location = op.location;
+        expr->op = std::string(op.lexeme);
+        expr->left = std::move(left);
+        expr->right = parseUnary();
+        left = std::move(expr);
+    }
+    return left;
+}
+
+std::unique_ptr<ast::BaseExpr> Parser::parseUnary() {
+    if (check(TokenKind::Bang) || check(TokenKind::Minus)) {
+        Token op = advance();
+        auto expr = std::make_unique<ast::UnaryExpr>();
+        expr->location = op.location;
+        expr->op = std::string(op.lexeme);
+        expr->operand = parseUnary();
+        return expr;
+    }
+    return parseCall();
+}
+
+std::unique_ptr<ast::BaseExpr> Parser::parseCall() {
+    if (check(TokenKind::Identifier) && current_ + 1 < tokens_.size() && tokens_[current_ + 1].kind == TokenKind::LParen) {
+        Token nameTok = advance();
+        advance();
+        auto expr = std::make_unique<ast::CallExpr>();
+        expr->location = nameTok.location;
+        expr->callee = std::string(nameTok.lexeme);
+        if (!check(TokenKind::RParen)) {
+            while (true) {
+                expr->arguments.push_back(parseExpression());
+                if (!match(TokenKind::Comma)) break;
+            }
+        }
+        matchOrError(TokenKind::RParen, "expected ')' after arguments");
+        return expr;
+    }
+    return parsePrimary();
+}
+
+std::unique_ptr<ast::BaseExpr> Parser::parsePrimary() {
+    Token token = peek();
+    switch (token.kind) {
+    case TokenKind::IntLiteral: {
+        advance();
+        auto expr = std::make_unique<ast::LiteralExpr>();
+        expr->location = token.location;
+        expr->value = static_cast<std::int64_t>(std::atoll(std::string(token.lexeme).c_str()));
+        return expr;
+    }
+    case TokenKind::FloatLiteral: {
+        advance();
+        auto expr = std::make_unique<ast::LiteralExpr>();
+        expr->location = token.location;
+        expr->value = std::atof(std::string(token.lexeme).c_str());
+        return expr;
+    }
+    case TokenKind::StringLiteral: {
+        advance();
+        auto expr = std::make_unique<ast::LiteralExpr>();
+        expr->location = token.location;
+        expr->value = Lexer::decodeString(token.lexeme);
+        return expr;
+    }
+    case TokenKind::True: {
+        advance();
+        auto expr = std::make_unique<ast::LiteralExpr>();
+        expr->location = token.location;
+        expr->value = true;
+        return expr;
+    }
+    case TokenKind::False: {
+        advance();
+        auto expr = std::make_unique<ast::LiteralExpr>();
+        expr->location = token.location;
+        expr->value = false;
+        return expr;
+    }
+    case TokenKind::Nil: {
+        advance();
+        auto expr = std::make_unique<ast::LiteralExpr>();
+        expr->location = token.location;
+        expr->value = std::monostate{};
+        return expr;
+    }
+    case TokenKind::Identifier: {
+        advance();
+        auto expr = std::make_unique<ast::IdentifierExpr>();
+        expr->location = token.location;
+        expr->name = std::string(token.lexeme);
+        return expr;
+    }
+    case TokenKind::LParen: {
+        advance();
+        auto expr = parseExpression();
+        matchOrError(TokenKind::RParen, "expected ')' after expression");
+        return expr;
+    }
+    default:
+        errorAt(token, "expected an expression");
+        advance();
+        auto expr = std::make_unique<ast::LiteralExpr>();
+        expr->location = token.location;
+        expr->value = std::monostate{};
+        return expr;
+    }
+}
+
+}

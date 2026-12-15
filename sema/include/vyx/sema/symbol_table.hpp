@@ -1,0 +1,37 @@
+#pragma once
+
+#include "vyx/sema/type.hpp"
+#include "vyx/support/source.hpp"
+
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace vyx {
+
+struct Symbol {
+    std::string name;
+    Type type;
+    int slot = -1;
+    SourceLocation location;
+};
+
+class SymbolTable {
+public:
+    void pushScope();
+    void popScope();
+    int declare(const std::string& name, Type type, SourceLocation location);
+    std::optional<Symbol> lookup(const std::string& name) const;
+    int nextSlot() const { return nextSlot_; }
+    int maxSlots() const { return maxSlots_; }
+
+private:
+    bool visibleInCurrentScope(const std::string& name) const;
+
+    std::vector<std::unordered_map<std::string, Symbol>> scopes_;
+    int nextSlot_ = 0;
+    int maxSlots_ = 0;
+};
+
+}

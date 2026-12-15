@@ -1,0 +1,34 @@
+#include "vyx/sema/symbol_table.hpp"
+
+namespace vyx {
+
+void SymbolTable::pushScope() {
+    scopes_.emplace_back();
+}
+
+void SymbolTable::popScope() {
+    if (!scopes_.empty()) scopes_.pop_back();
+}
+
+bool SymbolTable::visibleInCurrentScope(const std::string& name) const {
+    if (scopes_.empty()) return false;
+    return scopes_.back().find(name) != scopes_.back().end();
+}
+
+int SymbolTable::declare(const std::string& name, Type type, SourceLocation location) {
+    if (scopes_.empty()) pushScope();
+    int slot = nextSlot_++;
+    if (slot + 1 > maxSlots_) maxSlots_ = slot + 1;
+    scopes_.back()[name] = Symbol{name, type, slot, location};
+    return slot;
+}
+
+std::optional<Symbol> SymbolTable::lookup(const std::string& name) const {
+    for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it) {
+        auto found = it->find(name);
+        if (found != it->end()) return found->second;
+    }
+    return std::nullopt;
+}
+
+}
