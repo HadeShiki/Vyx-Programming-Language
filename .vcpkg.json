@@ -1,0 +1,12 @@
+{
+  "name": "vyx",
+  "version-string": "0.1.0",
+  "dependencies": [
+    "llvm-core",
+    "lld",
+    "tomlplusplus",
+    "tl-expected",
+    "doctest",
+    "tsl-robin-map"
+  ]
+}
