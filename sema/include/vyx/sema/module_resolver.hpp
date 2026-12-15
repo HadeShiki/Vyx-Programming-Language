@@ -1,8 +1,8 @@
 #pragma once
 
-#include "backend/vm/bytecode.hpp"
-#include "frontend/ast.hpp"
-#include "support/diagnostic.hpp"
+#include "vyx/vm/bytecode.hpp"
+#include "vyx/frontend/ast.hpp"
+#include "vyx/support/diagnostic.hpp"
 
 #include <string>
 #include <unordered_map>
