@@ -1,19 +1,19 @@
-#include "driver/driver.hpp"
+#include "vyx/driver/driver.hpp"
 
-#include "backend/llvm/llvm_emitter.hpp"
-#include "backend/vm/bytecode_emitter.hpp"
-#include "backend/vm/bundle.hpp"
-#include "backend/vm/vm.hpp"
-#include "frontend/ast_printer.hpp"
-#include "frontend/lexer.hpp"
-#include "frontend/parser.hpp"
-#include "ir/ir_printer.hpp"
-#include "ir/lowering.hpp"
-#include "sema/module_resolver.hpp"
-#include "sema/semantic.hpp"
-#include "support/diagnostic.hpp"
-#include "support/source.hpp"
-#include "support/version.hpp"
+#include "vyx/llvm/llvm_emitter.hpp"
+#include "vyx/vm/bytecode_emitter.hpp"
+#include "vyx/vm/bundle.hpp"
+#include "vyx/vm/vm.hpp"
+#include "vyx/frontend/ast_printer.hpp"
+#include "vyx/frontend/lexer.hpp"
+#include "vyx/frontend/parser.hpp"
+#include "vyx/ir/ir_printer.hpp"
+#include "vyx/ir/lowering.hpp"
+#include "vyx/sema/module_resolver.hpp"
+#include "vyx/sema/semantic.hpp"
+#include "vyx/support/diagnostic.hpp"
+#include "vyx/support/source.hpp"
+#include "vyx/support/version.hpp"
 
 #include <fstream>
 #include <iostream>
@@ -101,6 +101,7 @@ std::optional<Pipeline> runFrontEnd(const std::string& path, bool withSema) {
 int commandRun(const std::string& path) {
     ModuleResolver resolver({"."});
     resolver.addSearchPath(".");
+    resolver.addSearchPath("stdlib/");
     std::string error;
     vm::BytecodeModule bytecode = resolver.loadProgram(path, error);
     if (bytecode.functions.empty() && !error.empty()) {
@@ -118,6 +119,7 @@ int commandRun(const std::string& path) {
 int commandBuild(const std::string& path, const std::optional<std::string>& output) {
     ModuleResolver resolver({"."});
     resolver.addSearchPath(".");
+    resolver.addSearchPath("stdlib/");
     std::string error;
     vm::BytecodeModule bytecode = resolver.loadProgram(path, error);
     if (bytecode.functions.empty() && !error.empty()) {
