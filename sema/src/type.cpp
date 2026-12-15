@@ -36,6 +36,11 @@ std::string typeName(TypeKind kind) {
     return "?";
 }
 
+std::string typeName(const Type& type) {
+    if (!type.name.empty()) return type.name;
+    return typeName(type.kind);
+}
+
 bool isNumeric(TypeKind kind) {
     return kind == TypeKind::Int || kind == TypeKind::Float;
 }

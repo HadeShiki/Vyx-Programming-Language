@@ -27,6 +27,7 @@ struct Type {
 Type typeFromName(std::string_view name);
 bool isKnownTypeName(std::string_view name);
 std::string typeName(TypeKind kind);
+std::string typeName(const Type& type);
 bool isNumeric(TypeKind kind);
 bool isAssignableTo(const Type& from, const Type& to);
 
