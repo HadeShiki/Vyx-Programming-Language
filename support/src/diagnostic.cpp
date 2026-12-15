@@ -1,4 +1,4 @@
-#include "support/diagnostic.hpp"
+#include "vyx/support/diagnostic.hpp"
 
 #include <sstream>
 
