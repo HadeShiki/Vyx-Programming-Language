@@ -102,6 +102,10 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
         if (ifStmt->elseBranch) analyzeBlock(*ifStmt->elseBranch, table, inFunction);
         return;
     }
+    if (auto* imp = dynamic_cast<ast::ImportStmt*>(&stmt)) {
+        (void)imp;
+        return;
+    }
     if (auto* block = dynamic_cast<ast::BlockStmt*>(&stmt)) {
         analyzeBlock(*block, table, inFunction);
         return;
