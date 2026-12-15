@@ -1,4 +1,4 @@
-#include "sema/semantic.hpp"
+#include "vyx/sema/semantic.hpp"
 
 namespace vyx {
 

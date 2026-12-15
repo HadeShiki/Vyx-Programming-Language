@@ -1,8 +1,8 @@
 #pragma once
 
-#include "frontend/ast.hpp"
-#include "sema/symbol_table.hpp"
-#include "support/diagnostic.hpp"
+#include "vyx/frontend/ast.hpp"
+#include "vyx/sema/symbol_table.hpp"
+#include "vyx/support/diagnostic.hpp"
 
 #include <unordered_map>
 
