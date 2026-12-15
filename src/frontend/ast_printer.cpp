@@ -72,6 +72,10 @@ void printStmt(const ast::BaseStmt& stmt, std::ostringstream& out, int depth) {
         if (ret->value) printExpr(*ret->value, out, depth + 1);
         return;
     }
+    if (const auto* imp = dynamic_cast<const ast::ImportStmt*>(&stmt)) {
+        out << "import \"" << imp->path << "\"\n";
+        return;
+    }
     if (const auto* ifStmt = dynamic_cast<const ast::IfStmt*>(&stmt)) {
         out << "if\n";
         printExpr(*ifStmt->condition, out, depth + 1);

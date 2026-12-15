@@ -78,6 +78,11 @@ struct IfStmt : BaseStmt {
     std::unique_ptr<BlockStmt> elseBranch;
 };
 
+struct ImportStmt : BaseStmt {
+    std::string path;
+    SourceLocation pathLocation;
+};
+
 struct BlockStmt : BaseStmt {
     std::vector<std::unique_ptr<BaseStmt>> statements;
 };
