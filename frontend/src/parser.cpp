@@ -1,5 +1,5 @@
-#include "frontend/parser.hpp"
-#include "frontend/lexer.hpp"
+#include "vyx/frontend/parser.hpp"
+#include "vyx/frontend/lexer.hpp"
 
 #include <cstdlib>
 
