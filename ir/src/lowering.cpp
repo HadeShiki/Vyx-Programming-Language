@@ -1,4 +1,4 @@
-#include "ir/lowering.hpp"
+#include "vyx/ir/lowering.hpp"
 
 #include <unordered_map>
 
