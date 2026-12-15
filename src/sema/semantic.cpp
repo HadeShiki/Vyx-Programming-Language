@@ -1,0 +1,191 @@
+#include "sema/semantic.hpp"
+
+namespace vyx {
+
+SemanticAnalyzer::SemanticAnalyzer(DiagnosticEngine& diagnostics) : diagnostics_(diagnostics) {}
+
+Type SemanticAnalyzer::declaredType(const std::optional<std::string>& annotation, SourceLocation location) {
+    if (!annotation) return Type{TypeKind::Unknown, "auto"};
+    if (!isKnownTypeName(*annotation)) {
+        diagnostics_.error(location, "unknown type '" + *annotation + "'");
+        return Type{TypeKind::Unknown, *annotation};
+    }
+    return typeFromName(*annotation);
+}
+
+void SemanticAnalyzer::checkAssignable(const Type& from, const Type& to, SourceLocation location, const std::string& what) {
+    if (!isAssignableTo(from, to)) {
+        diagnostics_.error(location, "cannot assign " + typeName(from.kind) + " to " + what + " of type " + typeName(to.kind));
+    }
+}
+
+bool SemanticAnalyzer::analyze(ast::Module& module) {
+    for (std::size_t i = 0; i < module.functions.size(); ++i) {
+        ast::FunctionDecl& fn = module.functions[i];
+        fn.index = static_cast<int>(i);
+        if (functions_.find(fn.name) != functions_.end()) {
+            diagnostics_.error(fn.location, "duplicate function '" + fn.name + "'");
+        }
+        functions_[fn.name] = static_cast<int>(i);
+    }
+
+    for (ast::FunctionDecl& fn : module.functions) {
+        SymbolTable table;
+        table.pushScope();
+        for (ast::Parameter& parameter : fn.parameters) {
+            Type paramType = declaredType(parameter.annotation, parameter.location);
+            parameter.annotation = typeName(paramType.kind) == "auto" ? std::nullopt : std::optional<std::string>(typeName(paramType.kind));
+            table.declare(parameter.name, paramType, parameter.location);
+        }
+        if (fn.body) analyzeBlock(*fn.body, table, true);
+        fn.maxSlots = table.maxSlots();
+        if (fn.returnAnnotation == "void" && fn.body) {
+            // fallthrough return is fine for void functions
+        } else if (!fn.returnAnnotation.empty() && fn.returnAnnotation != "auto") {
+            Type expected = declaredType(fn.returnAnnotation, fn.location);
+            (void)expected;
+        }
+    }
+
+    SymbolTable table;
+    table.pushScope();
+    for (auto& stmt : module.statements) analyzeStmt(*stmt, table, false);
+    module.maxSlots = table.maxSlots();
+    return !diagnostics_.hasErrors();
+}
+
+void SemanticAnalyzer::analyzeBlock(ast::BlockStmt& block, SymbolTable& table, bool inFunction) {
+    table.pushScope();
+    for (auto& stmt : block.statements) analyzeStmt(*stmt, table, inFunction);
+    table.popScope();
+}
+
+void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool inFunction) {
+    if (auto* letStmt = dynamic_cast<ast::LetStmt*>(&stmt)) {
+        Type declared = declaredType(letStmt->annotation, letStmt->nameLocation);
+        Type initType = letStmt->initializer ? typeOf(*letStmt->initializer, table) : Type{TypeKind::Nil, "nil"};
+        if (letStmt->annotation) checkAssignable(initType, declared, letStmt->location, "variable '" + letStmt->name + "'");
+        Type varType = declared.kind == TypeKind::Unknown ? initType : declared;
+        if (auto existing = table.lookup(letStmt->name); existing && existing->location.line == letStmt->nameLocation.line) {
+            diagnostics_.warning(letStmt->nameLocation, "variable '" + letStmt->name + "' shadows an earlier declaration");
+        }
+        letStmt->slot = table.declare(letStmt->name, varType, letStmt->nameLocation);
+        return;
+    }
+    if (auto* assign = dynamic_cast<ast::AssignStmt*>(&stmt)) {
+        Type valueType = typeOf(*assign->value, table);
+        auto symbol = table.lookup(assign->name);
+        if (!symbol) {
+            diagnostics_.error(assign->nameLocation, "undefined variable '" + assign->name + "'");
+            assign->resolvedSlot = -1;
+            return;
+        }
+        assign->resolvedSlot = symbol->slot;
+        checkAssignable(valueType, symbol->type, assign->location, "variable '" + assign->name + "'");
+        return;
+    }
+    if (auto* exprStmt = dynamic_cast<ast::ExprStmt*>(&stmt)) {
+        (void)typeOf(*exprStmt->expression, table);
+        return;
+    }
+    if (auto* ret = dynamic_cast<ast::ReturnStmt*>(&stmt)) {
+        if (!inFunction) diagnostics_.error(ret->location, "'return' outside a function");
+        if (ret->value) (void)typeOf(*ret->value, table);
+        return;
+    }
+    if (auto* ifStmt = dynamic_cast<ast::IfStmt*>(&stmt)) {
+        Type cond = typeOf(*ifStmt->condition, table);
+        if (cond.kind != TypeKind::Unknown && cond.kind != TypeKind::Bool) {
+            diagnostics_.error(ifStmt->condition->location, "if condition must be bool, got " + typeName(cond.kind));
+        }
+        if (ifStmt->thenBranch) analyzeBlock(*ifStmt->thenBranch, table, inFunction);
+        if (ifStmt->elseBranch) analyzeBlock(*ifStmt->elseBranch, table, inFunction);
+        return;
+    }
+    if (auto* block = dynamic_cast<ast::BlockStmt*>(&stmt)) {
+        analyzeBlock(*block, table, inFunction);
+        return;
+    }
+}
+
+Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
+    if (auto* literal = dynamic_cast<ast::LiteralExpr*>(&expr)) {
+        if (std::holds_alternative<std::monostate>(literal->value)) return Type{TypeKind::Nil, "nil"};
+        if (std::holds_alternative<bool>(literal->value)) return Type{TypeKind::Bool, "bool"};
+        if (std::holds_alternative<std::int64_t>(literal->value)) return Type{TypeKind::Int, "i64"};
+        if (std::holds_alternative<double>(literal->value)) return Type{TypeKind::Float, "f64"};
+        return Type{TypeKind::String, "string"};
+    }
+    if (auto* ident = dynamic_cast<ast::IdentifierExpr*>(&expr)) {
+        auto symbol = table.lookup(ident->name);
+        if (!symbol) {
+            diagnostics_.error(ident->location, "undefined variable '" + ident->name + "'");
+            ident->resolvedSlot = -1;
+            return Type{TypeKind::Unknown, "auto"};
+        }
+        ident->resolvedSlot = symbol->slot;
+        return symbol->type;
+    }
+    if (auto* unary = dynamic_cast<ast::UnaryExpr*>(&expr)) {
+        Type operand = typeOf(*unary->operand, table);
+        if (unary->op == "!") {
+            if (operand.kind != TypeKind::Unknown && operand.kind != TypeKind::Bool) {
+                diagnostics_.error(unary->location, "operator '!' needs a bool operand");
+            }
+            return Type{TypeKind::Bool, "bool"};
+        }
+        if (!isNumeric(operand.kind) && operand.kind != TypeKind::Unknown) {
+            diagnostics_.error(unary->location, "unary '-' needs a numeric operand");
+        }
+        return operand;
+    }
+    if (auto* binary = dynamic_cast<ast::BinaryExpr*>(&expr)) {
+        Type left = typeOf(*binary->left, table);
+        Type right = typeOf(*binary->right, table);
+        const std::string& op = binary->op;
+        if (op == "&&" || op == "||") {
+            if ((left.kind != TypeKind::Unknown && left.kind != TypeKind::Bool) || (right.kind != TypeKind::Unknown && right.kind != TypeKind::Bool)) {
+                diagnostics_.error(binary->location, "operator '" + op + "' needs bool operands");
+            }
+            return Type{TypeKind::Bool, "bool"};
+        }
+        if (op == "==" || op == "!=") return Type{TypeKind::Bool, "bool"};
+        if (op == "<" || op == ">" || op == "<=" || op == ">=") {
+            if (!isNumeric(left.kind) && !isNumeric(right.kind) && left.kind != TypeKind::Unknown && right.kind != TypeKind::Unknown) {
+                diagnostics_.error(binary->location, "operator '" + op + "' needs numeric operands");
+            }
+            return Type{TypeKind::Bool, "bool"};
+        }
+        if (op == "+" && left.kind == TypeKind::String && right.kind == TypeKind::String) {
+            return Type{TypeKind::String, "string"};
+        }
+        if (isNumeric(left.kind) && isNumeric(right.kind)) {
+            if (left.kind == TypeKind::Float || right.kind == TypeKind::Float) return Type{TypeKind::Float, "f64"};
+            return Type{TypeKind::Int, "i64"};
+        }
+        if (left.kind == TypeKind::Unknown || right.kind == TypeKind::Unknown) return Type{TypeKind::Unknown, "auto"};
+        diagnostics_.error(binary->location, "operator '" + op + "' cannot be used on " + typeName(left.kind) + " and " + typeName(right.kind));
+        return Type{TypeKind::Unknown, "auto"};
+    }
+    if (auto* call = dynamic_cast<ast::CallExpr*>(&expr)) {
+        for (auto& arg : call->arguments) (void)typeOf(*arg, table);
+        if (call->callee == "print") {
+            if (call->arguments.size() != 1) {
+                diagnostics_.error(call->location, "print expects exactly one argument");
+            }
+            call->resolvedFunction = -1;
+            return Type{TypeKind::Void, "void"};
+        }
+        auto found = functions_.find(call->callee);
+        if (found == functions_.end()) {
+            diagnostics_.error(call->location, "undefined function '" + call->callee + "'");
+            call->resolvedFunction = -1;
+            return Type{TypeKind::Unknown, "auto"};
+        }
+        call->resolvedFunction = found->second;
+        return Type{TypeKind::Unknown, "auto"};
+    }
+    return Type{TypeKind::Unknown, "auto"};
+}
+
+}

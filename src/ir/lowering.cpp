@@ -1,0 +1,216 @@
+#include "ir/lowering.hpp"
+
+#include <unordered_map>
+
+namespace vyx {
+namespace {
+
+struct FunctionLowerer {
+    ir::Function fn;
+    int nextRegister = 0;
+
+    int fresh() { return nextRegister++; }
+
+    int emit(ir::Inst inst) {
+        fn.code.push_back(inst);
+        return static_cast<int>(fn.code.size()) - 1;
+    }
+
+    int lowerExpr(const ast::BaseExpr& expr) {
+        if (const auto* literal = dynamic_cast<const ast::LiteralExpr*>(&expr)) {
+            int dst = fresh();
+            ir::Inst inst;
+            inst.opcode = ir::Opcode::Constant;
+            inst.dst = dst;
+            inst.constant = literal->value;
+            emit(inst);
+            return dst;
+        }
+        if (const auto* ident = dynamic_cast<const ast::IdentifierExpr*>(&expr)) {
+            int dst = fresh();
+            ir::Inst inst;
+            inst.opcode = ir::Opcode::Load;
+            inst.dst = dst;
+            inst.src1 = ident->resolvedSlot;
+            emit(inst);
+            return dst;
+        }
+        if (const auto* unary = dynamic_cast<const ast::UnaryExpr*>(&expr)) {
+            int operand = lowerExpr(*unary->operand);
+            int dst = fresh();
+            ir::Inst inst;
+            inst.opcode = unary->op == "!" ? ir::Opcode::Not : ir::Opcode::Negate;
+            inst.dst = dst;
+            inst.src1 = operand;
+            emit(inst);
+            return dst;
+        }
+        if (const auto* binary = dynamic_cast<const ast::BinaryExpr*>(&expr)) {
+            int left = lowerExpr(*binary->left);
+            int right = lowerExpr(*binary->right);
+            int dst = fresh();
+            ir::Inst inst;
+            inst.dst = dst;
+            inst.src1 = left;
+            inst.src2 = right;
+            const std::string& op = binary->op;
+            if (op == "+") inst.opcode = ir::Opcode::Add;
+            else if (op == "-") inst.opcode = ir::Opcode::Sub;
+            else if (op == "*") inst.opcode = ir::Opcode::Mul;
+            else if (op == "/") inst.opcode = ir::Opcode::Div;
+            else if (op == "%") inst.opcode = ir::Opcode::Mod;
+            else if (op == "==") inst.opcode = ir::Opcode::Equal;
+            else if (op == "!=") inst.opcode = ir::Opcode::NotEqual;
+            else if (op == "<") inst.opcode = ir::Opcode::Less;
+            else if (op == ">") inst.opcode = ir::Opcode::Greater;
+            else if (op == "<=") inst.opcode = ir::Opcode::LessEqual;
+            else if (op == ">=") inst.opcode = ir::Opcode::GreaterEqual;
+            else if (op == "&&") inst.opcode = ir::Opcode::And;
+            else if (op == "||") inst.opcode = ir::Opcode::Or;
+            emit(inst);
+            return dst;
+        }
+        if (const auto* call = dynamic_cast<const ast::CallExpr*>(&expr)) {
+            std::vector<int> args;
+            for (const auto& arg : call->arguments) args.push_back(lowerExpr(*arg));
+            if (call->callee == "print" && call->resolvedFunction < 0) {
+                ir::Inst inst;
+                inst.opcode = ir::Opcode::Print;
+                inst.src1 = args.empty() ? -1 : args[0];
+                emit(inst);
+                int dst = fresh();
+                ir::Inst nilInst;
+                nilInst.opcode = ir::Opcode::Constant;
+                nilInst.dst = dst;
+                nilInst.constant = std::monostate{};
+                emit(nilInst);
+                return dst;
+            }
+            int dst = fresh();
+            ir::Inst inst;
+            inst.opcode = ir::Opcode::Call;
+            inst.dst = dst;
+            inst.imm = call->resolvedFunction;
+            inst.src2 = static_cast<int>(args.size());
+            inst.name = call->callee;
+            inst.args = args;
+            emit(inst);
+            return dst;
+        }
+        int dst = fresh();
+        ir::Inst inst;
+        inst.opcode = ir::Opcode::Constant;
+        inst.dst = dst;
+        emit(inst);
+        return dst;
+    }
+
+    void lowerStmt(const ast::BaseStmt& stmt) {
+        if (const auto* letStmt = dynamic_cast<const ast::LetStmt*>(&stmt)) {
+            int value = letStmt->initializer ? lowerExpr(*letStmt->initializer) : fresh();
+            if (!letStmt->initializer) {
+                ir::Inst inst;
+                inst.opcode = ir::Opcode::Constant;
+                inst.dst = value;
+                emit(inst);
+            }
+            ir::Inst inst;
+            inst.opcode = ir::Opcode::Store;
+            inst.src1 = value;
+            inst.src2 = letStmt->slot;
+            emit(inst);
+            return;
+        }
+        if (const auto* assign = dynamic_cast<const ast::AssignStmt*>(&stmt)) {
+            int value = lowerExpr(*assign->value);
+            ir::Inst inst;
+            inst.opcode = ir::Opcode::Store;
+            inst.src1 = value;
+            inst.src2 = assign->resolvedSlot;
+            emit(inst);
+            return;
+        }
+        if (const auto* exprStmt = dynamic_cast<const ast::ExprStmt*>(&stmt)) {
+            (void)lowerExpr(*exprStmt->expression);
+            return;
+        }
+        if (const auto* ret = dynamic_cast<const ast::ReturnStmt*>(&stmt)) {
+            int value = ret->value ? lowerExpr(*ret->value) : -1;
+            ir::Inst inst;
+            inst.opcode = ir::Opcode::Return;
+            inst.src1 = value;
+            emit(inst);
+            return;
+        }
+        if (const auto* ifStmt = dynamic_cast<const ast::IfStmt*>(&stmt)) {
+            int cond = lowerExpr(*ifStmt->condition);
+            ir::Inst jumpFalse;
+            jumpFalse.opcode = ir::Opcode::JumpIfFalse;
+            jumpFalse.src1 = cond;
+            int falseJump = emit(jumpFalse);
+            if (ifStmt->thenBranch) lowerBlock(*ifStmt->thenBranch);
+            if (ifStmt->elseBranch) {
+                ir::Inst jump;
+                jump.opcode = ir::Opcode::Jump;
+                int endJump = emit(jump);
+                fn.code[static_cast<std::size_t>(falseJump)].imm = static_cast<int>(fn.code.size());
+                lowerBlock(*ifStmt->elseBranch);
+                fn.code[static_cast<std::size_t>(endJump)].imm = static_cast<int>(fn.code.size());
+            } else {
+                fn.code[static_cast<std::size_t>(falseJump)].imm = static_cast<int>(fn.code.size());
+            }
+            return;
+        }
+        if (const auto* block = dynamic_cast<const ast::BlockStmt*>(&stmt)) {
+            lowerBlock(*block);
+            return;
+        }
+    }
+
+    void lowerBlock(const ast::BlockStmt& block) {
+        for (const auto& stmt : block.statements) lowerStmt(*stmt);
+    }
+};
+
+}
+
+ir::Module lowerToIr(const ast::Module& module) {
+    ir::Module irModule;
+    for (const ast::FunctionDecl& decl : module.functions) {
+        FunctionLowerer lowerer;
+        lowerer.fn.name = decl.name;
+        lowerer.fn.paramCount = static_cast<int>(decl.parameters.size());
+        lowerer.fn.localCount = decl.maxSlots > 0 ? decl.maxSlots : lowerer.fn.paramCount;
+        if (decl.body) lowerer.lowerBlock(*decl.body);
+        int nilReg = lowerer.fresh();
+        ir::Inst nilInst;
+        nilInst.opcode = ir::Opcode::Constant;
+        nilInst.dst = nilReg;
+        lowerer.emit(nilInst);
+        ir::Inst ret;
+        ret.opcode = ir::Opcode::Return;
+        ret.src1 = nilReg;
+        lowerer.emit(ret);
+        irModule.functions.push_back(std::move(lowerer.fn));
+    }
+
+    FunctionLowerer mainLowerer;
+    mainLowerer.fn.name = "main";
+    mainLowerer.fn.paramCount = 0;
+    mainLowerer.fn.localCount = module.maxSlots;
+    for (const auto& stmt : module.statements) mainLowerer.lowerStmt(*stmt);
+    int nilReg = mainLowerer.fresh();
+    ir::Inst nilInst;
+    nilInst.opcode = ir::Opcode::Constant;
+    nilInst.dst = nilReg;
+    mainLowerer.emit(nilInst);
+    ir::Inst ret;
+    ret.opcode = ir::Opcode::Return;
+    ret.src1 = nilReg;
+    mainLowerer.emit(ret);
+    irModule.mainIndex = static_cast<int>(irModule.functions.size());
+    irModule.functions.push_back(std::move(mainLowerer.fn));
+    return irModule;
+}
+
+}

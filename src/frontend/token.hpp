@@ -1,0 +1,56 @@
+#pragma once
+
+#include "support/source.hpp"
+
+#include <string_view>
+
+namespace vyx {
+
+enum class TokenKind {
+    End,
+    Identifier,
+    IntLiteral,
+    FloatLiteral,
+    StringLiteral,
+    Let,
+    Fn,
+    Return,
+    If,
+    Else,
+    True,
+    False,
+    Nil,
+    LParen,
+    RParen,
+    LBrace,
+    RBrace,
+    Semi,
+    Comma,
+    Colon,
+    Equal,
+    EqualEqual,
+    BangEqual,
+    Lt,
+    Gt,
+    LtEqual,
+    GtEqual,
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    Bang,
+    AndAnd,
+    OrOr,
+    Dot
+};
+
+struct Token {
+    TokenKind kind = TokenKind::End;
+    std::string_view lexeme;
+    SourceLocation location;
+};
+
+const char* tokenKindName(TokenKind kind);
+
+}

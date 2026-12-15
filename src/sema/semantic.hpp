@@ -1,0 +1,28 @@
+#pragma once
+
+#include "frontend/ast.hpp"
+#include "sema/symbol_table.hpp"
+#include "support/diagnostic.hpp"
+
+#include <unordered_map>
+
+namespace vyx {
+
+class SemanticAnalyzer {
+public:
+    explicit SemanticAnalyzer(DiagnosticEngine& diagnostics);
+
+    bool analyze(ast::Module& module);
+
+private:
+    Type typeOf(ast::BaseExpr& expr, SymbolTable& table);
+    void analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool inFunction);
+    void analyzeBlock(ast::BlockStmt& block, SymbolTable& table, bool inFunction);
+    Type declaredType(const std::optional<std::string>& annotation, SourceLocation location);
+    void checkAssignable(const Type& from, const Type& to, SourceLocation location, const std::string& what);
+
+    DiagnosticEngine& diagnostics_;
+    std::unordered_map<std::string, int> functions_;
+};
+
+}
