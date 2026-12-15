@@ -1,4 +1,4 @@
-#include "backend/vm/vm.hpp"
+#include "vyx/vm/vm.hpp"
 
 #include "os.h"
 
