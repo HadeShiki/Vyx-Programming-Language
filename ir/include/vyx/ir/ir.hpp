@@ -1,13 +1,18 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <variant>
 #include <vector>
 
 namespace vyx::ir {
 
-using Constant = std::variant<std::monostate, bool, std::int64_t, double, std::string>;
+struct ArrayValue {
+    std::vector<std::shared_ptr<Constant>> elements;
+};
+
+using Constant = std::variant<std::monostate, bool, std::int64_t, double, std::string, ArrayValue>;
 
 enum class Opcode {
     Constant,
