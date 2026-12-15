@@ -1,6 +1,8 @@
-#include "ir/lowering.hpp"
+#include "vyx/ir/lowering.hpp"
 
 #include <unordered_map>
+#include <utility>
+#include <variant>
 
 namespace vyx {
 namespace {
@@ -22,7 +24,7 @@ struct FunctionLowerer {
             ir::Inst inst;
             inst.opcode = ir::Opcode::Constant;
             inst.dst = dst;
-            inst.constant = literal->value;
+            inst.constant = std::visit([](auto&& v) -> ir::Constant { return v; }, literal->value);
             emit(inst);
             return dst;
         }
