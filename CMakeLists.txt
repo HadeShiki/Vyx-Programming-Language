@@ -67,8 +67,10 @@ if(VYX_BUILD_TESTS)
     add_executable(vyx-tests     tests/test_main.cpp
     tests/lexer_test.cpp
     tests/parser_test.cpp
-    tests/module_test.cpp)
+    tests/module_test.cpp
+    tests/stdlib_test.cpp)
     target_link_libraries(vyx-tests PRIVATE vyx::core)
+    target_compile_definitions(vyx-tests PRIVATE VYX_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
     add_test(NAME vyx-tests COMMAND vyx-tests)
     add_test(NAME hello-vm COMMAND vyx run ${CMAKE_CURRENT_SOURCE_DIR}/examples/hello.vyx)
     set_tests_properties(hello-vm PROPERTIES PASS_REGULAR_EXPRESSION "42")
