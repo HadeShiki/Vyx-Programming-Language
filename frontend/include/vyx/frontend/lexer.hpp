@@ -1,8 +1,8 @@
 #pragma once
 
-#include "frontend/token.hpp"
-#include "support/diagnostic.hpp"
-#include "support/source.hpp"
+#include "vyx/frontend/token.hpp"
+#include "vyx/support/diagnostic.hpp"
+#include "vyx/support/source.hpp"
 
 #include <string>
 #include <vector>

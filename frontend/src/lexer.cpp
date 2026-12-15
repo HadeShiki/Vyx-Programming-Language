@@ -1,4 +1,4 @@
-#include "frontend/lexer.hpp"
+#include "vyx/frontend/lexer.hpp"
 
 #include <cctype>
 #include <unordered_map>
