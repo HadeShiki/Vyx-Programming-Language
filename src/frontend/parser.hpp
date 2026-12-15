@@ -28,6 +28,7 @@ private:
 
     std::unique_ptr<ast::BaseStmt> parseStatement();
     std::unique_ptr<ast::BaseStmt> parseLet();
+    std::unique_ptr<ast::BaseStmt> parseImport();
     std::unique_ptr<ast::BaseStmt> parseReturn();
     std::unique_ptr<ast::BaseStmt> parseIf();
     std::unique_ptr<ast::BlockStmt> parseBlock();

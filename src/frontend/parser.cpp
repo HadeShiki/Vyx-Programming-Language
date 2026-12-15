@@ -137,6 +137,17 @@ std::unique_ptr<ast::BaseStmt> Parser::parseLet() {
     return stmt;
 }
 
+std::unique_ptr<ast::BaseStmt> Parser::parseImport() {
+    Token keyword = advance();
+    Token pathTok = matchOrError(TokenKind::StringLiteral, "expected a string literal after 'import'");
+    auto stmt = std::make_unique<ast::ImportStmt>();
+    stmt->location = keyword.location;
+    stmt->path = vyx::Lexer::decodeString(pathTok.lexeme);
+    stmt->pathLocation = pathTok.location;
+    matchOrError(TokenKind::Semi, "expected ';' after import path");
+    return stmt;
+}
+
 std::unique_ptr<ast::BaseStmt> Parser::parseReturn() {
     Token keyword = advance();
     auto stmt = std::make_unique<ast::ReturnStmt>();
@@ -164,6 +175,7 @@ std::unique_ptr<ast::BaseStmt> Parser::parseIf() {
 
 std::unique_ptr<ast::BaseStmt> Parser::parseStatement() {
     if (check(TokenKind::Let)) return parseLet();
+    if (check(TokenKind::Import)) return parseImport();
     if (check(TokenKind::Return)) return parseReturn();
     if (check(TokenKind::If)) return parseIf();
     if (check(TokenKind::LBrace)) return parseBlock();
