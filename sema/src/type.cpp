@@ -1,4 +1,4 @@
-#include "sema/type.hpp"
+#include "vyx/sema/type.hpp"
 
 namespace vyx {
 
@@ -34,6 +34,11 @@ std::string typeName(TypeKind kind) {
     case TypeKind::Function: return "fn";
     }
     return "?";
+}
+
+std::string typeName(const Type& type) {
+    if (!type.name.empty()) return type.name;
+    return typeName(type.kind);
 }
 
 bool isNumeric(TypeKind kind) {
