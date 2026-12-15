@@ -1,0 +1,129 @@
+#include "backend/vm/bytecode_emitter.hpp"
+
+#include <algorithm>
+#include <cstring>
+#include <unordered_map>
+#include <utility>
+
+namespace vyx {
+namespace {
+
+std::uint64_t doubleBits(double value) {
+    std::uint64_t bits = 0;
+    std::memcpy(&bits, &value, sizeof(bits));
+    return bits;
+}
+
+std::string constantKey(const ir::Constant& value) {
+    if (std::holds_alternative<std::monostate>(value)) return "n";
+    if (std::holds_alternative<bool>(value)) return std::get<bool>(value) ? "t" : "f";
+    if (std::holds_alternative<std::int64_t>(value)) return "i" + std::to_string(std::get<std::int64_t>(value));
+    if (std::holds_alternative<double>(value)) return "d" + std::to_string(doubleBits(std::get<double>(value)));
+    return "s" + std::get<std::string>(value);
+}
+
+int regCount(const ir::Function& fn) {
+    int maxReg = 0;
+    for (const ir::Inst& inst : fn.code) {
+        maxReg = std::max({maxReg, inst.dst, inst.src1, inst.src2});
+        for (int arg : inst.args) maxReg = std::max(maxReg, arg);
+    }
+    return maxReg + 1;
+}
+
+vm::Proto emitFunction(const ir::Function& fn) {
+    vm::Proto proto;
+    proto.name = fn.name;
+    proto.paramCount = fn.paramCount;
+    proto.localCount = fn.localCount;
+    proto.regCount = regCount(fn);
+
+    std::unordered_map<std::string, int> constantIndex;
+    auto addConstant = [&](const ir::Constant& value) {
+        std::string key = constantKey(value);
+        auto found = constantIndex.find(key);
+        if (found != constantIndex.end()) return found->second;
+        int index = static_cast<int>(proto.constants.size());
+        proto.constants.push_back(value);
+        constantIndex.emplace(std::move(key), index);
+        return index;
+    };
+
+    auto emit = [&](vm::Op op, std::int32_t a = 0, std::int32_t b = 0, std::int32_t c = 0) {
+        proto.code.push_back(vm::Inst{op, a, b, c});
+        return static_cast<int>(proto.code.size()) - 1;
+    };
+
+    std::vector<int> irToByte(fn.code.size() + 1, 0);
+    struct Patch { int byteIndex; int irTarget; int field; };
+    std::vector<Patch> patches;
+
+    for (std::size_t i = 0; i < fn.code.size(); ++i) {
+        const ir::Inst& inst = fn.code[i];
+        irToByte[i] = static_cast<int>(proto.code.size());
+        switch (inst.opcode) {
+        case ir::Opcode::Constant: emit(vm::Op::PushConst, inst.dst, addConstant(inst.constant)); break;
+        case ir::Opcode::Load: emit(vm::Op::LoadLocal, inst.dst, inst.src1); break;
+        case ir::Opcode::Store: emit(vm::Op::StoreLocal, inst.src1, inst.src2); break;
+        case ir::Opcode::Add: emit(vm::Op::Add, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::Sub: emit(vm::Op::Sub, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::Mul: emit(vm::Op::Mul, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::Div: emit(vm::Op::Div, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::Mod: emit(vm::Op::Mod, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::Negate: emit(vm::Op::Negate, inst.dst, inst.src1); break;
+        case ir::Opcode::Not: emit(vm::Op::Not, inst.dst, inst.src1); break;
+        case ir::Opcode::Equal: emit(vm::Op::Equal, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::NotEqual: emit(vm::Op::NotEqual, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::Less: emit(vm::Op::Less, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::Greater: emit(vm::Op::Greater, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::LessEqual: emit(vm::Op::LessEqual, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::GreaterEqual: emit(vm::Op::GreaterEqual, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::And: emit(vm::Op::And, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::Or: emit(vm::Op::Or, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::Jump: {
+            int at = emit(vm::Op::Jump, inst.imm);
+            patches.push_back(Patch{at, inst.imm, 0});
+            break;
+        }
+        case ir::Opcode::JumpIfFalse: {
+            int at = emit(vm::Op::JumpIfFalse, inst.src1, inst.imm);
+            patches.push_back(Patch{at, inst.imm, 1});
+            break;
+        }
+        case ir::Opcode::JumpIfTrue: {
+            int at = emit(vm::Op::JumpIfTrue, inst.src1, inst.imm);
+            patches.push_back(Patch{at, inst.imm, 1});
+            break;
+        }
+        case ir::Opcode::Call:
+            for (int arg : inst.args) emit(vm::Op::PushReg, arg);
+            emit(vm::Op::Call, inst.dst, inst.imm, static_cast<std::int32_t>(inst.args.size()));
+            break;
+        case ir::Opcode::Print: emit(vm::Op::Print, inst.src1); break;
+        case ir::Opcode::Return: emit(vm::Op::Return, inst.src1); break;
+        }
+    }
+    irToByte[fn.code.size()] = static_cast<int>(proto.code.size());
+    emit(vm::Op::Halt);
+
+    for (const Patch& patch : patches) {
+        int target = patch.irTarget >= 0 && patch.irTarget <= static_cast<int>(fn.code.size())
+            ? irToByte[static_cast<std::size_t>(patch.irTarget)]
+            : irToByte[fn.code.size()];
+        vm::Inst& targetInst = proto.code[static_cast<std::size_t>(patch.byteIndex)];
+        if (patch.field == 0) targetInst.a = target;
+        else targetInst.b = target;
+    }
+    return proto;
+}
+
+}
+
+vm::BytecodeModule emitBytecode(const ir::Module& module) {
+    vm::BytecodeModule out;
+    out.mainIndex = module.mainIndex;
+    for (const ir::Function& fn : module.functions) out.functions.push_back(emitFunction(fn));
+    return out;
+}
+
+}

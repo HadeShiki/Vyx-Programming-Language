@@ -1,0 +1,5 @@
+let name = "world";
+print("Hello");
+print(name);
+let answer: i32 = 40 + 2;
+print(answer);

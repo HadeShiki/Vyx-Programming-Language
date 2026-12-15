@@ -1,0 +1,188 @@
+#include "backend/vm/bundle.hpp"
+
+#include <cstring>
+#include <fstream>
+#include <vector>
+
+namespace vyx::vm {
+namespace {
+
+void writeU8(std::ofstream& out, std::uint8_t value) {
+    out.put(static_cast<char>(value));
+}
+
+void writeU32(std::ofstream& out, std::uint32_t value) {
+    for (int i = 0; i < 4; ++i) writeU8(out, static_cast<std::uint8_t>((value >> (i * 8)) & 0xff));
+}
+
+void writeI32(std::ofstream& out, std::int32_t value) {
+    writeU32(out, static_cast<std::uint32_t>(value));
+}
+
+void writeU64(std::ofstream& out, std::uint64_t value) {
+    for (int i = 0; i < 8; ++i) writeU8(out, static_cast<std::uint8_t>((value >> (i * 8)) & 0xff));
+}
+
+void writeI64(std::ofstream& out, std::int64_t value) {
+    writeU64(out, static_cast<std::uint64_t>(value));
+}
+
+bool readU8(std::ifstream& in, std::uint8_t& value) {
+    int ch = in.get();
+    if (ch == EOF) return false;
+    value = static_cast<std::uint8_t>(ch);
+    return true;
+}
+
+bool readU32(std::ifstream& in, std::uint32_t& value) {
+    value = 0;
+    for (int i = 0; i < 4; ++i) {
+        std::uint8_t byte = 0;
+        if (!readU8(in, byte)) return false;
+        value |= static_cast<std::uint32_t>(byte) << (i * 8);
+    }
+    return true;
+}
+
+bool readI32(std::ifstream& in, std::int32_t& value) {
+    std::uint32_t raw = 0;
+    if (!readU32(in, raw)) return false;
+    value = static_cast<std::int32_t>(raw);
+    return true;
+}
+
+bool readU64(std::ifstream& in, std::uint64_t& value) {
+    value = 0;
+    for (int i = 0; i < 8; ++i) {
+        std::uint8_t byte = 0;
+        if (!readU8(in, byte)) return false;
+        value |= static_cast<std::uint64_t>(byte) << (i * 8);
+    }
+    return true;
+}
+
+bool readI64(std::ifstream& in, std::int64_t& value) {
+    std::uint64_t raw = 0;
+    if (!readU64(in, raw)) return false;
+    value = static_cast<std::int64_t>(raw);
+    return true;
+}
+
+bool readString(std::ifstream& in, std::string& out) {
+    std::uint32_t length = 0;
+    if (!readU32(in, length)) return false;
+    out.assign(length, '\0');
+    if (length > 0 && !in.read(out.data(), static_cast<std::streamsize>(length))) return false;
+    return true;
+}
+
+}
+
+bool saveBundle(const BytecodeModule& module, const std::string& path, std::string& error) {
+    std::ofstream out(path, std::ios::binary);
+    if (!out) {
+        error = "cannot open '" + path + "' for writing";
+        return false;
+    }
+    out.write("VYX1", 4);
+    writeU32(out, static_cast<std::uint32_t>(module.functions.size()));
+    writeI32(out, module.mainIndex);
+    for (const Proto& proto : module.functions) {
+        writeU32(out, static_cast<std::uint32_t>(proto.name.size()));
+        out.write(proto.name.data(), static_cast<std::streamsize>(proto.name.size()));
+        writeI32(out, proto.paramCount);
+        writeI32(out, proto.localCount);
+        writeI32(out, proto.regCount);
+        writeU32(out, static_cast<std::uint32_t>(proto.constants.size()));
+        for (const ir::Constant& value : proto.constants) {
+            if (std::holds_alternative<std::monostate>(value)) writeU8(out, 0);
+            else if (std::holds_alternative<bool>(value)) { writeU8(out, 1); writeU8(out, std::get<bool>(value) ? 1 : 0); }
+            else if (std::holds_alternative<std::int64_t>(value)) { writeU8(out, 2); writeI64(out, std::get<std::int64_t>(value)); }
+            else if (std::holds_alternative<double>(value)) {
+                writeU8(out, 3);
+                std::uint64_t bits = 0;
+                double number = std::get<double>(value);
+                std::memcpy(&bits, &number, sizeof(bits));
+                writeU64(out, bits);
+            } else {
+                writeU8(out, 4);
+                const std::string& text = std::get<std::string>(value);
+                writeU32(out, static_cast<std::uint32_t>(text.size()));
+                out.write(text.data(), static_cast<std::streamsize>(text.size()));
+            }
+        }
+        writeU32(out, static_cast<std::uint32_t>(proto.code.size()));
+        for (const Inst& inst : proto.code) {
+            writeU8(out, static_cast<std::uint8_t>(inst.op));
+            writeI32(out, inst.a);
+            writeI32(out, inst.b);
+            writeI32(out, inst.c);
+        }
+    }
+    return static_cast<bool>(out);
+}
+
+bool loadBundle(const std::string& path, BytecodeModule& module, std::string& error) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        error = "cannot open '" + path + "' for reading";
+        return false;
+    }
+    char magic[4] = {0, 0, 0, 0};
+    if (!in.read(magic, 4) || std::memcmp(magic, "VYX1", 4) != 0) {
+        error = "'" + path + "' is not a Vyx bundle";
+        return false;
+    }
+    std::uint32_t fnCount = 0;
+    if (!readU32(in, fnCount) || !readI32(in, module.mainIndex)) {
+        error = "truncated bundle header in '" + path + "'";
+        return false;
+    }
+    module.functions.clear();
+    for (std::uint32_t f = 0; f < fnCount; ++f) {
+        Proto proto;
+        if (!readString(in, proto.name) || !readI32(in, proto.paramCount) || !readI32(in, proto.localCount) || !readI32(in, proto.regCount)) {
+            error = "truncated function in '" + path + "'";
+            return false;
+        }
+        std::uint32_t constCount = 0;
+        if (!readU32(in, constCount)) { error = "truncated constants in '" + path + "'"; return false; }
+        for (std::uint32_t i = 0; i < constCount; ++i) {
+            std::uint8_t tag = 0;
+            if (!readU8(in, tag)) { error = "truncated constant in '" + path + "'"; return false; }
+            if (tag == 0) proto.constants.push_back(std::monostate{});
+            else if (tag == 1) { std::uint8_t v = 0; if (!readU8(in, v)) { error = "truncated constant in '" + path + "'"; return false; } proto.constants.push_back(v != 0); }
+            else if (tag == 2) { std::int64_t v = 0; if (!readI64(in, v)) { error = "truncated constant in '" + path + "'"; return false; } proto.constants.push_back(v); }
+            else if (tag == 3) {
+                std::uint64_t bits = 0;
+                if (!readU64(in, bits)) { error = "truncated constant in '" + path + "'"; return false; }
+                double number = 0;
+                std::memcpy(&number, &bits, sizeof(number));
+                proto.constants.push_back(number);
+            } else if (tag == 4) {
+                std::string text;
+                if (!readString(in, text)) { error = "truncated constant in '" + path + "'"; return false; }
+                proto.constants.push_back(std::move(text));
+            } else {
+                error = "unknown constant tag in '" + path + "'";
+                return false;
+            }
+        }
+        std::uint32_t codeCount = 0;
+        if (!readU32(in, codeCount)) { error = "truncated code in '" + path + "'"; return false; }
+        for (std::uint32_t i = 0; i < codeCount; ++i) {
+            std::uint8_t opByte = 0;
+            Inst inst;
+            if (!readU8(in, opByte) || !readI32(in, inst.a) || !readI32(in, inst.b) || !readI32(in, inst.c)) {
+                error = "truncated instruction in '" + path + "'";
+                return false;
+            }
+            inst.op = static_cast<Op>(opByte);
+            proto.code.push_back(inst);
+        }
+        module.functions.push_back(std::move(proto));
+    }
+    return true;
+}
+
+}
