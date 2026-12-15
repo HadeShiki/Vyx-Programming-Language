@@ -2,8 +2,10 @@
 
 #include "os.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <sstream>
 #include <vector>
 
@@ -26,6 +28,15 @@ bool valuesEqual(const Value& a, const Value& b) {
     }
     if (std::holds_alternative<double>(a) && std::holds_alternative<std::int64_t>(b)) {
         return std::get<double>(a) == static_cast<double>(std::get<std::int64_t>(b));
+    }
+    if (std::holds_alternative<ir::ArrayValue>(a) && std::holds_alternative<ir::ArrayValue>(b)) {
+        const auto& va = std::get<ir::ArrayValue>(a);
+        const auto& vb = std::get<ir::ArrayValue>(b);
+        if (va.elements.size() != vb.elements.size()) return false;
+        for (std::size_t i = 0; i < va.elements.size(); ++i) {
+            if (!valuesEqual(*va.elements[i], *vb.elements[i])) return false;
+        }
+        return true;
     }
     return a == b;
 }
@@ -63,7 +74,16 @@ std::string Vm::format(const ir::Constant& value) {
     else if (std::holds_alternative<bool>(value)) out << (std::get<bool>(value) ? "true" : "false");
     else if (std::holds_alternative<std::int64_t>(value)) out << std::get<std::int64_t>(value);
     else if (std::holds_alternative<double>(value)) out << std::get<double>(value);
-    else out << std::get<std::string>(value);
+    else if (std::holds_alternative<std::string>(value)) out << std::get<std::string>(value);
+    else if (std::holds_alternative<ir::ArrayValue>(value)) {
+        const auto& arr = std::get<ir::ArrayValue>(value);
+        out << "[";
+        for (std::size_t i = 0; i < arr.elements.size(); ++i) {
+            if (i) out << ", ";
+            out << format(*arr.elements[i]);
+        }
+        out << "]";
+    }
     return out.str();
 }
 
@@ -94,6 +114,13 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
             frames.pop_back();
             continue;
         }
+
+        auto runtimeError = [&](const std::string& msg) {
+            error = "runtime error in '" + proto.name + "' at ip=" +
+                std::to_string(static_cast<int>(frame.ip - 1)) + ": " + msg;
+            return false;
+        };
+
         const Inst& inst = proto.code[frame.ip++];
         switch (inst.op) {
         case Op::PushConst:
@@ -127,20 +154,20 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
                 else if (inst.op == Op::Sub) result = a - b;
                 else if (inst.op == Op::Mul) result = a * b;
                 else if (inst.op == Op::Mod) {
-                    if (b == 0) { error = "runtime error: division by zero"; return false; }
+                    if (b == 0) return runtimeError("division by zero");
                     result = a % b;
                 }
             } else {
                 double a = 0, b = 0;
-                if (!numeric(left, a) || !numeric(right, b)) { error = "runtime error: numeric operand expected"; return false; }
+                if (!numeric(left, a) || !numeric(right, b)) return runtimeError("numeric operand expected");
                 if (inst.op == Op::Add) result = a + b;
                 else if (inst.op == Op::Sub) result = a - b;
                 else if (inst.op == Op::Mul) result = a * b;
                 else if (inst.op == Op::Div) {
-                    if (b == 0.0) { error = "runtime error: division by zero"; return false; }
+                    if (b == 0.0) return runtimeError("division by zero");
                     result = a / b;
                 } else {
-                    if (b == 0.0) { error = "runtime error: division by zero"; return false; }
+                    if (b == 0.0) return runtimeError("division by zero");
                     result = std::fmod(a, b);
                 }
                 if (std::holds_alternative<double>(result) && (inst.op == Op::Div) && bothInt(left, right)) {
@@ -155,11 +182,16 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
             break;
         }
         case Op::Negate: {
-            Value operand = regAt(frame, inst.b);
-            if (std::holds_alternative<std::int64_t>(operand)) regAt(frame, inst.a) = -std::get<std::int64_t>(operand);
-            else if (std::holds_alternative<double>(operand)) regAt(frame, inst.a) = -std::get<double>(operand);
-            else { error = "runtime error: cannot negate value"; return false; }
-            break;
+            const auto& v = static_cast<const std::variant<std::monostate, bool, std::int64_t, double, std::string, ir::ArrayValue>&>(regAt(frame, inst.b));
+            if (std::holds_alternative<std::int64_t>(v)) {
+                regAt(frame, inst.a) = -std::get<std::int64_t>(v);
+                break;
+            }
+            if (std::holds_alternative<double>(v)) {
+                regAt(frame, inst.a) = -std::get<double>(v);
+                break;
+            }
+            return runtimeError("cannot negate value");
         }
         case Op::Not:
             regAt(frame, inst.a) = !isTruthy(regAt(frame, inst.b));
@@ -168,7 +200,7 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
         case Op::NotEqual: regAt(frame, inst.a) = !valuesEqual(regAt(frame, inst.b), regAt(frame, inst.c)); break;
         case Op::Less: case Op::Greater: case Op::LessEqual: case Op::GreaterEqual: {
             double a = 0, b = 0;
-            if (!numeric(regAt(frame, inst.b), a) || !numeric(regAt(frame, inst.c), b)) { error = "runtime error: comparison needs numeric operands"; return false; }
+            if (!numeric(regAt(frame, inst.b), a) || !numeric(regAt(frame, inst.c), b)) return runtimeError("comparison needs numeric operands");
             bool out = false;
             if (inst.op == Op::Less) out = a < b;
             else if (inst.op == Op::Greater) out = a > b;
@@ -179,6 +211,45 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
         }
         case Op::And: regAt(frame, inst.a) = isTruthy(regAt(frame, inst.b)) && isTruthy(regAt(frame, inst.c)); break;
         case Op::Or: regAt(frame, inst.a) = isTruthy(regAt(frame, inst.b)) || isTruthy(regAt(frame, inst.c)); break;
+        case Op::NewArray: {
+            double dsize = 0;
+            if (!numeric(regAt(frame, inst.b), dsize) || dsize < 0) return runtimeError("invalid array size");
+            ir::ArrayValue arr;
+            arr.elements.resize(static_cast<std::size_t>(dsize), std::make_shared<ir::Constant>(std::monostate{}));
+            regAt(frame, inst.a) = std::move(arr);
+            break;
+        }
+        case Op::ArrayGet: {
+            const auto& v = regAt(frame, inst.b);
+            if (!std::holds_alternative<ir::ArrayValue>(v)) return runtimeError("index a non-array value");
+            const auto& arr = std::get<ir::ArrayValue>(v);
+            double d = 0;
+            if (!numeric(regAt(frame, inst.c), d)) return runtimeError("array index must be numeric");
+            std::int64_t idx = static_cast<std::int64_t>(d);
+            if (idx < 0 || idx >= static_cast<std::int64_t>(arr.elements.size())) return runtimeError("array index out of bounds");
+            regAt(frame, inst.a) = *arr.elements[static_cast<std::size_t>(idx)];
+            break;
+        }
+        case Op::ArraySet: {
+            auto& v = regAt(frame, inst.a);
+            if (!std::holds_alternative<ir::ArrayValue>(v)) return runtimeError("set element of a non-array value");
+            auto& arr = std::get<ir::ArrayValue>(v);
+            double d = 0;
+            if (!numeric(regAt(frame, inst.b), d)) return runtimeError("array index must be numeric");
+            std::int64_t idx = static_cast<std::int64_t>(d);
+            if (idx < 0 || idx >= static_cast<std::int64_t>(arr.elements.size())) return runtimeError("array index out of bounds");
+            *arr.elements[static_cast<std::size_t>(idx)] = regAt(frame, inst.c);
+            break;
+        }
+        case Op::ArrayLen: {
+            const auto& v = regAt(frame, inst.b);
+            if (!std::holds_alternative<ir::ArrayValue>(v)) return runtimeError("length of a non-array value");
+            const auto& arr = std::get<ir::ArrayValue>(v);
+            regAt(frame, inst.a) = static_cast<std::int64_t>(arr.elements.size());
+            break;
+        }
+        case Op::GetField: return runtimeError("struct field access not yet implemented");
+        case Op::SetField: return runtimeError("struct field assignment not yet implemented");
         case Op::Jump:
             frame.ip = static_cast<std::size_t>(std::max(0, inst.a));
             break;
@@ -191,10 +262,10 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
         case Op::Call: {
             int fnIndex = inst.b;
             int argc = inst.c;
-            if (fnIndex < 0 || fnIndex >= static_cast<int>(module.functions.size())) { error = "runtime error: invalid function call"; return false; }
+            if (fnIndex < 0 || fnIndex >= static_cast<int>(module.functions.size())) return runtimeError("invalid function call");
             std::vector<Value> args;
             for (int i = 0; i < argc; ++i) {
-                if (frame.stack.size() < static_cast<std::size_t>(argc - i)) { error = "runtime error: stack underflow in call"; return false; }
+                if (frame.stack.size() < static_cast<std::size_t>(argc - i)) return runtimeError("stack underflow in call");
             }
             for (int i = 0; i < argc; ++i) {
                 std::size_t at = frame.stack.size() - static_cast<std::size_t>(argc) + static_cast<std::size_t>(i);
