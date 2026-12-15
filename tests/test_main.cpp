@@ -22,27 +22,6 @@ vyx::ast::Module parseSource(const std::string& text, vyx::SourceBuffer& source,
     return parser.parseModule();
 }
 
-void testLexer() {
-    vyx::SourceBuffer source("t.vyx", "let answer: i32 = 40 + 2;");
-    vyx::DiagnosticEngine diagnostics(&source);
-    vyx::Lexer lexer(source, diagnostics);
-    auto tokens = lexer.scanAll();
-    assert(!diagnostics.hasErrors());
-    assert(tokens.size() >= 5);
-    assert(tokens[0].kind == vyx::TokenKind::Let);
-    assert(tokens[1].kind == vyx::TokenKind::Identifier);
-}
-
-void testParseAndSema() {
-    vyx::SourceBuffer source("test.vyx", "");
-    vyx::DiagnosticEngine diagnostics(&source);
-    auto module = parseSource("let answer: i32 = 40 + 2;\nprint(answer);", source, diagnostics);
-    assert(!diagnostics.hasErrors());
-    vyx::SemanticAnalyzer analyzer(diagnostics);
-    assert(analyzer.analyze(module));
-    assert(module.maxSlots >= 1);
-}
-
 void testTypeError() {
     vyx::SourceBuffer source("test.vyx", "");
     vyx::DiagnosticEngine diagnostics(&source);
@@ -82,9 +61,12 @@ void testBundleRoundTrip() {
 
 }
 
+void runLexerTests();
+void runParserTests();
+
 int main() {
-    testLexer();
-    testParseAndSema();
+    runLexerTests();
+    runParserTests();
     testTypeError();
     testVmRun();
     testBundleRoundTrip();
