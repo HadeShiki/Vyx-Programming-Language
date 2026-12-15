@@ -2,7 +2,8 @@
 
 namespace vyx {
 
-SemanticAnalyzer::SemanticAnalyzer(DiagnosticEngine& diagnostics) : diagnostics_(diagnostics) {}
+SemanticAnalyzer::SemanticAnalyzer(DiagnosticEngine& diagnostics)
+    : diagnostics_(diagnostics), currentModule_(nullptr) {}
 
 void SemanticAnalyzer::registerExternalFunction(const std::string& name, int index) {
     externalFunctions_[name] = index;
@@ -19,11 +20,13 @@ Type SemanticAnalyzer::declaredType(const std::optional<std::string>& annotation
 
 void SemanticAnalyzer::checkAssignable(const Type& from, const Type& to, SourceLocation location, const std::string& what) {
     if (!isAssignableTo(from, to)) {
-        diagnostics_.error(location, "cannot assign " + typeName(from.kind) + " to " + what + " of type " + typeName(to.kind));
+        diagnostics_.error(location, "cannot assign " + typeName(from) + " to " + what + " of type " + typeName(to));
     }
 }
 
 bool SemanticAnalyzer::analyze(ast::Module& module) {
+    currentModule_ = &module;
+
     for (std::size_t i = 0; i < module.functions.size(); ++i) {
         ast::FunctionDecl& fn = module.functions[i];
         fn.index = static_cast<int>(i);
@@ -34,11 +37,12 @@ bool SemanticAnalyzer::analyze(ast::Module& module) {
     }
 
     for (ast::FunctionDecl& fn : module.functions) {
+        currentReturnType_ = fn.returnAnnotation;
         SymbolTable table;
         table.pushScope();
         for (ast::Parameter& parameter : fn.parameters) {
             Type paramType = declaredType(parameter.annotation, parameter.location);
-            parameter.annotation = typeName(paramType.kind) == "auto" ? std::nullopt : std::optional<std::string>(typeName(paramType.kind));
+            parameter.annotation = typeName(paramType) == "auto" ? std::nullopt : std::optional<std::string>(typeName(paramType));
             table.declare(parameter.name, paramType, parameter.location);
         }
         if (fn.body) analyzeBlock(*fn.body, table, true);
@@ -49,8 +53,10 @@ bool SemanticAnalyzer::analyze(ast::Module& module) {
             Type expected = declaredType(fn.returnAnnotation, fn.location);
             (void)expected;
         }
+        currentReturnType_.clear();
     }
 
+    currentReturnType_.clear();
     SymbolTable table;
     table.pushScope();
     for (auto& stmt : module.statements) analyzeStmt(*stmt, table, false);
@@ -94,13 +100,26 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
     }
     if (auto* ret = dynamic_cast<ast::ReturnStmt*>(&stmt)) {
         if (!inFunction) diagnostics_.error(ret->location, "'return' outside a function");
-        if (ret->value) (void)typeOf(*ret->value, table);
+        if (ret->value) {
+            Type valueType = typeOf(*ret->value, table);
+            if (!currentReturnType_.empty() && currentReturnType_ != "void" && currentReturnType_ != "auto") {
+                Type expected = declaredType(currentReturnType_, ret->location);
+                if (!isAssignableTo(valueType, expected)) {
+                    diagnostics_.error(ret->location, "cannot return " + typeName(valueType) + " as " + typeName(expected));
+                }
+            } else if (currentReturnType_ == "void") {
+                diagnostics_.error(ret->location, "cannot return a value from a void function");
+            }
+        } else if (!currentReturnType_.empty() && currentReturnType_ != "void" && currentReturnType_ != "auto") {
+            Type expected = declaredType(currentReturnType_, ret->location);
+            diagnostics_.error(ret->location, "missing return value of type " + typeName(expected));
+        }
         return;
     }
     if (auto* ifStmt = dynamic_cast<ast::IfStmt*>(&stmt)) {
         Type cond = typeOf(*ifStmt->condition, table);
         if (cond.kind != TypeKind::Unknown && cond.kind != TypeKind::Bool) {
-            diagnostics_.error(ifStmt->condition->location, "if condition must be bool, got " + typeName(cond.kind));
+            diagnostics_.error(ifStmt->condition->location, "if condition must be bool, got " + typeName(cond));
         }
         if (ifStmt->thenBranch) analyzeBlock(*ifStmt->thenBranch, table, inFunction);
         if (ifStmt->elseBranch) analyzeBlock(*ifStmt->elseBranch, table, inFunction);
@@ -172,7 +191,7 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
             return Type{TypeKind::Int, "i64"};
         }
         if (left.kind == TypeKind::Unknown || right.kind == TypeKind::Unknown) return Type{TypeKind::Unknown, "auto"};
-        diagnostics_.error(binary->location, "operator '" + op + "' cannot be used on " + typeName(left.kind) + " and " + typeName(right.kind));
+        diagnostics_.error(binary->location, "operator '" + op + "' cannot be used on " + typeName(left) + " and " + typeName(right));
         return Type{TypeKind::Unknown, "auto"};
     }
     if (auto* call = dynamic_cast<ast::CallExpr*>(&expr)) {
@@ -194,6 +213,12 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
             }
             call->resolvedFunction = ext->second;
             return Type{TypeKind::Unknown, "auto"};
+        }
+        const auto& callee = currentModule_->functions[static_cast<std::size_t>(found->second)];
+        if (call->arguments.size() != callee.parameters.size()) {
+            diagnostics_.error(call->location, "function '" + callee.name + "' expects " +
+                std::to_string(callee.parameters.size()) + " arguments, got " +
+                std::to_string(call->arguments.size()));
         }
         call->resolvedFunction = found->second;
         return Type{TypeKind::Unknown, "auto"};

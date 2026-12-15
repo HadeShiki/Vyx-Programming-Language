@@ -24,6 +24,8 @@ private:
     void checkAssignable(const Type& from, const Type& to, SourceLocation location, const std::string& what);
 
     DiagnosticEngine& diagnostics_;
+    const ast::Module* currentModule_;
+    std::string currentReturnType_;
     std::unordered_map<std::string, int> functions_;
     std::unordered_map<std::string, int> externalFunctions_;
 };
