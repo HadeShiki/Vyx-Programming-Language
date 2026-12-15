@@ -1,4 +1,4 @@
-#include "sema/type.hpp"
+#include "vyx/sema/type.hpp"
 
 namespace vyx {
 
