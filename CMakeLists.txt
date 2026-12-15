@@ -57,7 +57,8 @@ if(VYX_BUILD_TESTS)
     enable_testing()
     add_executable(vyx-tests     tests/test_main.cpp
     tests/lexer_test.cpp
-    tests/parser_test.cpp)
+    tests/parser_test.cpp
+    tests/module_test.cpp)
     target_link_libraries(vyx-tests PRIVATE vyx::core)
     add_test(NAME vyx-tests COMMAND vyx-tests)
     add_test(NAME hello-vm COMMAND vyx run ${CMAKE_CURRENT_SOURCE_DIR}/examples/hello.vyx)

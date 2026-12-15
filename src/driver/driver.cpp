@@ -9,6 +9,7 @@
 #include "frontend/parser.hpp"
 #include "ir/ir_printer.hpp"
 #include "ir/lowering.hpp"
+#include "sema/module_resolver.hpp"
 #include "sema/semantic.hpp"
 #include "support/diagnostic.hpp"
 #include "support/source.hpp"
@@ -98,13 +99,15 @@ std::optional<Pipeline> runFrontEnd(const std::string& path, bool withSema) {
 }
 
 int commandRun(const std::string& path) {
-    auto pipeline = runFrontEnd(path, true);
-    if (!pipeline) return 1;
-    if (!pipeline->ok) return 1;
-    pipeline->irModule = lowerToIr(pipeline->module);
-    vm::BytecodeModule bytecode = emitBytecode(pipeline->irModule);
-    vm::Vm vm;
+    ModuleResolver resolver({"."});
+    resolver.addSearchPath(".");
     std::string error;
+    vm::BytecodeModule bytecode = resolver.loadProgram(path, error);
+    if (bytecode.functions.empty() && !error.empty()) {
+        std::cerr << "error: " << error << '\n';
+        return 1;
+    }
+    vm::Vm vm;
     if (!vm.run(bytecode, error)) {
         std::cerr << "error: " << error << '\n';
         return 1;
@@ -113,13 +116,15 @@ int commandRun(const std::string& path) {
 }
 
 int commandBuild(const std::string& path, const std::optional<std::string>& output) {
-    auto pipeline = runFrontEnd(path, true);
-    if (!pipeline) return 1;
-    if (!pipeline->ok) return 1;
-    pipeline->irModule = lowerToIr(pipeline->module);
-    vm::BytecodeModule bytecode = emitBytecode(pipeline->irModule);
-    std::string outPath = output.value_or(defaultBundlePath(path));
+    ModuleResolver resolver({"."});
+    resolver.addSearchPath(".");
     std::string error;
+    vm::BytecodeModule bytecode = resolver.loadProgram(path, error);
+    if (bytecode.functions.empty() && !error.empty()) {
+        std::cerr << "error: " << error << '\n';
+        return 1;
+    }
+    std::string outPath = output.value_or(defaultBundlePath(path));
     if (!vm::saveBundle(bytecode, outPath, error)) {
         std::cerr << "error: " << error << '\n';
         return 1;

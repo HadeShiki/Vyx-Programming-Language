@@ -1,8 +1,11 @@
 #pragma once
 
 #include "backend/vm/bytecode.hpp"
+#include "frontend/ast.hpp"
+#include "support/diagnostic.hpp"
 
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -14,17 +17,14 @@ public:
 
     void addSearchPath(std::string path);
 
-    // Resolve an import path relative to the importer's file path.
-    // Returns the resolved .vyx source path, or empty if not found.
     std::string resolveSource(const std::string& importPath,
                               const std::string& importerPath) const;
 
-    // Resolve and return the .vxx cache path for a source file.
     std::string cachePathFor(const std::string& sourcePath) const;
 
-    // Load or compile a module into bytecode.
-    // Returns true on success, fills out and error on failure.
     bool loadModule(const std::string& sourcePath, vm::BytecodeModule& out, std::string& error);
+
+    vm::BytecodeModule loadProgram(const std::string& mainPath, std::string& error);
 
     bool hasCircularImport(const std::string& path) const;
     void markLoading(const std::string& path);
@@ -33,8 +33,18 @@ public:
 private:
     bool sourceNewerThanCache(const std::string& sourcePath,
                               const std::string& cachePath) const;
-    bool compileModule(const std::string& sourcePath, vm::BytecodeModule& out,
-                       std::string& error);
+    bool compileModule(const std::string& sourcePath,
+                       const std::unordered_map<std::string, int>& externalFunctions,
+                       vm::BytecodeModule& out, std::string& error);
+
+    ast::Module parseModule(const std::string& sourcePath,
+                            DiagnosticEngine& diagnostics) const;
+
+    std::string readFileText(const std::string& path) const;
+
+    void collectModules(const std::string& path, const std::string& importerPath,
+                        std::vector<std::string>& order,
+                        std::unordered_set<std::string>& visited) const;
 
     std::vector<std::string> searchPaths_;
     std::unordered_set<std::string> loading_;

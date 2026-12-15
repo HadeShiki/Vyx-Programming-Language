@@ -4,6 +4,10 @@ namespace vyx {
 
 SemanticAnalyzer::SemanticAnalyzer(DiagnosticEngine& diagnostics) : diagnostics_(diagnostics) {}
 
+void SemanticAnalyzer::registerExternalFunction(const std::string& name, int index) {
+    externalFunctions_[name] = index;
+}
+
 Type SemanticAnalyzer::declaredType(const std::optional<std::string>& annotation, SourceLocation location) {
     if (!annotation) return Type{TypeKind::Unknown, "auto"};
     if (!isKnownTypeName(*annotation)) {
@@ -182,8 +186,13 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
         }
         auto found = functions_.find(call->callee);
         if (found == functions_.end()) {
-            diagnostics_.error(call->location, "undefined function '" + call->callee + "'");
-            call->resolvedFunction = -1;
+            auto ext = externalFunctions_.find(call->callee);
+            if (ext == externalFunctions_.end()) {
+                diagnostics_.error(call->location, "undefined function '" + call->callee + "'");
+                call->resolvedFunction = -1;
+                return Type{TypeKind::Unknown, "auto"};
+            }
+            call->resolvedFunction = ext->second;
             return Type{TypeKind::Unknown, "auto"};
         }
         call->resolvedFunction = found->second;

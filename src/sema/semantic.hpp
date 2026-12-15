@@ -14,6 +14,8 @@ public:
 
     bool analyze(ast::Module& module);
 
+    void registerExternalFunction(const std::string& name, int index);
+
 private:
     Type typeOf(ast::BaseExpr& expr, SymbolTable& table);
     void analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool inFunction);
@@ -23,6 +25,7 @@ private:
 
     DiagnosticEngine& diagnostics_;
     std::unordered_map<std::string, int> functions_;
+    std::unordered_map<std::string, int> externalFunctions_;
 };
 
 }
