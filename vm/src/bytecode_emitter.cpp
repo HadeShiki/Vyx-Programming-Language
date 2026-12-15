@@ -19,7 +19,9 @@ std::string constantKey(const ir::Constant& value) {
     if (std::holds_alternative<bool>(value)) return std::get<bool>(value) ? "t" : "f";
     if (std::holds_alternative<std::int64_t>(value)) return "i" + std::to_string(std::get<std::int64_t>(value));
     if (std::holds_alternative<double>(value)) return "d" + std::to_string(doubleBits(std::get<double>(value)));
-    return "s" + std::get<std::string>(value);
+    if (std::holds_alternative<std::string>(value)) return "s" + std::get<std::string>(value);
+    if (std::holds_alternative<ir::ArrayValue>(value)) return "a" + std::to_string(std::get<ir::ArrayValue>(value).elements.size());
+    return "?";
 }
 
 int regCount(const ir::Function& fn) {
