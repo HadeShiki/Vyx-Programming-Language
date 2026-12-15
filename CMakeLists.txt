@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(vyx VERSION 0.1.0 LANGUAGES CXX)
+project(vyx VERSION 0.1.0 LANGUAGES CXX C)
 
 option(VYX_BACKEND_LLVM "Build LLVM IR emitter backend" OFF)
 option(VYX_BUILD_TESTS "Build tests" ON)
@@ -12,6 +12,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 if(MSVC)
     add_compile_options(/permissive- /W4)
 endif()
+
+add_subdirectory(runtime)
 
 add_library(vyx-core
     src/support/source.cpp
@@ -34,12 +36,12 @@ add_library(vyx-core
     src/backend/llvm/llvm_emitter.cpp
     src/driver/driver.cpp
 )
-target_include_directories(vyx-core PUBLIC include src)
+target_include_directories(vyx-core PUBLIC include src runtime)
 target_compile_features(vyx-core PUBLIC cxx_std_20)
 add_library(vyx::core ALIAS vyx-core)
 
 add_executable(vyx src/driver/main.cpp)
-target_link_libraries(vyx PRIVATE vyx::core)
+target_link_libraries(vyx PRIVATE vyx::core vyxrt)
 
 if(VYX_BACKEND_LLVM)
     find_package(LLVM CONFIG QUIET)

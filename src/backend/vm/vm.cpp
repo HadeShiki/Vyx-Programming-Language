@@ -1,7 +1,9 @@
 #include "backend/vm/vm.hpp"
 
+#include "os.h"
+
 #include <cmath>
-#include <iostream>
+#include <cstdint>
 #include <sstream>
 #include <vector>
 
@@ -205,7 +207,17 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
         }
         case Op::Print: {
             Value value = regAt(frame, inst.a);
-            std::cout << format(value) << '\n';
+            if (std::holds_alternative<std::string>(value)) {
+                vyxrt_print_str(std::get<std::string>(value).c_str());
+            } else if (std::holds_alternative<std::int64_t>(value)) {
+                vyxrt_print_int(std::get<std::int64_t>(value));
+            } else if (std::holds_alternative<double>(value)) {
+                vyxrt_print_int(static_cast<long long>(std::get<double>(value)));
+            } else if (std::holds_alternative<bool>(value)) {
+                vyxrt_print_int(std::get<bool>(value) ? 1 : 0);
+            } else {
+                vyxrt_print_str("nil");
+            }
             break;
         }
         case Op::Return: {
