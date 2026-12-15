@@ -76,6 +76,74 @@ bool readString(std::ifstream& in, std::string& out) {
     return true;
 }
 
+void writeConstant(std::ofstream& out, const ir::Constant& value) {
+    if (std::holds_alternative<std::monostate>(value)) {
+        writeU8(out, 0);
+    } else if (std::holds_alternative<bool>(value)) {
+        writeU8(out, 1);
+        writeU8(out, std::get<bool>(value) ? 1 : 0);
+    } else if (std::holds_alternative<std::int64_t>(value)) {
+        writeU8(out, 2);
+        writeI64(out, std::get<std::int64_t>(value));
+    } else if (std::holds_alternative<double>(value)) {
+        writeU8(out, 3);
+        std::uint64_t bits = 0;
+        double number = std::get<double>(value);
+        std::memcpy(&bits, &number, sizeof(bits));
+        writeU64(out, bits);
+    } else if (std::holds_alternative<std::string>(value)) {
+        writeU8(out, 4);
+        const std::string& text = std::get<std::string>(value);
+        writeU32(out, static_cast<std::uint32_t>(text.size()));
+        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    } else {
+        writeU8(out, 5);
+        const auto& arr = std::get<ir::ArrayValue>(value);
+        writeU32(out, static_cast<std::uint32_t>(arr.elements.size()));
+        for (const auto& elem : arr.elements) writeConstant(out, *elem);
+    }
+}
+
+bool readConstant(std::ifstream& in, ir::Constant& out) {
+    std::uint8_t tag = 0;
+    if (!readU8(in, tag)) return false;
+    if (tag == 0) {
+        out = std::monostate{};
+    } else if (tag == 1) {
+        std::uint8_t v = 0;
+        if (!readU8(in, v)) return false;
+        out = v != 0;
+    } else if (tag == 2) {
+        std::int64_t v = 0;
+        if (!readI64(in, v)) return false;
+        out = v;
+    } else if (tag == 3) {
+        std::uint64_t bits = 0;
+        if (!readU64(in, bits)) return false;
+        double number = 0;
+        std::memcpy(&number, &bits, sizeof(number));
+        out = number;
+    } else if (tag == 4) {
+        std::string text;
+        if (!readString(in, text)) return false;
+        out = std::move(text);
+    } else if (tag == 5) {
+        std::uint32_t count = 0;
+        if (!readU32(in, count)) return false;
+        ir::ArrayValue arr;
+        arr.elements.reserve(count);
+        for (std::uint32_t i = 0; i < count; ++i) {
+            auto elem = std::make_shared<ir::Constant>();
+            if (!readConstant(in, *elem)) return false;
+            arr.elements.push_back(elem);
+        }
+        out = std::move(arr);
+    } else {
+        return false;
+    }
+    return true;
+}
+
 }
 
 bool saveBundle(const BytecodeModule& module, const std::string& path, std::string& error) {
@@ -94,23 +162,7 @@ bool saveBundle(const BytecodeModule& module, const std::string& path, std::stri
         writeI32(out, proto.localCount);
         writeI32(out, proto.regCount);
         writeU32(out, static_cast<std::uint32_t>(proto.constants.size()));
-        for (const ir::Constant& value : proto.constants) {
-            if (std::holds_alternative<std::monostate>(value)) writeU8(out, 0);
-            else if (std::holds_alternative<bool>(value)) { writeU8(out, 1); writeU8(out, std::get<bool>(value) ? 1 : 0); }
-            else if (std::holds_alternative<std::int64_t>(value)) { writeU8(out, 2); writeI64(out, std::get<std::int64_t>(value)); }
-            else if (std::holds_alternative<double>(value)) {
-                writeU8(out, 3);
-                std::uint64_t bits = 0;
-                double number = std::get<double>(value);
-                std::memcpy(&bits, &number, sizeof(bits));
-                writeU64(out, bits);
-            } else {
-                writeU8(out, 4);
-                const std::string& text = std::get<std::string>(value);
-                writeU32(out, static_cast<std::uint32_t>(text.size()));
-                out.write(text.data(), static_cast<std::streamsize>(text.size()));
-            }
-        }
+        for (const ir::Constant& value : proto.constants) writeConstant(out, value);
         writeU32(out, static_cast<std::uint32_t>(proto.code.size()));
         for (const Inst& inst : proto.code) {
             writeU8(out, static_cast<std::uint8_t>(inst.op));
@@ -148,25 +200,9 @@ bool loadBundle(const std::string& path, BytecodeModule& module, std::string& er
         std::uint32_t constCount = 0;
         if (!readU32(in, constCount)) { error = "truncated constants in '" + path + "'"; return false; }
         for (std::uint32_t i = 0; i < constCount; ++i) {
-            std::uint8_t tag = 0;
-            if (!readU8(in, tag)) { error = "truncated constant in '" + path + "'"; return false; }
-            if (tag == 0) proto.constants.push_back(std::monostate{});
-            else if (tag == 1) { std::uint8_t v = 0; if (!readU8(in, v)) { error = "truncated constant in '" + path + "'"; return false; } proto.constants.push_back(v != 0); }
-            else if (tag == 2) { std::int64_t v = 0; if (!readI64(in, v)) { error = "truncated constant in '" + path + "'"; return false; } proto.constants.push_back(v); }
-            else if (tag == 3) {
-                std::uint64_t bits = 0;
-                if (!readU64(in, bits)) { error = "truncated constant in '" + path + "'"; return false; }
-                double number = 0;
-                std::memcpy(&number, &bits, sizeof(number));
-                proto.constants.push_back(number);
-            } else if (tag == 4) {
-                std::string text;
-                if (!readString(in, text)) { error = "truncated constant in '" + path + "'"; return false; }
-                proto.constants.push_back(std::move(text));
-            } else {
-                error = "unknown constant tag in '" + path + "'";
-                return false;
-            }
+            ir::Constant value;
+            if (!readConstant(in, value)) { error = "truncated constant in '" + path + "'"; return false; }
+            proto.constants.push_back(std::move(value));
         }
         std::uint32_t codeCount = 0;
         if (!readU32(in, codeCount)) { error = "truncated code in '" + path + "'"; return false; }
