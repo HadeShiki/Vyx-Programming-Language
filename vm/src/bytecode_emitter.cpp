@@ -1,4 +1,4 @@
-#include "backend/vm/bytecode_emitter.hpp"
+#include "vyx/vm/bytecode_emitter.hpp"
 
 #include <algorithm>
 #include <cstring>

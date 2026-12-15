@@ -1,7 +1,7 @@
 #pragma once
 
-#include "backend/vm/bytecode.hpp"
-#include "ir/ir.hpp"
+#include "vyx/vm/bytecode.hpp"
+#include "vyx/ir/ir.hpp"
 
 namespace vyx {
 
