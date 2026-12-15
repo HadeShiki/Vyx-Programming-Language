@@ -1,13 +1,29 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <variant>
 #include <vector>
 
 namespace vyx::ir {
 
-using Constant = std::variant<std::monostate, bool, std::int64_t, double, std::string>;
+struct Constant;
+
+struct ArrayValue {
+    std::vector<std::shared_ptr<Constant>> elements;
+    bool operator==(const ArrayValue&) const = default;
+};
+
+struct Constant : std::variant<std::monostate, bool, std::int64_t, double, std::string, ArrayValue> {
+    using Base = std::variant<std::monostate, bool, std::int64_t, double, std::string, ArrayValue>;
+    using Base::Base;
+    using Base::operator=;
+    Constant(const Constant&) = default;
+    Constant(Constant&&) = default;
+    Constant& operator=(const Constant&) = default;
+    Constant& operator=(Constant&&) = default;
+};
 
 enum class Opcode {
     Constant,
@@ -28,6 +44,12 @@ enum class Opcode {
     GreaterEqual,
     And,
     Or,
+    NewArray,
+    ArrayGet,
+    ArraySet,
+    ArrayLen,
+    GetField,
+    SetField,
     Jump,
     JumpIfFalse,
     JumpIfTrue,
