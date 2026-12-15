@@ -80,6 +80,12 @@ vm::Proto emitFunction(const ir::Function& fn) {
         case ir::Opcode::GreaterEqual: emit(vm::Op::GreaterEqual, inst.dst, inst.src1, inst.src2); break;
         case ir::Opcode::And: emit(vm::Op::And, inst.dst, inst.src1, inst.src2); break;
         case ir::Opcode::Or: emit(vm::Op::Or, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::NewArray: emit(vm::Op::NewArray, inst.dst, inst.src1); break;
+        case ir::Opcode::ArrayGet: emit(vm::Op::ArrayGet, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::ArraySet: emit(vm::Op::ArraySet, inst.src1, inst.src2, inst.dst); break;
+        case ir::Opcode::ArrayLen: emit(vm::Op::ArrayLen, inst.dst, inst.src1); break;
+        case ir::Opcode::GetField: emit(vm::Op::GetField, inst.dst, inst.src1, inst.imm); break;
+        case ir::Opcode::SetField: emit(vm::Op::SetField, inst.src1, inst.imm, inst.dst); break;
         case ir::Opcode::Jump: {
             int at = emit(vm::Op::Jump, inst.imm);
             patches.push_back(Patch{at, inst.imm, 0});
