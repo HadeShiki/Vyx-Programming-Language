@@ -16,32 +16,41 @@ endif()
 add_subdirectory(runtime)
 
 add_library(vyx-core
-    src/support/source.cpp
-    src/support/utf8.cpp
-    src/support/config.cpp
-    src/support/diagnostic.cpp
-    src/support/version.cpp
-    src/frontend/token.cpp
-    src/frontend/lexer.cpp
-    src/frontend/parser.cpp
-    src/frontend/ast_printer.cpp
-    src/sema/type.cpp
-    src/sema/symbol_table.cpp
-    src/sema/semantic.cpp
-    src/sema/module_resolver.cpp
-    src/ir/ir_printer.cpp
-    src/ir/lowering.cpp
-    src/backend/vm/bytecode_emitter.cpp
-    src/backend/vm/vm.cpp
-    src/backend/vm/bundle.cpp
-    src/backend/llvm/llvm_emitter.cpp
-    src/driver/driver.cpp
+    support/src/source.cpp
+    support/src/utf8.cpp
+    support/src/config.cpp
+    support/src/diagnostic.cpp
+    support/src/version.cpp
+    frontend/src/token.cpp
+    frontend/src/lexer.cpp
+    frontend/src/parser.cpp
+    frontend/src/ast_printer.cpp
+    sema/src/type.cpp
+    sema/src/symbol_table.cpp
+    sema/src/semantic.cpp
+    sema/src/module_resolver.cpp
+    ir/src/ir_printer.cpp
+    ir/src/lowering.cpp
+    vm/src/bytecode_emitter.cpp
+    vm/src/vm.cpp
+    vm/src/bundle.cpp
+    llvm/src/llvm_emitter.cpp
+    driver/src/driver.cpp
 )
-target_include_directories(vyx-core PUBLIC include src runtime)
+target_include_directories(vyx-core PUBLIC
+    support/include
+    frontend/include
+    sema/include
+    ir/include
+    vm/include
+    llvm/include
+    driver/include
+    runtime
+)
 target_compile_features(vyx-core PUBLIC cxx_std_20)
 add_library(vyx::core ALIAS vyx-core)
 
-add_executable(vyx src/driver/main.cpp)
+add_executable(vyx driver/src/main.cpp)
 target_link_libraries(vyx PRIVATE vyx::core vyxrt)
 
 if(VYX_BACKEND_LLVM)

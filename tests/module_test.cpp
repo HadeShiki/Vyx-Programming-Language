@@ -1,5 +1,5 @@
-#include "backend/vm/bytecode.hpp"
-#include "sema/module_resolver.hpp"
+#include "vyx/vm/bytecode.hpp"
+#include "vyx/sema/module_resolver.hpp"
 
 #include <cassert>
 #include <filesystem>

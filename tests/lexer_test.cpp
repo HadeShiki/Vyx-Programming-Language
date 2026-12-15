@@ -1,6 +1,6 @@
-#include "frontend/lexer.hpp"
-#include "support/diagnostic.hpp"
-#include "support/source.hpp"
+#include "vyx/frontend/lexer.hpp"
+#include "vyx/support/diagnostic.hpp"
+#include "vyx/support/source.hpp"
 
 #include <cassert>
 #include <string>
