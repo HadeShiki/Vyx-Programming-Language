@@ -101,6 +101,7 @@ std::optional<Pipeline> runFrontEnd(const std::string& path, bool withSema) {
 int commandRun(const std::string& path) {
     ModuleResolver resolver({"."});
     resolver.addSearchPath(".");
+    resolver.addSearchPath("stdlib/");
     std::string error;
     vm::BytecodeModule bytecode = resolver.loadProgram(path, error);
     if (bytecode.functions.empty() && !error.empty()) {
@@ -118,6 +119,7 @@ int commandRun(const std::string& path) {
 int commandBuild(const std::string& path, const std::optional<std::string>& output) {
     ModuleResolver resolver({"."});
     resolver.addSearchPath(".");
+    resolver.addSearchPath("stdlib/");
     std::string error;
     vm::BytecodeModule bytecode = resolver.loadProgram(path, error);
     if (bytecode.functions.empty() && !error.empty()) {
