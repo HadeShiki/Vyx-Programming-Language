@@ -28,13 +28,19 @@ enum class Op : std::uint8_t {
     GreaterEqual = 17,
     And = 18,
     Or = 19,
-    Jump = 20,
-    JumpIfFalse = 21,
-    JumpIfTrue = 22,
-    Call = 23,
-    Print = 24,
-    Return = 25,
-    Halt = 26
+    NewArray = 20,
+    ArrayGet = 21,
+    ArraySet = 22,
+    ArrayLen = 23,
+    GetField = 24,
+    SetField = 25,
+    Jump = 26,
+    JumpIfFalse = 27,
+    JumpIfTrue = 28,
+    Call = 29,
+    Print = 30,
+    Return = 31,
+    Halt = 32
 };
 
 struct Inst {
