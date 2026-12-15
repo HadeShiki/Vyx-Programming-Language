@@ -1,12 +1,12 @@
-#include "backend/vm/bytecode_emitter.hpp"
-#include "backend/vm/bundle.hpp"
-#include "backend/vm/vm.hpp"
-#include "frontend/lexer.hpp"
-#include "frontend/parser.hpp"
-#include "ir/lowering.hpp"
-#include "sema/semantic.hpp"
-#include "support/diagnostic.hpp"
-#include "support/source.hpp"
+#include "vyx/vm/bytecode_emitter.hpp"
+#include "vyx/vm/bundle.hpp"
+#include "vyx/vm/vm.hpp"
+#include "vyx/frontend/lexer.hpp"
+#include "vyx/frontend/parser.hpp"
+#include "vyx/ir/lowering.hpp"
+#include "vyx/sema/semantic.hpp"
+#include "vyx/support/diagnostic.hpp"
+#include "vyx/support/source.hpp"
 
 #include <cassert>
 #include <iostream>
@@ -64,11 +64,13 @@ void testBundleRoundTrip() {
 void runLexerTests();
 void runParserTests();
 void runModuleTests();
+void runStdlibTests();
 
 int main() {
     runLexerTests();
     runParserTests();
     runModuleTests();
+    runStdlibTests();
     testTypeError();
     testVmRun();
     testBundleRoundTrip();
