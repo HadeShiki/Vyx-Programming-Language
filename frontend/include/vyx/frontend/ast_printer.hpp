@@ -1,6 +1,6 @@
 #pragma once
 
-#include "frontend/ast.hpp"
+#include "vyx/frontend/ast.hpp"
 
 #include <string>
 

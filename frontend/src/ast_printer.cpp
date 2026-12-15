@@ -1,4 +1,4 @@
-#include "frontend/ast_printer.hpp"
+#include "vyx/frontend/ast_printer.hpp"
 
 #include <sstream>
 
