@@ -1,0 +1,9 @@
+import "core.vyx";
+import "io.vyx";
+
+println("max(10, 20):");
+print(max(10, 20));
+println("abs(-7):");
+print(abs(-7));
+println("sign(-3):");
+print(sign(-3));
