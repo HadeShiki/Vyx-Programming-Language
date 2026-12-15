@@ -25,6 +25,12 @@ const char* opcodeName(Opcode opcode) {
     case Opcode::GreaterEqual: return "ge";
     case Opcode::And: return "and";
     case Opcode::Or: return "or";
+    case Opcode::NewArray: return "newarray";
+    case Opcode::ArrayGet: return "arrayget";
+    case Opcode::ArraySet: return "arrayset";
+    case Opcode::ArrayLen: return "arraylen";
+    case Opcode::GetField: return "getfield";
+    case Opcode::SetField: return "setfield";
     case Opcode::Jump: return "jmp";
     case Opcode::JumpIfFalse: return "jfalse";
     case Opcode::JumpIfTrue: return "jtrue";
