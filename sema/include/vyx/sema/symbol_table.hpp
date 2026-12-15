@@ -1,7 +1,7 @@
 #pragma once
 
-#include "sema/type.hpp"
-#include "support/source.hpp"
+#include "vyx/sema/type.hpp"
+#include "vyx/support/source.hpp"
 
 #include <optional>
 #include <string>

@@ -1,4 +1,4 @@
-#include "sema/symbol_table.hpp"
+#include "vyx/sema/symbol_table.hpp"
 
 namespace vyx {
 
