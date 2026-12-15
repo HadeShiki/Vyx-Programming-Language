@@ -1,7 +1,7 @@
-#include "frontend/lexer.hpp"
-#include "frontend/parser.hpp"
-#include "support/diagnostic.hpp"
-#include "support/source.hpp"
+#include "vyx/frontend/lexer.hpp"
+#include "vyx/frontend/parser.hpp"
+#include "vyx/support/diagnostic.hpp"
+#include "vyx/support/source.hpp"
 
 #include <cassert>
 #include <string>

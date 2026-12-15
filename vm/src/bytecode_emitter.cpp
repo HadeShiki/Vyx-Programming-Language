@@ -1,4 +1,4 @@
-#include "backend/vm/bytecode_emitter.hpp"
+#include "vyx/vm/bytecode_emitter.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -19,7 +19,9 @@ std::string constantKey(const ir::Constant& value) {
     if (std::holds_alternative<bool>(value)) return std::get<bool>(value) ? "t" : "f";
     if (std::holds_alternative<std::int64_t>(value)) return "i" + std::to_string(std::get<std::int64_t>(value));
     if (std::holds_alternative<double>(value)) return "d" + std::to_string(doubleBits(std::get<double>(value)));
-    return "s" + std::get<std::string>(value);
+    if (std::holds_alternative<std::string>(value)) return "s" + std::get<std::string>(value);
+    if (std::holds_alternative<ir::ArrayValue>(value)) return "a" + std::to_string(std::get<ir::ArrayValue>(value).elements.size());
+    return "?";
 }
 
 int regCount(const ir::Function& fn) {
@@ -80,6 +82,12 @@ vm::Proto emitFunction(const ir::Function& fn) {
         case ir::Opcode::GreaterEqual: emit(vm::Op::GreaterEqual, inst.dst, inst.src1, inst.src2); break;
         case ir::Opcode::And: emit(vm::Op::And, inst.dst, inst.src1, inst.src2); break;
         case ir::Opcode::Or: emit(vm::Op::Or, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::NewArray: emit(vm::Op::NewArray, inst.dst, inst.src1); break;
+        case ir::Opcode::ArrayGet: emit(vm::Op::ArrayGet, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::ArraySet: emit(vm::Op::ArraySet, inst.src1, inst.src2, inst.dst); break;
+        case ir::Opcode::ArrayLen: emit(vm::Op::ArrayLen, inst.dst, inst.src1); break;
+        case ir::Opcode::GetField: emit(vm::Op::GetField, inst.dst, inst.src1, inst.imm); break;
+        case ir::Opcode::SetField: emit(vm::Op::SetField, inst.src1, inst.imm, inst.dst); break;
         case ir::Opcode::Jump: {
             int at = emit(vm::Op::Jump, inst.imm);
             patches.push_back(Patch{at, inst.imm, 0});
