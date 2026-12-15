@@ -1,4 +1,4 @@
-#include "backend/vm/bundle.hpp"
+#include "vyx/vm/bundle.hpp"
 
 #include <cstring>
 #include <fstream>

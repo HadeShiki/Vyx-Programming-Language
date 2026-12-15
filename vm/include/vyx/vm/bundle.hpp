@@ -1,6 +1,6 @@
 #pragma once
 
-#include "backend/vm/bytecode.hpp"
+#include "vyx/vm/bytecode.hpp"
 
 #include <string>
 
