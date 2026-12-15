@@ -1,5 +1,5 @@
-#include "ir/ir.hpp"
-#include "ir/ir_printer.hpp"
+#include "vyx/ir/ir.hpp"
+#include "vyx/ir/ir_printer.hpp"
 
 #include <sstream>
 

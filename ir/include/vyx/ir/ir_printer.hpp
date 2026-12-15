@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ir/ir.hpp"
+#include "vyx/ir/ir.hpp"
 
 #include <string>
 
