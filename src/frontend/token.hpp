@@ -14,6 +14,7 @@ enum class TokenKind {
     StringLiteral,
     Let,
     Fn,
+    Import,
     Return,
     If,
     Else,

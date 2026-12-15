@@ -11,6 +11,7 @@ const char* tokenKindName(TokenKind kind) {
     case TokenKind::StringLiteral: return "string";
     case TokenKind::Let: return "let";
     case TokenKind::Fn: return "fn";
+    case TokenKind::Import: return "import";
     case TokenKind::Return: return "return";
     case TokenKind::If: return "if";
     case TokenKind::Else: return "else";
