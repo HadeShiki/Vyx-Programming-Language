@@ -61,3 +61,10 @@
 #*.PDF   diff=astextplain
 #*.rtf   diff=astextplain
 #*.RTF   diff=astextplain
+
+###############################################################################
+# Vyx source files
+#
+# Tell GitHub Linguist to treat *.vyx as the Vyx programming language.
+###############################################################################
+*.vyx linguist-language=Vyx
