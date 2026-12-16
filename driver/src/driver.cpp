@@ -595,6 +595,11 @@ int runDriver(const std::vector<std::string>& args) {
         std::string llText = emitLlvmIr(irModule);
         auto output = optionValue(args, "-o");
         std::string exePath = output ? *output : defaultExePath(args[2]);
+#ifdef _WIN32
+        if (exePath.size() >= 4 && exePath.compare(exePath.size() - 4, 4, ".exe") != 0) {
+            exePath += ".exe";
+        }
+#endif
         std::string llPath = exePath + ".ll";
         if (!writeTextFile(llPath, llText)) {
             std::cerr << "error: cannot write '" << llPath << "'\n";
@@ -612,38 +617,72 @@ int runDriver(const std::vector<std::string>& args) {
         }
         std::cout << "wrote " << objPath << '\n';
 
-        /* Compile Vyx runtime sources to object files. */
-        std::string rtDir = "runtime";
 #ifdef _WIN32
-        std::string msvcInc = "-IC:\\\"Program Files\\Microsoft Visual Studio\\18\\Enterprise\\VC\\Tools\\MSVC\\14.50.35717\\include\\\"";
-#else
-        std::string msvcInc = "";
-#endif
-        std::string rtOsObj = exePath + "_rt_os.o";
-        std::string rtOsCmd = "clang-cl -O2 -c \"" + rtDir + "/os.c\" -o \"" + rtOsObj + "\" -Iruntime " + msvcInc;
-        int result = std::system(rtOsCmd.c_str());
-        if (result != 0) {
-            std::cerr << "error: compiling runtime os.c failed\n";
-            return 1;
-        }
-        std::string rtHelpersObj = exePath + "_rt_helpers.o";
-        std::string rtHelpersCmd = "clang-cl -O2 -c \"" + rtDir + "/llvm_helpers.cpp\" -o \"" + rtHelpersObj + "\" -Iruntime";
-        result = std::system(rtHelpersCmd.c_str());
-        if (result != 0) {
-            std::cerr << "error: compiling runtime llvm_helpers.cpp failed\n";
-            return 1;
-        }
+        /* MSVC toolchain paths for compiling the Vyx runtime and linking. */
+        const std::string clPath =
+            "C:\\Program Files\\Microsoft Visual Studio\\18\\Enterprise\\"
+            "VC\\Tools\\MSVC\\14.50.35717\\bin\\Hostx64\\x64\\cl.exe";
+        const std::string linkPath =
+            "C:\\Program Files\\Microsoft Visual Studio\\18\\Enterprise\\"
+            "VC\\Tools\\MSVC\\14.50.35717\\bin\\Hostx64\\x64\\link.exe";
+        const std::string msvcInc =
+            "C:\\Program Files\\Microsoft Visual Studio\\18\\Enterprise\\"
+            "VC\\Tools\\MSVC\\14.50.35717\\include";
+        const std::string ucrtInc =
+            "C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\ucrt";
+        const std::string sharedInc =
+            "C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\shared";
+        const std::string umInc =
+            "C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\um";
+        const std::string msvcLib =
+            "C:\\Program Files\\Microsoft Visual Studio\\18\\Enterprise\\"
+            "VC\\Tools\\MSVC\\14.50.35717\\lib\\x64";
+        const std::string ucrtLib =
+            "C:\\Program Files (x86)\\Windows Kits\\10\\Lib\\10.0.26100.0\\ucrt\\x64";
+        const std::string umLib =
+            "C:\\Program Files (x86)\\Windows Kits\\10\\Lib\\10.0.26100.0\\um\\x64";
 
-        /* Link everything into a native executable. */
-        std::string linkCmd = "clang-cl \"" + objPath + "\" \"" + rtOsObj + "\" \"" + rtHelpersObj +
-                              "\" -o \"" + exePath + "\"";
-        result = std::system(linkCmd.c_str());
+        /* Write a batch file to avoid cmd.exe quoting issues with paths that
+           contain spaces. Each command runs on its own line. */
+        std::string batPath = exePath + "_build.bat";
+        std::ofstream bat(batPath);
+        if (!bat) {
+            std::cerr << "error: cannot write build script '" << batPath << "'\n";
+            return 1;
+        }
+        bat << "@echo off\n";
+
+        /* Compile Vyx runtime sources with cl.exe. */
+        std::string rtDir = "runtime";
+        std::string rtOsObj = exePath + "_rt_os.obj";
+        bat << "\"" << clPath << "\" /c /O2 \"" << rtDir << "/os.c\" /Fo\"" << rtOsObj
+            << "\" /Iruntime /I\"" << msvcInc << "\" /I\"" << ucrtInc << "\" /I\""
+            << sharedInc << "\" /I\"" << umInc << "\" /EHsc\n";
+        std::string rtHelpersObj = exePath + "_rt_helpers.obj";
+        bat << "\"" << clPath << "\" /c /O2 \"" << rtDir << "/llvm_helpers.cpp\" /Fo\""
+            << rtHelpersObj << "\" /Iruntime /I\"" << msvcInc << "\" /I\"" << ucrtInc
+            << "\" /I\"" << sharedInc << "\" /I\"" << umInc << "\" /EHsc\n";
+
+        /* Link everything into a native executable with link.exe. */
+        bat << "\"" << linkPath << "\" /OUT:\"" << exePath << "\" \"" << objPath << "\" \""
+            << rtOsObj << "\" \"" << rtHelpersObj << "\" /LIBPATH:\"" << msvcLib
+            << "\" /LIBPATH:\"" << ucrtLib << "\" /LIBPATH:\"" << umLib
+            << "\" libcmt.lib kernel32.lib user32.lib advapi32.lib\n";
+        bat.close();
+
+        /* Execute the batch file. */
+        std::string runBatCmd = "cmd /c \"" + batPath + "\"";
+        result = std::system(runBatCmd.c_str());
         if (result != 0) {
-            std::cerr << "error: linking failed for '" << exePath << "'\n";
+            std::cerr << "error: build script failed for '" << exePath << "'\n";
             return 1;
         }
         std::cout << "wrote " << exePath << '\n';
         return 0;
+#else
+        std::cerr << "error: --emit-native is only supported on Windows\n";
+        return 1;
+#endif
     }
 
     std::cerr << "error: unknown command '" << command << "'\n";
