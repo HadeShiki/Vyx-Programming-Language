@@ -7,5 +7,6 @@
 namespace vyx {
 
 std::string printModule(const ast::Module& module);
+std::string formatModule(const ast::Module& module);
 
 }

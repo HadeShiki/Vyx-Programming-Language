@@ -24,6 +24,10 @@ public:
     Vm& operator=(const Vm&) = delete;
 
     bool run(const BytecodeModule& module, std::string& error);
+    bool runSession(const BytecodeModule& module,
+                    const std::vector<ir::Constant>& initialLocals,
+                    std::vector<ir::Constant>* finalLocals,
+                    std::string& error);
 
     VyxGC* gc() const { return gc_; }
 

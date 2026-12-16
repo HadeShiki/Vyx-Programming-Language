@@ -11,6 +11,7 @@
 #include "vyx/frontend/parser.hpp"
 #include "vyx/ir/ir_printer.hpp"
 #include "vyx/ir/lowering.hpp"
+#include "vyx/ir/passes.hpp"
 #include "vyx/sema/module_resolver.hpp"
 #include "vyx/sema/semantic.hpp"
 #include "vyx/support/diagnostic.hpp"
@@ -21,6 +22,9 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace vyx {
 namespace {
@@ -38,7 +42,9 @@ void printUsage() {
               << "  vyx --ast <file.vyx>\n"
               << "  vyx --ir <file.vyx>\n"
               << "  vyx --tokens <file.vyx>\n"
-              << "  vyx --emit-llvm <file.vyx> [-o <out.ll>]\n";
+              << "  vyx --emit-llvm <file.vyx> [-o <out.ll>]\n"
+              << "  vyx fmt <file.vyx> [-o <out.vyx>]\n"
+              << "  vyx repl\n";
 }
 
 /* Front-end diagnostics already render with their own "error: " prefix, so
@@ -251,6 +257,201 @@ int commandDisasm(const std::string& path) {
     return 0;
 }
 
+int commandFmt(const std::string& path, const std::optional<std::string>& output) {
+    auto pipeline = runFrontEnd(path, false);
+    if (!pipeline || !pipeline->ok) return 1;
+    std::string text = formatModule(pipeline->module);
+    std::string outPath = output.value_or(path);
+    if (!writeTextFile(outPath, text)) {
+        std::cerr << "error: cannot write '" << outPath << "'\n";
+        return 1;
+    }
+    std::cout << "wrote " << outPath << '\n';
+    return 0;
+}
+
+bool replLooksIncomplete(const std::string& text) {
+    int depth = 0;
+    bool inString = false;
+    bool inComment = false;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (inComment) {
+            if (c == '\n') inComment = false;
+            continue;
+        }
+        if (inString) {
+            if (c == '\\' && i + 1 < text.size()) ++i;
+            else if (c == '"') inString = false;
+            continue;
+        }
+        if (c == '"') inString = true;
+        else if (c == '/' && i + 1 < text.size() && text[i + 1] == '/') inComment = true;
+        else if (c == '{') ++depth;
+        else if (c == '}') --depth;
+    }
+    if (inString || depth > 0) return true;
+    for (std::size_t i = text.size(); i-- > 0;) {
+        const char c = text[i];
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') continue;
+        return std::string("+-*/%([{,!&|=<>;:").find(c) != std::string::npos &&
+               c != ';' && c != ':';
+    }
+    return false;
+}
+
+int commandRepl() {
+    vm::Vm vm;
+    std::vector<std::pair<std::string, std::string>> decls;
+    std::unordered_map<std::string, ir::Constant> savedValues;
+    std::string buffer;
+
+    auto rebuildDeclSource = [&]() {
+        std::string source;
+        for (const auto& [key, text] : decls) {
+            (void)key;
+            source += text;
+            if (!source.empty() && source.back() != '\n') source += '\n';
+        }
+        return source;
+    };
+    auto upsertDecl = [&](const std::string& key, std::string text) {
+        for (auto& entry : decls) {
+            if (entry.first == key) {
+                entry.second = std::move(text);
+                return;
+            }
+        }
+        decls.push_back({key, std::move(text)});
+    };
+
+    for (;;) {
+        std::cout << (buffer.empty() ? "vyx> " : "...  ") << std::flush;
+        std::string line;
+        if (!std::getline(std::cin, line)) break;
+        buffer += line;
+        buffer += '\n';
+        if (buffer.find_first_not_of(" \t\r\n") == std::string::npos) {
+            buffer.clear();
+            continue;
+        }
+
+        const std::string declSource = rebuildDeclSource();
+        const std::string mergedSource = declSource + buffer;
+
+        std::size_t declStmtCount = 0;
+        {
+            SourceBuffer declBuf("<repl>", declSource);
+            DiagnosticEngine declDiag(&declBuf);
+            Lexer declLexer(declBuf, declDiag);
+            Parser declParser(declLexer.scanAll(), declDiag);
+            declStmtCount = declParser.parseModule().statements.size();
+        }
+
+        SourceBuffer source("<repl>", mergedSource);
+        DiagnosticEngine diagnostics(&source);
+        Lexer lexer(source, diagnostics);
+        Parser parser(lexer.scanAll(), diagnostics);
+        ast::Module merged = parser.parseModule();
+        if (diagnostics.hasErrors()) {
+            if (replLooksIncomplete(buffer)) continue;
+            std::cerr << diagnostics.render();
+            buffer.clear();
+            continue;
+        }
+
+        SemanticAnalyzer analyzer(diagnostics);
+        if (!analyzer.analyze(merged)) {
+            std::cerr << diagnostics.render();
+            buffer.clear();
+            continue;
+        }
+
+        std::vector<std::pair<std::string, int>> topLets;
+        for (const auto& stmt : merged.statements) {
+            if (const auto* letStmt = dynamic_cast<const ast::LetStmt*>(stmt.get())) {
+                topLets.push_back({letStmt->name, letStmt->slot});
+            }
+        }
+
+        std::vector<ir::Constant> seed(4096, ir::Constant{std::monostate{}});
+        for (const auto& [name, slot] : topLets) {
+            auto found = savedValues.find(name);
+            if (found != savedValues.end() && slot >= 0 &&
+                slot < static_cast<int>(seed.size())) {
+                seed[static_cast<std::size_t>(slot)] = found->second;
+            }
+        }
+
+        ast::Module lowerModule;
+        lowerModule.maxSlots = merged.maxSlots;
+        lowerModule.functions = std::move(merged.functions);
+        for (std::size_t i = 0; i < merged.statements.size(); ++i) {
+            if (i < declStmtCount &&
+                dynamic_cast<const ast::LetStmt*>(merged.statements[i].get())) {
+                continue;
+            }
+            lowerModule.statements.push_back(std::move(merged.statements[i]));
+        }
+
+        ir::Module irModule = lowerToIr(lowerModule);
+        ir::optimizeModule(irModule);
+        std::string verifyError;
+        if (!ir::verifyModule(irModule, &verifyError)) {
+            reportError("internal error: " + verifyError);
+            buffer.clear();
+            continue;
+        }
+
+        vm::BytecodeModule bytecode = emitBytecode(irModule);
+        std::vector<ir::Constant> finalLocals;
+        std::string error;
+        if (!vm.runSession(bytecode, seed, &finalLocals, error)) {
+            reportError(error);
+            buffer.clear();
+            continue;
+        }
+
+        for (const auto& [name, slot] : topLets) {
+            if (slot >= 0 && slot < static_cast<int>(finalLocals.size())) {
+                savedValues[name] = finalLocals[static_cast<std::size_t>(slot)];
+            }
+        }
+
+        {
+            SourceBuffer chunkBuf("<repl>", buffer);
+            DiagnosticEngine chunkDiag(&chunkBuf);
+            Lexer chunkLexer(chunkBuf, chunkDiag);
+            Parser chunkParser(chunkLexer.scanAll(), chunkDiag);
+            ast::Module chunk = chunkParser.parseModule();
+            for (auto& fn : chunk.functions) {
+                ast::Module single;
+                single.functions.push_back(std::move(fn));
+                upsertDecl("fn:" + single.functions[0].name, formatModule(single));
+            }
+            for (auto& stmt : chunk.statements) {
+                std::string key;
+                if (const auto* s = dynamic_cast<const ast::StructDecl*>(stmt.get()))
+                    key = "struct:" + s->name;
+                else if (const auto* e = dynamic_cast<const ast::EnumDecl*>(stmt.get()))
+                    key = "enum:" + e->name;
+                else if (const auto* imp = dynamic_cast<const ast::ImportStmt*>(stmt.get()))
+                    key = "import:" + imp->path;
+                else if (const auto* letStmt = dynamic_cast<const ast::LetStmt*>(stmt.get()))
+                    key = "let:" + letStmt->name;
+                else
+                    continue;
+                ast::Module single;
+                single.statements.push_back(std::move(stmt));
+                upsertDecl(key, formatModule(single));
+            }
+        }
+
+        buffer.clear();
+    }
+    return 0;
+}
+
 int commandStats(const std::string& path) {
     std::string error;
 
@@ -333,6 +534,8 @@ int runDriver(const std::vector<std::string>& args) {
         }
         return 0;
     }
+    if (command == "fmt" && args.size() >= 3) return commandFmt(args[2], optionValue(args, "-o"));
+    if (command == "repl") return commandRepl();
     if (command == "--emit-llvm" && args.size() >= 3) {
         ModuleResolver resolver = makeResolver();
         ir::Module irModule;

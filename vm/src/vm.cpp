@@ -281,6 +281,13 @@ void Vm::collectGarbage(std::vector<Frame>& frames,
 }
 
 bool Vm::run(const BytecodeModule& module, std::string& error) {
+    return runSession(module, {}, nullptr, error);
+}
+
+bool Vm::runSession(const BytecodeModule& module,
+                    const std::vector<ir::Constant>& initialLocals,
+                    std::vector<ir::Constant>* finalLocals,
+                    std::string& error) {
     if (module.mainIndex < 0 || module.mainIndex >= static_cast<int>(module.functions.size())) {
         error = "invalid main function index in bundle";
         return false;
@@ -315,6 +322,9 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
         error = "invalid main function";
         return false;
     }
+    for (std::size_t i = 0; i < initialLocals.size() && i < frames.back().locals.size(); ++i) {
+        frames.back().locals[i] = initialLocals[i];
+    }
 
     auto regAt = [](Frame& frame, int index) -> Value& {
         /* Never resizes: the register file is sized from the proto up front.
@@ -333,6 +343,7 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
         const Proto& proto = *frame.proto;
 
         if (frame.ip >= proto.code.size()) {
+            if (frames.size() == 1 && finalLocals) *finalLocals = frame.locals;
             frames.pop_back();
             continue;
         }
@@ -856,12 +867,15 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
         case Op::Return: {
             Value result = inst.a >= 0 ? regAt(frame, inst.a) : Value{std::monostate{}};
             const int dst = frame.returnReg;
+            if (frames.size() == 1 && finalLocals) *finalLocals = frame.locals;
             frames.pop_back();
             if (!frames.empty() && dst >= 0) regAt(frames.back(), dst) = std::move(result);
             break;
         }
 
         case Op::Halt:
+            if (!frames.empty() && frames.size() == 1 && finalLocals)
+                *finalLocals = frames.back().locals;
             return true;
         }
     }
