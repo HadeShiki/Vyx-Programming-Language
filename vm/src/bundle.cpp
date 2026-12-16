@@ -1,11 +1,16 @@
 #include "vyx/vm/bundle.hpp"
 
+#include "vyx/vm/validate.hpp"
+
 #include <cstring>
 #include <fstream>
 #include <vector>
 
 namespace vyx::vm {
 namespace {
+
+constexpr char kMagic[4] = {'V', 'Y', 'X', 'B'};
+constexpr std::uint32_t kFormatVersion = 2;
 
 void writeU8(std::ofstream& out, std::uint8_t value) {
     out.put(static_cast<char>(value));
@@ -100,7 +105,12 @@ void writeConstant(std::ofstream& out, const ir::Constant& value) {
         writeU8(out, 5);
         const auto& arr = std::get<ir::ArrayValue>(value);
         writeU32(out, static_cast<std::uint32_t>(arr.elements.size()));
-        for (const auto& elem : arr.elements) writeConstant(out, *elem);
+        /* Array elements are GC handles at runtime; at bundle-write time
+           they are null handles.  Serialize size only; elements default
+           to null on load. */
+        for (std::size_t i = 0; i < arr.elements.size(); ++i) {
+            writeU32(out, 0);  /* null handle placeholder */
+        }
     }
 }
 
@@ -131,11 +141,12 @@ bool readConstant(std::ifstream& in, ir::Constant& out) {
         std::uint32_t count = 0;
         if (!readU32(in, count)) return false;
         ir::ArrayValue arr;
-        arr.elements.reserve(count);
+        arr.elements.assign(count, ir::kNullHandle);
+        /* Skip the null-handle placeholders written by writeConstant. */
         for (std::uint32_t i = 0; i < count; ++i) {
-            auto elem = std::make_shared<ir::Constant>();
-            if (!readConstant(in, *elem)) return false;
-            arr.elements.push_back(elem);
+            std::uint32_t placeholder = 0;
+            if (!readU32(in, placeholder)) return false;
+            (void)placeholder;
         }
         out = std::move(arr);
     } else {
@@ -152,7 +163,8 @@ bool saveBundle(const BytecodeModule& module, const std::string& path, std::stri
         error = "cannot open '" + path + "' for writing";
         return false;
     }
-    out.write("VYX1", 4);
+    out.write(kMagic, 4);
+    writeU32(out, kFormatVersion);
     writeU32(out, static_cast<std::uint32_t>(module.functions.size()));
     writeI32(out, module.mainIndex);
     for (const Proto& proto : module.functions) {
@@ -181,8 +193,18 @@ bool loadBundle(const std::string& path, BytecodeModule& module, std::string& er
         return false;
     }
     char magic[4] = {0, 0, 0, 0};
-    if (!in.read(magic, 4) || std::memcmp(magic, "VYX1", 4) != 0) {
+    if (!in.read(magic, 4) || std::memcmp(magic, kMagic, 4) != 0) {
         error = "'" + path + "' is not a Vyx bundle";
+        return false;
+    }
+    std::uint32_t version = 0;
+    if (!readU32(in, version)) {
+        error = "truncated bundle header in '" + path + "'";
+        return false;
+    }
+    if (version != kFormatVersion) {
+        error = "'" + path + "' has bundle version " + std::to_string(version) +
+                ", expected " + std::to_string(kFormatVersion) + " (rebuild it)";
         return false;
     }
     std::uint32_t fnCount = 0;
@@ -217,6 +239,12 @@ bool loadBundle(const std::string& path, BytecodeModule& module, std::string& er
             proto.code.push_back(inst);
         }
         module.functions.push_back(std::move(proto));
+    }
+
+    if (!validateBytecode(module, error)) {
+        error = "'" + path + "': " + error;
+        module.functions.clear();
+        return false;
     }
     return true;
 }

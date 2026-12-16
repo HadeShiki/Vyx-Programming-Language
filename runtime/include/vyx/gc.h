@@ -1,0 +1,115 @@
+#pragma once
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#include <stddef.h>
+#include <stdint.h>
+
+/*
+ * Vyx garbage collector — compact mark & sweep with stable handles.
+ *
+ * Design notes
+ * ------------
+ *  - Handles are 32-bit and pack a 22-bit slot index with a 10-bit
+ *    generation:
+ *
+ *        bits  0..21   slot index + 1   (0 => null handle)
+ *        bits 22..31   generation       (0 => null handle)
+ *
+ *    The generation is bumped whenever a slot is reclaimed, so a handle to
+ *    a dead object cannot alias an object that later reuses the slot (no
+ *    ABA) for up to 1023 reuses of that slot. Every accessor validates the
+ *    generation and reports "not found" for stale handles.
+ *
+ *  - Payload storage lives outside the slot table, so growing the table
+ *    never invalidates pointers previously returned by vyx_gc_payload().
+ *    A payload pointer stays valid until the object is reclaimed.
+ *
+ *  - Small payloads are served from per-size-class free lists carved out of
+ *    64 KiB chunks, which keeps allocation to a handful of instructions and
+ *    avoids a malloc/free pair per object. Payloads above 4 KiB fall back to
+ *    malloc.
+ *
+ *  - Sweep rebuilds the free-slot list from scratch, so a slot can never be
+ *    pushed twice, and no "marked but dead" state can survive a cycle.
+ *
+ *  - Not thread-safe. A VyxGC must be confined to one thread at a time.
+ */
+
+typedef struct VyxGC VyxGC;
+
+typedef uint32_t VyxGCHandle;
+
+#define VYX_GC_HANDLE_NULL ((VyxGCHandle)0)
+
+/* Maximum number of simultaneously live objects (22-bit slot index). */
+#define VYX_GC_MAX_OBJECTS ((uint32_t)0x003FFFFFu)
+
+/* Object type tags. The GC itself is type-agnostic; tags are used by the
+ * embedder / VM to interpret object payloads and to dispatch finalizers. */
+typedef enum {
+    VYX_GC_TYPE_NONE = 0,     /* null / free slot — never valid for alloc */
+    VYX_GC_TYPE_CONSTANT = 1, /* object holds a single ir::Constant */
+    VYX_GC_TYPE_ARRAY = 2,    /* object holds an array of VyxGCHandle */
+} VyxGCType;
+
+/* Called immediately before a payload is released (sweep, explicit release
+ * or collector destruction). Use it to run C++ destructors on the payload. */
+typedef void (*VyxGCFinalizer)(void* payload, size_t byte_size);
+
+VyxGC* vyx_gc_create(void);
+void vyx_gc_destroy(VyxGC* gc);
+
+/* Register (or clear, with NULL) the finalizer for a type tag. */
+void vyx_gc_set_finalizer(VyxGC* gc, VyxGCType type, VyxGCFinalizer fn);
+
+/* Allocate an object with `byte_size` bytes of uninitialized payload.
+ * `type` must not be VYX_GC_TYPE_NONE. Returns VYX_GC_HANDLE_NULL when the
+ * request cannot be satisfied (out of memory, or slot table exhausted). */
+VyxGCHandle vyx_gc_alloc(VyxGC* gc, VyxGCType type, size_t byte_size);
+
+/* Release an object immediately. The handle and every copy of it become
+ * invalid. Safe to call with NULL / stale / null handles. */
+void vyx_gc_release(VyxGC* gc, VyxGCHandle handle);
+
+/* Payload pointer, or NULL when the handle is null, stale or collected. */
+void* vyx_gc_payload(VyxGC* gc, VyxGCHandle handle);
+
+/* Type tag, or VYX_GC_TYPE_NONE when the handle is not live. */
+VyxGCType vyx_gc_type(VyxGC* gc, VyxGCHandle handle);
+
+/* Payload byte size, or 0 when the handle is not live. */
+size_t vyx_gc_size(VyxGC* gc, VyxGCHandle handle);
+
+/* 1 when the handle refers to a live object, otherwise 0. */
+int vyx_gc_is_valid(VyxGC* gc, VyxGCHandle handle);
+
+/* Mark an object as reachable. Returns 1 when the object was newly marked
+ * and therefore still needs its children traced, 0 when it was already
+ * marked, stale or dead. Callers should use the return value to keep their
+ * own traversal stack cycle-safe. */
+int vyx_gc_mark(VyxGC* gc, VyxGCHandle handle);
+
+/* Run a mark-and-sweep collection. All roots must already be marked.
+ * Unmarked objects are finalized, their payloads released, and their
+ * handles invalidated. */
+void vyx_gc_collect(VyxGC* gc);
+
+/* Live payload bytes (the sum of the byte sizes requested by alloc). */
+size_t vyx_gc_allocated(const VyxGC* gc);
+
+/* Bytes currently held from the system allocator: chunks plus large blocks.
+ * Never smaller than vyx_gc_allocated(). */
+size_t vyx_gc_reserved(const VyxGC* gc);
+
+/* Number of live objects. */
+size_t vyx_gc_count(const VyxGC* gc);
+
+/* Number of slots in the handle table (high-water mark of live + free). */
+size_t vyx_gc_capacity(const VyxGC* gc);
+
+#ifdef __cplusplus
+}
+#endif

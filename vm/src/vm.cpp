@@ -1,28 +1,54 @@
 #include "vyx/vm/vm.hpp"
 
 #include "os.h"
+#include "vyx/gc.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
-#include <memory>
-#include <sstream>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace vyx::vm {
+
+/* Execution frame. Declared in vyx::vm so the forward declaration in
+   vm.hpp names the same type. */
+struct Frame {
+    const Proto* proto = nullptr;
+    std::size_t ip = 0;
+    std::vector<ir::Constant> locals;
+    std::vector<ir::Constant> regs;
+    std::vector<ir::Constant> stack;
+    int returnReg = -1;
+};
+
 namespace {
 
 using Value = ir::Constant;
+
+constexpr int kMaxFormatDepth = 64;
+constexpr std::uint64_t kMinGcThreshold = 10000;
+constexpr std::uint64_t kMaxGcThreshold = 4'000'000;
+
+/* Type of GC objects the VM creates: a byte buffer holding one Constant. */
+constexpr size_t kConstantPayload = sizeof(ir::Constant);
+
+void finalizeConstant(void* payload, size_t /*byteSize*/) {
+    static_cast<Value*>(payload)->~Constant();
+}
 
 bool isTruthy(const Value& value) {
     if (std::holds_alternative<bool>(value)) return std::get<bool>(value);
     if (std::holds_alternative<std::monostate>(value)) return false;
     if (std::holds_alternative<std::int64_t>(value)) return std::get<std::int64_t>(value) != 0;
     if (std::holds_alternative<double>(value)) return std::get<double>(value) != 0.0;
+    if (std::holds_alternative<ir::ArrayValue>(value)) return true;
     return !std::get<std::string>(value).empty();
 }
 
-bool valuesEqual(const Value& a, const Value& b) {
+bool valuesEqual(VyxGC* gc, const Value& a, const Value& b, int depth) {
     if (std::holds_alternative<std::int64_t>(a) && std::holds_alternative<double>(b)) {
         return static_cast<double>(std::get<std::int64_t>(a)) == std::get<double>(b);
     }
@@ -30,11 +56,21 @@ bool valuesEqual(const Value& a, const Value& b) {
         return std::get<double>(a) == static_cast<double>(std::get<std::int64_t>(b));
     }
     if (std::holds_alternative<ir::ArrayValue>(a) && std::holds_alternative<ir::ArrayValue>(b)) {
+        if (depth >= kMaxFormatDepth) return false; /* cyclic or absurdly deep */
         const auto& va = std::get<ir::ArrayValue>(a);
         const auto& vb = std::get<ir::ArrayValue>(b);
         if (va.elements.size() != vb.elements.size()) return false;
         for (std::size_t i = 0; i < va.elements.size(); ++i) {
-            if (!valuesEqual(*va.elements[i], *vb.elements[i])) return false;
+            const ir::GCHandle ha = va.elements[i];
+            const ir::GCHandle hb = vb.elements[i];
+            if (ha == ir::kNullHandle || hb == ir::kNullHandle) {
+                if (ha != hb) return false;
+                continue;
+            }
+            const Value* ca = static_cast<const Value*>(vyx_gc_payload(gc, ha));
+            const Value* cb = static_cast<const Value*>(vyx_gc_payload(gc, hb));
+            if (!ca || !cb) return false;
+            if (!valuesEqual(gc, *ca, *cb, depth + 1)) return false;
         }
         return true;
     }
@@ -42,8 +78,14 @@ bool valuesEqual(const Value& a, const Value& b) {
 }
 
 bool numeric(const Value& value, double& out) {
-    if (std::holds_alternative<std::int64_t>(value)) { out = static_cast<double>(std::get<std::int64_t>(value)); return true; }
-    if (std::holds_alternative<double>(value)) { out = std::get<double>(value); return true; }
+    if (std::holds_alternative<std::int64_t>(value)) {
+        out = static_cast<double>(std::get<std::int64_t>(value));
+        return true;
+    }
+    if (std::holds_alternative<double>(value)) {
+        out = std::get<double>(value);
+        return true;
+    }
     return false;
 }
 
@@ -51,40 +93,119 @@ bool bothInt(const Value& a, const Value& b) {
     return std::holds_alternative<std::int64_t>(a) && std::holds_alternative<std::int64_t>(b);
 }
 
-struct Frame {
-    const Proto* proto = nullptr;
-    std::size_t ip = 0;
-    std::vector<Value> locals;
-    std::vector<Value> regs;
-    std::vector<Value> stack;
-    int returnReg = -1;
-};
-
-Value& regAt(Frame& frame, int index) {
-    if (index < 0) index = 0;
-    if (index >= static_cast<int>(frame.regs.size())) frame.regs.resize(static_cast<std::size_t>(index + 1));
-    return frame.regs[static_cast<std::size_t>(index)];
+void appendInt(std::string& out, std::int64_t value) {
+    char buffer[32];
+    const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
+    out.append(buffer, result.ptr);
 }
 
+void appendDouble(std::string& out, double value) {
+    char buffer[48];
+    /* general/6 mirrors the default std::ostream formatting used before. */
+    const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value,
+                                      std::chars_format::general, 6);
+    if (result.ec == std::errc{}) out.append(buffer, result.ptr);
+    else out.append("nan");
 }
 
-std::string Vm::format(const ir::Constant& value) {
-    std::ostringstream out;
-    if (std::holds_alternative<std::monostate>(value)) out << "nil";
-    else if (std::holds_alternative<bool>(value)) out << (std::get<bool>(value) ? "true" : "false");
-    else if (std::holds_alternative<std::int64_t>(value)) out << std::get<std::int64_t>(value);
-    else if (std::holds_alternative<double>(value)) out << std::get<double>(value);
-    else if (std::holds_alternative<std::string>(value)) out << std::get<std::string>(value);
-    else if (std::holds_alternative<ir::ArrayValue>(value)) {
+void appendValue(VyxGC* gc, const Value& value, std::string& out, int depth) {
+    if (std::holds_alternative<std::monostate>(value)) {
+        out.append("nil");
+    } else if (std::holds_alternative<bool>(value)) {
+        out.append(std::get<bool>(value) ? "true" : "false");
+    } else if (std::holds_alternative<std::int64_t>(value)) {
+        appendInt(out, std::get<std::int64_t>(value));
+    } else if (std::holds_alternative<double>(value)) {
+        appendDouble(out, std::get<double>(value));
+    } else if (std::holds_alternative<std::string>(value)) {
+        out.append(std::get<std::string>(value));
+    } else {
         const auto& arr = std::get<ir::ArrayValue>(value);
-        out << "[";
-        for (std::size_t i = 0; i < arr.elements.size(); ++i) {
-            if (i) out << ", ";
-            out << format(*arr.elements[i]);
+        if (depth >= kMaxFormatDepth) {
+            out.append("[...]");
+            return;
         }
-        out << "]";
+        out.push_back('[');
+        for (std::size_t i = 0; i < arr.elements.size(); ++i) {
+            if (i) out.append(", ");
+            const ir::GCHandle h = arr.elements[i];
+            if (h == ir::kNullHandle) {
+                out.append("nil");
+                continue;
+            }
+            const Value* element = static_cast<const Value*>(vyx_gc_payload(gc, h));
+            if (!element) out.append("<collected>");
+            else appendValue(gc, *element, out, depth + 1);
+        }
+        out.push_back(']');
     }
-    return out.str();
+}
+
+/* Push every handle reachable from `value` onto the work list. */
+void pushReachable(const Value& value, std::vector<ir::GCHandle>& work) {
+    if (!std::holds_alternative<ir::ArrayValue>(value)) return;
+    for (const ir::GCHandle h : std::get<ir::ArrayValue>(value).elements) {
+        if (h != ir::kNullHandle) work.push_back(h);
+    }
+}
+
+}  // namespace
+
+Vm::Vm() : gc_(vyx_gc_create()) {
+    if (gc_) vyx_gc_set_finalizer(gc_, VYX_GC_TYPE_CONSTANT, &finalizeConstant);
+    mark_stack_.reserve(256);
+}
+
+Vm::~Vm() {
+    if (gc_) {
+        vyx_gc_destroy(gc_);
+        gc_ = nullptr;
+    }
+}
+
+std::string Vm::format(VyxGC* gc, const ir::Constant& value) {
+    std::string out;
+    out.reserve(32);
+    appendValue(gc, value, out, 0);
+    return out;
+}
+
+void Vm::collectGarbage(std::vector<Frame>& frames,
+                        const std::vector<Proto>& functions) {
+    if (!gc_) return;
+
+    mark_stack_.clear();
+
+    for (const Frame& frame : frames) {
+        for (const Value& value : frame.locals) pushReachable(value, mark_stack_);
+        for (const Value& value : frame.regs) pushReachable(value, mark_stack_);
+        for (const Value& value : frame.stack) pushReachable(value, mark_stack_);
+    }
+    for (const Proto& proto : functions) {
+        for (const Value& value : proto.constants) pushReachable(value, mark_stack_);
+    }
+
+    /* Iterative trace: vyx_gc_mark reports whether the object was newly
+       marked, so cycles terminate without recursion. */
+    while (!mark_stack_.empty()) {
+        const ir::GCHandle handle = mark_stack_.back();
+        mark_stack_.pop_back();
+        if (!vyx_gc_mark(gc_, handle)) continue;
+        const Value* payload = static_cast<const Value*>(vyx_gc_payload(gc_, handle));
+        if (payload) pushReachable(*payload, mark_stack_);
+    }
+
+    vyx_gc_collect(gc_);
+    instructions_since_gc_ = 0;
+
+    /* Grow the interval with the live set: small heaps keep short pauses,
+       large heaps avoid spending all their time in the collector. */
+    const std::uint64_t live = static_cast<std::uint64_t>(vyx_gc_count(gc_));
+    const std::uint64_t bytes = static_cast<std::uint64_t>(vyx_gc_allocated(gc_));
+    std::uint64_t next = kMinGcThreshold + live * 8 + bytes / 16;
+    if (next < kMinGcThreshold) next = kMinGcThreshold;
+    if (next > kMaxGcThreshold) next = kMaxGcThreshold;
+    gc_threshold_ = next;
 }
 
 bool Vm::run(const BytecodeModule& module, std::string& error) {
@@ -92,74 +213,133 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
         error = "invalid main function index in bundle";
         return false;
     }
+    if (!gc_) {
+        error = "collector unavailable";
+        return false;
+    }
 
     std::vector<Frame> frames;
-    auto pushFrame = [&](int fnIndex, std::vector<Value> args, int returnReg) {
+    frames.reserve(16);
+
+    auto pushFrame = [&](int fnIndex, std::vector<Value> args, int returnReg) -> bool {
+        if (fnIndex < 0 || fnIndex >= static_cast<int>(module.functions.size())) return false;
         const Proto& proto = module.functions[static_cast<std::size_t>(fnIndex)];
         Frame frame;
         frame.proto = &proto;
-        frame.locals.assign(static_cast<std::size_t>(std::max(0, proto.localCount)), Value{std::monostate{}});
-        frame.regs.assign(static_cast<std::size_t>(std::max(0, proto.regCount)), Value{std::monostate{}});
-        for (std::size_t i = 0; i < args.size() && i < frame.locals.size(); ++i) frame.locals[i] = args[i];
+        frame.locals.assign(static_cast<std::size_t>(std::max(0, proto.localCount)),
+                            Value{std::monostate{}});
+        /* At least one register so regAt() always has a valid fallback. */
+        frame.regs.assign(static_cast<std::size_t>(std::max(1, proto.regCount)),
+                          Value{std::monostate{}});
+        for (std::size_t i = 0; i < args.size() && i < frame.locals.size(); ++i) {
+            frame.locals[i] = std::move(args[i]);
+        }
         frame.returnReg = returnReg;
         frames.push_back(std::move(frame));
+        return true;
     };
 
-    pushFrame(module.mainIndex, {}, -1);
+    if (!pushFrame(module.mainIndex, {}, -1)) {
+        error = "invalid main function";
+        return false;
+    }
+
+    auto regAt = [](Frame& frame, int index) -> Value& {
+        /* Never resizes: the register file is sized from the proto up front.
+           Out-of-range indices clamp so a malformed bundle cannot dangle. */
+        if (index < 0) index = 0;
+        const int last = static_cast<int>(frame.regs.size()) - 1;
+        if (index > last) index = last;
+        return frame.regs[static_cast<std::size_t>(index)];
+    };
+
+    instructions_since_gc_ = 0;
+    gc_threshold_ = kMinGcThreshold;
 
     while (!frames.empty()) {
         Frame& frame = frames.back();
         const Proto& proto = *frame.proto;
+
         if (frame.ip >= proto.code.size()) {
             frames.pop_back();
             continue;
         }
 
-        auto runtimeError = [&](const std::string& msg) {
-            error = "runtime error in '" + proto.name + "' at ip=" +
-                std::to_string(static_cast<int>(frame.ip - 1)) + ": " + msg;
+        const std::size_t currentIp = frame.ip;
+        const Inst inst = proto.code[currentIp];
+        ++frame.ip;
+        ++instructions_since_gc_;
+
+        if (instructions_since_gc_ >= gc_threshold_) collectGarbage(frames, module.functions);
+
+        auto runtimeError = [&](const char* msg) {
+            error = "runtime error in '";
+            error += proto.name;
+            error += "' at ip=";
+            error += std::to_string(static_cast<int>(currentIp));
+            error += ": ";
+            error += msg;
             return false;
         };
 
-        const Inst& inst = proto.code[frame.ip++];
         switch (inst.op) {
         case Op::PushConst:
+            if (inst.b < 0 || inst.b >= static_cast<int>(proto.constants.size())) {
+                return runtimeError("constant pool index out of range");
+            }
             regAt(frame, inst.a) = proto.constants[static_cast<std::size_t>(inst.b)];
             break;
+
         case Op::PushReg:
             frame.stack.push_back(regAt(frame, inst.a));
             break;
+
         case Op::LoadLocal: {
             Value value = std::monostate{};
-            if (inst.b >= 0 && inst.b < static_cast<int>(frame.locals.size())) value = frame.locals[static_cast<std::size_t>(inst.b)];
-            regAt(frame, inst.a) = value;
+            if (inst.b >= 0 && inst.b < static_cast<int>(frame.locals.size())) {
+                value = frame.locals[static_cast<std::size_t>(inst.b)];
+            }
+            regAt(frame, inst.a) = std::move(value);
             break;
         }
+
         case Op::StoreLocal:
             if (inst.b >= 0) {
-                if (inst.b >= static_cast<int>(frame.locals.size())) frame.locals.resize(static_cast<std::size_t>(inst.b + 1), Value{std::monostate{}});
+                if (inst.b >= static_cast<int>(frame.locals.size())) {
+                    frame.locals.resize(static_cast<std::size_t>(inst.b + 1),
+                                        Value{std::monostate{}});
+                }
                 frame.locals[static_cast<std::size_t>(inst.b)] = regAt(frame, inst.a);
             }
             break;
-        case Op::Add: case Op::Sub: case Op::Mul: case Op::Div: case Op::Mod: {
+
+        case Op::Add:
+        case Op::Sub:
+        case Op::Mul:
+        case Op::Div:
+        case Op::Mod: {
             Value left = regAt(frame, inst.b);
             Value right = regAt(frame, inst.c);
             Value result;
-            if (inst.op == Op::Add && std::holds_alternative<std::string>(left) && std::holds_alternative<std::string>(right)) {
+            if (inst.op == Op::Add && std::holds_alternative<std::string>(left) &&
+                std::holds_alternative<std::string>(right)) {
                 result = std::get<std::string>(left) + std::get<std::string>(right);
             } else if (bothInt(left, right) && inst.op != Op::Div) {
-                std::int64_t a = std::get<std::int64_t>(left);
-                std::int64_t b = std::get<std::int64_t>(right);
+                const std::int64_t a = std::get<std::int64_t>(left);
+                const std::int64_t b = std::get<std::int64_t>(right);
                 if (inst.op == Op::Add) result = a + b;
                 else if (inst.op == Op::Sub) result = a - b;
                 else if (inst.op == Op::Mul) result = a * b;
-                else if (inst.op == Op::Mod) {
+                else {
                     if (b == 0) return runtimeError("division by zero");
                     result = a % b;
                 }
             } else {
-                double a = 0, b = 0;
-                if (!numeric(left, a) || !numeric(right, b)) return runtimeError("numeric operand expected");
+                double a = 0;
+                double b = 0;
+                if (!numeric(left, a) || !numeric(right, b)) {
+                    return runtimeError("numeric operand expected");
+                }
                 if (inst.op == Op::Add) result = a + b;
                 else if (inst.op == Op::Sub) result = a - b;
                 else if (inst.op == Op::Mul) result = a * b;
@@ -170,37 +350,51 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
                     if (b == 0.0) return runtimeError("division by zero");
                     result = std::fmod(a, b);
                 }
-                if (std::holds_alternative<double>(result) && (inst.op == Op::Div) && bothInt(left, right)) {
-                    double v = std::get<double>(result);
-                    if (std::floor(v) == v && !std::isnan(v)) {
-                        // keep integer division result as double only when not exact? print as int when divisible
-                        if (std::get<std::int64_t>(right) != 0 && std::get<std::int64_t>(left) % std::get<std::int64_t>(right) == 0) result = std::get<std::int64_t>(left) / std::get<std::int64_t>(right);
-                    }
+                /* Integer / integer that divides exactly stays an integer. */
+                if (bothInt(left, right) && inst.op == Op::Div) {
+                    const std::int64_t ia = std::get<std::int64_t>(left);
+                    const std::int64_t ib = std::get<std::int64_t>(right);
+                    if (ib != 0 && ia % ib == 0) result = ia / ib;
                 }
             }
-            regAt(frame, inst.a) = result;
+            regAt(frame, inst.a) = std::move(result);
             break;
         }
+
         case Op::Negate: {
-            const auto& v = static_cast<const std::variant<std::monostate, bool, std::int64_t, double, std::string, ir::ArrayValue>&>(regAt(frame, inst.b));
-            if (std::holds_alternative<std::int64_t>(v)) {
-                regAt(frame, inst.a) = -std::get<std::int64_t>(v);
+            const Value& value = regAt(frame, inst.b);
+            if (std::holds_alternative<std::int64_t>(value)) {
+                regAt(frame, inst.a) = -std::get<std::int64_t>(value);
                 break;
             }
-            if (std::holds_alternative<double>(v)) {
-                regAt(frame, inst.a) = -std::get<double>(v);
+            if (std::holds_alternative<double>(value)) {
+                regAt(frame, inst.a) = -std::get<double>(value);
                 break;
             }
             return runtimeError("cannot negate value");
         }
+
         case Op::Not:
             regAt(frame, inst.a) = !isTruthy(regAt(frame, inst.b));
             break;
-        case Op::Equal: regAt(frame, inst.a) = valuesEqual(regAt(frame, inst.b), regAt(frame, inst.c)); break;
-        case Op::NotEqual: regAt(frame, inst.a) = !valuesEqual(regAt(frame, inst.b), regAt(frame, inst.c)); break;
-        case Op::Less: case Op::Greater: case Op::LessEqual: case Op::GreaterEqual: {
-            double a = 0, b = 0;
-            if (!numeric(regAt(frame, inst.b), a) || !numeric(regAt(frame, inst.c), b)) return runtimeError("comparison needs numeric operands");
+
+        case Op::Equal:
+            regAt(frame, inst.a) = valuesEqual(gc_, regAt(frame, inst.b), regAt(frame, inst.c), 0);
+            break;
+
+        case Op::NotEqual:
+            regAt(frame, inst.a) = !valuesEqual(gc_, regAt(frame, inst.b), regAt(frame, inst.c), 0);
+            break;
+
+        case Op::Less:
+        case Op::Greater:
+        case Op::LessEqual:
+        case Op::GreaterEqual: {
+            double a = 0;
+            double b = 0;
+            if (!numeric(regAt(frame, inst.b), a) || !numeric(regAt(frame, inst.c), b)) {
+                return runtimeError("comparison needs numeric operands");
+            }
             bool out = false;
             if (inst.op == Op::Less) out = a < b;
             else if (inst.op == Op::Greater) out = a > b;
@@ -209,119 +403,181 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
             regAt(frame, inst.a) = out;
             break;
         }
-        case Op::And: regAt(frame, inst.a) = isTruthy(regAt(frame, inst.b)) && isTruthy(regAt(frame, inst.c)); break;
-        case Op::Or: regAt(frame, inst.a) = isTruthy(regAt(frame, inst.b)) || isTruthy(regAt(frame, inst.c)); break;
+
+        case Op::And:
+            regAt(frame, inst.a) = isTruthy(regAt(frame, inst.b)) && isTruthy(regAt(frame, inst.c));
+            break;
+
+        case Op::Or:
+            regAt(frame, inst.a) = isTruthy(regAt(frame, inst.b)) || isTruthy(regAt(frame, inst.c));
+            break;
+
         case Op::NewArray: {
-            double dsize = 0;
-            if (!numeric(regAt(frame, inst.b), dsize) || dsize < 0) return runtimeError("invalid array size");
-            ir::ArrayValue arr;
-            arr.elements.reserve(static_cast<std::size_t>(dsize));
-            for (int i = 0; i < static_cast<int>(dsize); ++i) {
-                arr.elements.push_back(std::make_shared<ir::Constant>(std::monostate{}));
+            double size = 0;
+            if (!numeric(regAt(frame, inst.b), size) || size < 0) {
+                return runtimeError("invalid array size");
             }
-            regAt(frame, inst.a) = std::move(arr);
+            ir::ArrayValue array;
+            array.elements.assign(static_cast<std::size_t>(size), ir::kNullHandle);
+            regAt(frame, inst.a) = std::move(array);
             break;
         }
+
         case Op::ArrayGet: {
-            const auto& v = regAt(frame, inst.b);
-            if (!std::holds_alternative<ir::ArrayValue>(v)) return runtimeError("index a non-array value");
-            const auto& arr = std::get<ir::ArrayValue>(v);
-            double d = 0;
-            if (!numeric(regAt(frame, inst.c), d)) return runtimeError("array index must be numeric");
-            std::int64_t idx = static_cast<std::int64_t>(d);
-            if (idx < 0 || idx >= static_cast<std::int64_t>(arr.elements.size())) return runtimeError("array index out of bounds");
-            regAt(frame, inst.a) = *arr.elements[static_cast<std::size_t>(idx)];
+            const Value& container = regAt(frame, inst.b);
+            if (!std::holds_alternative<ir::ArrayValue>(container)) {
+                return runtimeError("index a non-array value");
+            }
+            const auto& array = std::get<ir::ArrayValue>(container);
+            double raw = 0;
+            if (!numeric(regAt(frame, inst.c), raw)) return runtimeError("array index must be numeric");
+            const std::int64_t index = static_cast<std::int64_t>(raw);
+            if (index < 0 || index >= static_cast<std::int64_t>(array.elements.size())) {
+                return runtimeError("array index out of bounds");
+            }
+            const ir::GCHandle handle = array.elements[static_cast<std::size_t>(index)];
+            if (handle == ir::kNullHandle) {
+                regAt(frame, inst.a) = Value{std::monostate{}};
+            } else {
+                const Value* element = static_cast<const Value*>(vyx_gc_payload(gc_, handle));
+                if (!element) return runtimeError("array element has been collected");
+                regAt(frame, inst.a) = *element;
+            }
             break;
         }
+
         case Op::ArraySet: {
-            auto& v = regAt(frame, inst.a);
-            if (!std::holds_alternative<ir::ArrayValue>(v)) return runtimeError("set element of a non-array value");
-            auto& arr = std::get<ir::ArrayValue>(v);
-            double d = 0;
-            if (!numeric(regAt(frame, inst.b), d)) return runtimeError("array index must be numeric");
-            std::int64_t idx = static_cast<std::int64_t>(d);
-            if (idx < 0 || idx >= static_cast<std::int64_t>(arr.elements.size())) return runtimeError("array index out of bounds");
-            *arr.elements[static_cast<std::size_t>(idx)] = regAt(frame, inst.c);
+            Value& container = regAt(frame, inst.a);
+            if (!std::holds_alternative<ir::ArrayValue>(container)) {
+                return runtimeError("set element of a non-array value");
+            }
+            auto& array = std::get<ir::ArrayValue>(container);
+            double raw = 0;
+            if (!numeric(regAt(frame, inst.b), raw)) return runtimeError("array index must be numeric");
+            const std::int64_t index = static_cast<std::int64_t>(raw);
+            if (index < 0 || index >= static_cast<std::int64_t>(array.elements.size())) {
+                return runtimeError("array index out of bounds");
+            }
+            const VyxGCHandle handle = vyx_gc_alloc(gc_, VYX_GC_TYPE_CONSTANT, kConstantPayload);
+            if (handle == VYX_GC_HANDLE_NULL) return runtimeError("out of memory");
+            void* payload = vyx_gc_payload(gc_, handle);
+            new (payload) Value(regAt(frame, inst.c));
+            array.elements[static_cast<std::size_t>(index)] = static_cast<ir::GCHandle>(handle);
             break;
         }
+
         case Op::ArrayLen: {
-            const auto& v = regAt(frame, inst.b);
-            if (!std::holds_alternative<ir::ArrayValue>(v)) return runtimeError("length of a non-array value");
-            const auto& arr = std::get<ir::ArrayValue>(v);
-            regAt(frame, inst.a) = static_cast<std::int64_t>(arr.elements.size());
+            const Value& container = regAt(frame, inst.b);
+            if (!std::holds_alternative<ir::ArrayValue>(container)) {
+                return runtimeError("length of a non-array value");
+            }
+            regAt(frame, inst.a) =
+                static_cast<std::int64_t>(std::get<ir::ArrayValue>(container).elements.size());
             break;
         }
+
         case Op::GetField: {
-            const auto& v = regAt(frame, inst.b);
-            if (!std::holds_alternative<ir::ArrayValue>(v)) return runtimeError("field access on non-struct value");
-            const auto& arr = std::get<ir::ArrayValue>(v);
-            std::int64_t idx = inst.c;
-            if (idx < 0 || idx >= static_cast<std::int64_t>(arr.elements.size())) return runtimeError("struct field index out of bounds");
-            regAt(frame, inst.a) = *arr.elements[static_cast<std::size_t>(idx)];
+            const Value& container = regAt(frame, inst.b);
+            if (!std::holds_alternative<ir::ArrayValue>(container)) {
+                return runtimeError("field access on non-struct value");
+            }
+            const auto& array = std::get<ir::ArrayValue>(container);
+            const std::int64_t index = inst.c;
+            if (index < 0 || index >= static_cast<std::int64_t>(array.elements.size())) {
+                return runtimeError("struct field index out of bounds");
+            }
+            const ir::GCHandle handle = array.elements[static_cast<std::size_t>(index)];
+            if (handle == ir::kNullHandle) {
+                regAt(frame, inst.a) = Value{std::monostate{}};
+            } else {
+                const Value* field = static_cast<const Value*>(vyx_gc_payload(gc_, handle));
+                if (!field) return runtimeError("struct field has been collected");
+                regAt(frame, inst.a) = *field;
+            }
             break;
         }
+
         case Op::SetField: {
-            auto& v = regAt(frame, inst.a);
-            if (!std::holds_alternative<ir::ArrayValue>(v)) return runtimeError("field assignment on non-struct value");
-            auto& arr = std::get<ir::ArrayValue>(v);
-            std::int64_t idx = inst.b;
-            if (idx < 0 || idx >= static_cast<std::int64_t>(arr.elements.size())) return runtimeError("struct field index out of bounds");
-            *arr.elements[static_cast<std::size_t>(idx)] = regAt(frame, inst.c);
+            Value& container = regAt(frame, inst.a);
+            if (!std::holds_alternative<ir::ArrayValue>(container)) {
+                return runtimeError("field assignment on non-struct value");
+            }
+            auto& array = std::get<ir::ArrayValue>(container);
+            const std::int64_t index = inst.b;
+            if (index < 0 || index >= static_cast<std::int64_t>(array.elements.size())) {
+                return runtimeError("struct field index out of bounds");
+            }
+            const VyxGCHandle handle = vyx_gc_alloc(gc_, VYX_GC_TYPE_CONSTANT, kConstantPayload);
+            if (handle == VYX_GC_HANDLE_NULL) return runtimeError("out of memory");
+            void* payload = vyx_gc_payload(gc_, handle);
+            new (payload) Value(regAt(frame, inst.c));
+            array.elements[static_cast<std::size_t>(index)] = static_cast<ir::GCHandle>(handle);
             break;
         }
+
         case Op::Jump:
             frame.ip = static_cast<std::size_t>(std::max(0, inst.a));
             break;
+
         case Op::JumpIfFalse:
             if (!isTruthy(regAt(frame, inst.a))) frame.ip = static_cast<std::size_t>(std::max(0, inst.b));
             break;
+
         case Op::JumpIfTrue:
             if (isTruthy(regAt(frame, inst.a))) frame.ip = static_cast<std::size_t>(std::max(0, inst.b));
             break;
+
         case Op::Call: {
-            int fnIndex = inst.b;
-            int argc = inst.c;
-            if (fnIndex < 0 || fnIndex >= static_cast<int>(module.functions.size())) return runtimeError("invalid function call");
+            const int fnIndex = inst.b;
+            const int argc = inst.c;
+            if (fnIndex < 0 || fnIndex >= static_cast<int>(module.functions.size())) {
+                return runtimeError("invalid function call");
+            }
+            if (argc < 0 || frame.stack.size() < static_cast<std::size_t>(argc)) {
+                return runtimeError("stack underflow in call");
+            }
             std::vector<Value> args;
-            for (int i = 0; i < argc; ++i) {
-                if (frame.stack.size() < static_cast<std::size_t>(argc - i)) return runtimeError("stack underflow in call");
-            }
-            for (int i = 0; i < argc; ++i) {
-                std::size_t at = frame.stack.size() - static_cast<std::size_t>(argc) + static_cast<std::size_t>(i);
-                args.push_back(frame.stack[at]);
-            }
-            frame.stack.resize(frame.stack.size() - static_cast<std::size_t>(std::max(0, argc)));
-            int dst = inst.a;
-            pushFrame(fnIndex, std::move(args), dst);
+            args.reserve(static_cast<std::size_t>(argc));
+            const std::size_t base = frame.stack.size() - static_cast<std::size_t>(argc);
+            for (int i = 0; i < argc; ++i) args.push_back(std::move(frame.stack[base + static_cast<std::size_t>(i)]));
+            frame.stack.resize(base);
+            const int dst = inst.a;
+            if (!pushFrame(fnIndex, std::move(args), dst)) return runtimeError("invalid function call");
             break;
         }
+
         case Op::Print: {
-            Value value = regAt(frame, inst.a);
+            const Value& value = regAt(frame, inst.a);
             if (std::holds_alternative<std::string>(value)) {
                 vyxrt_print_str(std::get<std::string>(value).c_str());
             } else if (std::holds_alternative<std::int64_t>(value)) {
                 vyxrt_print_int(std::get<std::int64_t>(value));
             } else if (std::holds_alternative<double>(value)) {
-                vyxrt_print_int(static_cast<long long>(std::get<double>(value)));
+                vyxrt_print_double(std::get<double>(value));
             } else if (std::holds_alternative<bool>(value)) {
                 vyxrt_print_int(std::get<bool>(value) ? 1 : 0);
+            } else if (std::holds_alternative<ir::ArrayValue>(value)) {
+                vyxrt_print_str(format(gc_, value).c_str());
             } else {
                 vyxrt_print_str("nil");
             }
             break;
         }
+
         case Op::Return: {
             Value result = inst.a >= 0 ? regAt(frame, inst.a) : Value{std::monostate{}};
-            int dst = frame.returnReg;
+            const int dst = frame.returnReg;
             frames.pop_back();
-            if (!frames.empty() && dst >= 0) regAt(frames.back(), dst) = result;
+            if (!frames.empty() && dst >= 0) regAt(frames.back(), dst) = std::move(result);
             break;
         }
+
         case Op::Halt:
             return true;
         }
     }
+
     return true;
 }
 
-}
+}  // namespace vyx::vm

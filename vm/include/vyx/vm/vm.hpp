@@ -1,17 +1,45 @@
 #pragma once
 
+#include "vyx/gc.h"
 #include "vyx/vm/bytecode.hpp"
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace vyx::vm {
 
+struct Frame;
+
+/* Register/stack interpreter for Vyx bytecode.
+ *
+ * Single-threaded: one Vm per thread. The collector is owned by the Vm and
+ * destroyed with it. */
 class Vm {
 public:
+    Vm();
+    ~Vm();
+
+    Vm(const Vm&) = delete;
+    Vm& operator=(const Vm&) = delete;
+
     bool run(const BytecodeModule& module, std::string& error);
 
+    VyxGC* gc() const { return gc_; }
+
+    /* Instructions executed since the last collection (diagnostics). */
+    std::uint64_t instructionsSinceGc() const { return instructions_since_gc_; }
+
 private:
-    static std::string format(const ir::Constant& value);
+    VyxGC* gc_ = nullptr;
+    std::uint64_t instructions_since_gc_ = 0;
+    std::uint64_t gc_threshold_ = 10000;
+    std::vector<ir::GCHandle> mark_stack_;
+
+    void collectGarbage(std::vector<Frame>& frames,
+                        const std::vector<Proto>& functions);
+
+    static std::string format(VyxGC* gc, const ir::Constant& value);
 };
 
-}
+}  // namespace vyx::vm

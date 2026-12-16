@@ -31,8 +31,12 @@ add_library(vyx-core
     sema/src/module_resolver.cpp
     ir/src/ir_printer.cpp
     ir/src/lowering.cpp
+    ir/src/passes.cpp
     vm/src/bytecode_emitter.cpp
     vm/src/vm.cpp
+    vm/src/gc.cpp
+    vm/src/validate.cpp
+    vm/src/disasm.cpp
     vm/src/bundle.cpp
     llvm/src/llvm_emitter.cpp
     driver/src/driver.cpp
@@ -46,6 +50,7 @@ target_include_directories(vyx-core PUBLIC
     llvm/include
     driver/include
     runtime
+    runtime/include
 )
 target_compile_features(vyx-core PUBLIC cxx_std_20)
 add_library(vyx::core ALIAS vyx-core)
@@ -68,10 +73,18 @@ if(VYX_BUILD_TESTS)
     tests/lexer_test.cpp
     tests/parser_test.cpp
     tests/module_test.cpp
-    tests/stdlib_test.cpp)
-    target_link_libraries(vyx-tests PRIVATE vyx::core)
-    target_compile_definitions(vyx-tests PRIVATE VYX_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
+    tests/stdlib_test.cpp
+    tests/gc_test.cpp
+    tests/passes_test.cpp
+    tests/llvm_test.cpp
+    tests/disasm_test.cpp
+    tests/validate_test.cpp)
+    target_link_libraries(vyx-tests PRIVATE vyx::core vyxrt)
+    target_compile_definitions(vyx-tests PRIVATE
+        VYX_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+        VYX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME vyx-tests COMMAND vyx-tests)
+    set_tests_properties(vyx-tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME hello-vm COMMAND vyx run ${CMAKE_CURRENT_SOURCE_DIR}/examples/hello.vyx)
     set_tests_properties(hello-vm PROPERTIES PASS_REGULAR_EXPRESSION "42")
 endif()

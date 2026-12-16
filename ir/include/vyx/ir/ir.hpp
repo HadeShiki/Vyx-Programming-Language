@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <memory>
 #include <string>
 #include <variant>
 #include <vector>
@@ -10,8 +9,15 @@ namespace vyx::ir {
 
 struct Constant;
 
+/* Opaque handle into the VM's GC object table. 0 = null handle.
+   Array elements are stored as GC handles instead of shared_ptr,
+   enabling a mark-and-sweep collector that handles reference cycles
+   without atomic refcount overhead on every access. */
+using GCHandle = uint32_t;
+static constexpr GCHandle kNullHandle = 0;
+
 struct ArrayValue {
-    std::vector<std::shared_ptr<Constant>> elements;
+    std::vector<GCHandle> elements;  /* GC handles to element Constants */
     bool operator==(const ArrayValue&) const = default;
 };
 
@@ -23,6 +29,13 @@ struct Constant : std::variant<std::monostate, bool, std::int64_t, double, std::
     Constant(Constant&&) = default;
     Constant& operator=(const Constant&) = default;
     Constant& operator=(Constant&&) = default;
+
+    /* std::variant's operator== is a free template that cannot deduce a
+       derived type, so provide the comparison on the base subobject. */
+    friend bool operator==(const Constant& lhs, const Constant& rhs) {
+        return static_cast<const Base&>(lhs) == static_cast<const Base&>(rhs);
+    }
+    friend bool operator!=(const Constant& lhs, const Constant& rhs) { return !(lhs == rhs); }
 };
 
 enum class Opcode {
