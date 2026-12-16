@@ -885,6 +885,14 @@ private:
                 const char* cmp = (inst.opcode == ir::Opcode::NotEqual) ? "ne" : "eq";
                 out_ << "  " << truth << " = icmp " << cmp << " ptr " << lhs << ", " << rhs
                      << "\n";
+            } else if (type == Ty::Bool) {
+                const char* cmp = inst.opcode == ir::Opcode::Equal ? "eq"
+                                : inst.opcode == ir::Opcode::NotEqual ? "ne"
+                                : inst.opcode == ir::Opcode::Less ? "slt"
+                                : inst.opcode == ir::Opcode::Greater ? "sgt"
+                                : inst.opcode == ir::Opcode::LessEqual ? "sle" : "sge";
+                out_ << "  " << truth << " = icmp " << cmp << " i1 " << lhs << ", " << rhs
+                     << "\n";
             } else {
                 const char* cmp = inst.opcode == ir::Opcode::Equal ? "eq"
                                 : inst.opcode == ir::Opcode::NotEqual ? "ne"
@@ -917,6 +925,21 @@ private:
         }
 
         case ir::Opcode::ArrayGet: {
+            if (typeOf(inst.src1) == Ty::Dict) {
+                const std::string dict =
+                    convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Dict);
+                const Ty keyType = typeOf(inst.src2);
+                const std::string key = box(reg(inst.src2), keyType);
+                const std::string tag = keyType == Ty::Int   ? "0"
+                                        : keyType == Ty::Double ? "1"
+                                        : keyType == Ty::Bool   ? "2"
+                                                                : "3";
+                const std::string cell = fresh();
+                out_ << "  " << cell << " = call i64 @vyxrt_dict_get(ptr " << dict
+                     << ", i64 " << tag << ", i64 " << key << ")\n";
+                unboxInto(dst, cell, dstType);
+                break;
+            }
             const std::string arr =
                 convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Arr);
             const std::string cell = fresh();
@@ -927,6 +950,27 @@ private:
         }
 
         case ir::Opcode::ArraySet: {
+            if (typeOf(inst.src1) == Ty::Dict) {
+                const std::string dict =
+                    convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Dict);
+                const Ty keyType = typeOf(inst.src2);
+                const std::string key = box(reg(inst.src2), keyType);
+                const std::string tag = keyType == Ty::Int   ? "0"
+                                        : keyType == Ty::Double ? "1"
+                                        : keyType == Ty::Bool   ? "2"
+                                                                : "3";
+                const Ty valueType = typeOf(inst.dst);
+                const std::string value = box(reg(inst.dst), valueType);
+                const std::string valueTag = valueType == Ty::Int   ? "0"
+                                            : valueType == Ty::Double ? "1"
+                                            : valueType == Ty::Bool   ? "2"
+                                                                    : "3";
+                const std::string updated = fresh();
+                out_ << "  " << updated << " = call ptr @vyxrt_dict_set(ptr " << dict
+                     << ", i64 " << tag << ", i64 " << key << ", i64 " << valueTag
+                     << ", i64 " << value << ")\n";
+                break;
+            }
             const std::string arr =
                 convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Arr);
             const std::string cell = box(reg(inst.dst), typeOf(inst.dst));

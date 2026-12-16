@@ -1,0 +1,25 @@
+let s = "hello world";
+if (strLen(s) != 11) { exit(1); }
+if (s[0] != "h") { exit(1); }
+if (s[4] != "o") { exit(1); }
+if (strCharAt(s, 99) != "") { exit(1); }
+if (strContains(s, "wor") != true) { exit(1); }
+if (strContains(s, "xyz") != false) { exit(1); }
+if (strIndexOf(s, "wor") != 6) { exit(1); }
+if (strIndexOf(s, "xyz") != -1) { exit(1); }
+if (strSubstr(s, 6, 5) != "world") { exit(1); }
+if (strSubstr(s, 6, 99) != "world") { exit(1); }
+
+let parts = strSplit("a,b,,c", ",");
+if (len(parts) != 4) { exit(1); }
+if (parts[2] != "") { exit(1); }
+
+let count = 0;
+for c in "abca" {
+    if (c == "a") { count += 1; }
+}
+if (count != 2) { exit(1); }
+
+s += "!";
+if (strLen(s) != 12) { exit(1); }
+print("strings ok");

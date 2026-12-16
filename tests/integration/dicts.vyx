@@ -1,0 +1,49 @@
+let d = dict();
+d["name"] = "vyx";
+d["version"] = 1;
+if (len(d) != 2) { exit(1); }
+if (d["name"] != "vyx") { exit(1); }
+if (dictHas(d, "version") != true) { exit(1); }
+if (dictHas(d, "missing") != false) { exit(1); }
+if (d["missing"] != nil) { exit(1); }
+d["version"] = 2;
+if (d["version"] != 2) { exit(1); }
+if (dictLen(d) != 2) { exit(1); }
+
+let keys = dictKeys(d);
+if (len(keys) != 2) { exit(1); }
+
+let seenName = false;
+let seenVersion = false;
+for k in d {
+    if (k == "name") { seenName = true; }
+    if (k == "version") { seenVersion = true; }
+}
+if (seenName != true) { exit(1); }
+if (seenVersion != true) { exit(1); }
+
+let nums = dict();
+nums[10] = "x";
+nums[20] = "y";
+let sum = 0;
+for k in nums {
+    sum += d2val(nums, k);
+}
+if (sum != 30) { exit(1); }
+
+let big = dict();
+let bi = 0;
+while (bi < 20) {
+    big[bi] = bi * 10;
+    bi += 1;
+}
+if (len(big) != 20) { exit(1); }
+if (big[0] != 0) { exit(1); }
+if (big[19] != 190) { exit(1); }
+
+print("dicts ok");
+
+fn d2val(m, k) {
+    if (m[k] == "x") { return 10; }
+    return 20;
+}

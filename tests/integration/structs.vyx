@@ -1,0 +1,22 @@
+struct Point { x: i32, y: i32 };
+
+enum Color { Red, Green, Blue };
+
+let p: Point;
+p.x = 10;
+p.y = 20;
+if (p.x + p.y != 30) { exit(1); }
+p.x += 5;
+if (p.x != 15) { exit(1); }
+
+let pts = [p];
+if (pts[0].x != 15) { exit(1); }
+pts[0].y = 99;
+if (pts[0].y != 99) { exit(1); }
+if (p.y != 20) { exit(1); }
+
+let c: Color = Color.Green;
+if (c != Color.Green) { exit(1); }
+if (c == Color.Red) { exit(1); }
+
+print("structs ok");

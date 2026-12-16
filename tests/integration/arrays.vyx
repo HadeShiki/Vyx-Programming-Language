@@ -1,0 +1,26 @@
+let a = [10, 20, 30];
+if (a[0] != 10) { exit(1); }
+if (a[2] != 30) { exit(1); }
+if (len(a) != 3) { exit(1); }
+a[1] = 99;
+if (a[1] != 99) { exit(1); }
+a[0] += 1;
+if (a[0] != 11) { exit(1); }
+
+let total = 0;
+for n in a {
+    total += n;
+}
+if (total != 140) { exit(1); }
+
+let m = [[1, 2], [3, 4]];
+m[1][0] = 99;
+if (m[1][0] != 99) { exit(1); }
+if (m[0][1] != 2) { exit(1); }
+
+let e = newArray(4);
+if (len(e) != 4) { exit(1); }
+e[3] = 7;
+if (e[3] != 7) { exit(1); }
+
+print("arrays ok");

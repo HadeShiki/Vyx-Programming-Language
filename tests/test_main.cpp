@@ -109,6 +109,7 @@ void runPassTests();
 void runLlvmTests();
 void runDisasmTests();
 void runValidateTests();
+void runIntegrationTests();
 
 int main() {
     runLexerTests();
@@ -120,6 +121,7 @@ int main() {
     runLlvmTests();
     runDisasmTests();
     runValidateTests();
+    runIntegrationTests();
     testTypeError();
     testVmRun();
     testVmWhileLoop();

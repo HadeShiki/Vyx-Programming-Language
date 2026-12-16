@@ -1,0 +1,46 @@
+import "core.vyx";
+
+fn doubleIt(v: i32): i32 {
+    return v * 2;
+}
+
+fn isBig(v: i32): bool {
+    return v > 2;
+}
+
+fn sumPair(a: i32, b: i32): i32 {
+    return a + b;
+}
+
+let nums = [5, 2, 8, 1];
+if (sum(nums) != 16) { exit(1); }
+if (contains(nums, 8) != true) { exit(1); }
+if (contains(nums, 9) != false) { exit(1); }
+if (indexOf(nums, 8) != 2) { exit(1); }
+if (indexOf(nums, 9) != -1) { exit(1); }
+
+let d = map(nums, doubleIt);
+if (len(d) != 4) { exit(1); }
+if (d[0] != 10) { exit(1); }
+if (d[3] != 2) { exit(1); }
+
+let big = filter(nums, isBig);
+if (len(big) != 2) { exit(1); }
+if (big[0] != 5) { exit(1); }
+if (big[1] != 8) { exit(1); }
+
+if (reduce(nums, sumPair, 0) != 16) { exit(1); }
+
+let r = reverse(nums);
+if (r[0] != 1) { exit(1); }
+if (nums[0] != 5) { exit(1); }
+
+let sorted = sort([3, 1, 2]);
+if (sorted[0] != 1) { exit(1); }
+if (sorted[1] != 2) { exit(1); }
+if (sorted[2] != 3) { exit(1); }
+
+if (strRepeat("ab", 3) != "ababab") { exit(1); }
+if (strJoin(["x", "y"], "-") != "x-y") { exit(1); }
+
+print("collections ok");

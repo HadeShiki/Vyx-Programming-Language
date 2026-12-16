@@ -229,6 +229,26 @@ bool dictKeyHashable(const Value& key) {
            !std::holds_alternative<ir::DictValue>(key);
 }
 
+bool dictStoreValue(VyxGC* gc, Value& dictVal, const Value& key, const Value& value) {
+    VyxGCHandle valueHandle = vyx_gc_alloc(gc, VYX_GC_TYPE_CONSTANT, sizeof(ir::Constant));
+    if (valueHandle == VYX_GC_HANDLE_NULL) return false;
+    new (vyx_gc_payload(gc, valueHandle)) Value(value);
+    auto& dict = std::get<ir::DictValue>(dictVal);
+    for (auto& [kh, vh] : dict.entries) {
+        const Value* existing = static_cast<const Value*>(vyx_gc_payload(gc, kh));
+        if (existing && valuesEqual(gc, *existing, key, 0)) {
+            vh = static_cast<ir::GCHandle>(valueHandle);
+            return true;
+        }
+    }
+    VyxGCHandle keyHandle = vyx_gc_alloc(gc, VYX_GC_TYPE_CONSTANT, sizeof(ir::Constant));
+    if (keyHandle == VYX_GC_HANDLE_NULL) return false;
+    new (vyx_gc_payload(gc, keyHandle)) Value(key);
+    dict.entries.push_back(
+        {static_cast<ir::GCHandle>(keyHandle), static_cast<ir::GCHandle>(valueHandle)});
+    return true;
+}
+
 }  // namespace
 
 Vm::Vm() : gc_(vyx_gc_create()) {
@@ -530,6 +550,14 @@ bool Vm::runSession(const BytecodeModule& module,
 
         case Op::ArrayGet: {
             const Value& container = regAt(frame, inst.b);
+            if (std::holds_alternative<ir::DictValue>(container)) {
+                const Value& key = regAt(frame, inst.c);
+                if (!dictKeyHashable(key)) return runtimeError("unhashable dictionary key");
+                const Value* found =
+                    dictFindValue(gc_, std::get<ir::DictValue>(container), key);
+                regAt(frame, inst.a) = found ? *found : Value{std::monostate{}};
+                break;
+            }
             if (!std::holds_alternative<ir::ArrayValue>(container)) {
                 return runtimeError("index a non-array value");
             }
@@ -553,6 +581,13 @@ bool Vm::runSession(const BytecodeModule& module,
 
         case Op::ArraySet: {
             Value& container = regAt(frame, inst.a);
+            if (std::holds_alternative<ir::DictValue>(container)) {
+                const Value& key = regAt(frame, inst.b);
+                if (!dictKeyHashable(key)) return runtimeError("unhashable dictionary key");
+                if (!dictStoreValue(gc_, container, key, regAt(frame, inst.c)))
+                    return runtimeError("out of memory");
+                break;
+            }
             if (!std::holds_alternative<ir::ArrayValue>(container)) {
                 return runtimeError("set element of a non-array value");
             }

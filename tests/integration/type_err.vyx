@@ -1,0 +1,2 @@
+let bad: string = 42;
+print(bad);

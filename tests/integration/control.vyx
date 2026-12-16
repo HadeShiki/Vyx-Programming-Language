@@ -1,0 +1,29 @@
+let x = 7;
+if (x > 5) print("big");
+else print("small");
+
+let i = 0;
+while (i < 3) i += 1;
+if (i != 3) { exit(1); }
+
+let j = 0;
+do {
+    j += 1;
+} while (j < 2);
+if (j != 2) { exit(1); }
+
+let total = 0;
+for (let k = 0; k < 10; k += 1) {
+    if (k == 3) { continue; }
+    if (k == 6) { break; }
+    total += k;
+}
+if (total != 12) { exit(1); }
+
+let label = x > 5 ? "big" : "small";
+if (label != "big") { exit(1); }
+let n = x > 10 ? 100 : x > 5 ? 50 : 1;
+if (n != 50) { exit(1); }
+
+print("done");
+print("control ok");

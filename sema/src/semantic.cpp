@@ -691,7 +691,11 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
             }
         }
         return Type{TypeKind::Array,
-                    elementType.kind == TypeKind::Unknown ? "array" : elementType.name};
+                    (elementType.kind == TypeKind::Unknown ||
+                     elementType.kind == TypeKind::Array ||
+                     elementType.kind == TypeKind::Dict)
+                        ? "array"
+                        : elementType.name};
     }
     if (auto* indexExpr = dynamic_cast<ast::ArrayIndexExpr*>(&expr)) {
         Type objType = typeOf(*indexExpr->object, table);
