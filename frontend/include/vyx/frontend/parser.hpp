@@ -35,6 +35,7 @@ private:
     std::unique_ptr<ast::BaseStmt> parseFor();
     std::unique_ptr<ast::BaseStmt> parseBreak();
     std::unique_ptr<ast::BaseStmt> parseContinue();
+    std::unique_ptr<ast::BaseStmt> parseStruct();
     std::unique_ptr<ast::BlockStmt> parseBlock();
     std::unique_ptr<ast::BaseExpr> parseExpression();
     std::unique_ptr<ast::BaseExpr> parseOr();

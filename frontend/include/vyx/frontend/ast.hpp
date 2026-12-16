@@ -94,6 +94,32 @@ struct BreakStmt : BaseStmt {};
 
 struct ContinueStmt : BaseStmt {};
 
+struct StructField {
+    std::string name;
+    SourceLocation location;
+    std::optional<std::string> annotation;
+};
+
+struct StructDecl : BaseStmt {
+    std::string name;
+    std::vector<StructField> fields;
+};
+
+struct FieldAccessExpr : BaseExpr {
+    std::unique_ptr<BaseExpr> object;
+    std::string field;
+    SourceLocation fieldLocation;
+    int resolvedFieldIndex = -1;
+};
+
+struct FieldAssignStmt : BaseStmt {
+    std::unique_ptr<BaseExpr> object;
+    std::string field;
+    SourceLocation fieldLocation;
+    std::unique_ptr<BaseExpr> value;
+    int resolvedFieldIndex = -1;
+};
+
 struct ImportStmt : BaseStmt {
     std::string path;
     SourceLocation pathLocation;

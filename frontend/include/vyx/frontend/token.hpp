@@ -21,6 +21,7 @@ enum class TokenKind {
     True,
     False,
     Nil,
+    Struct,
     While,
     For,
     Break,

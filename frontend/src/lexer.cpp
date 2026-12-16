@@ -100,6 +100,7 @@ Token Lexer::scanIdentifier(int start) {
         {"for", TokenKind::For},
         {"break", TokenKind::Break},
         {"continue", TokenKind::Continue},
+        {"struct", TokenKind::Struct},
     };
     auto it = keywords.find(word);
     return makeToken(it == keywords.end() ? TokenKind::Identifier : it->second, start);

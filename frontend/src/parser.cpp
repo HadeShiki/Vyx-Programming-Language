@@ -131,8 +131,9 @@ std::unique_ptr<ast::BaseStmt> Parser::parseLet() {
     if (match(TokenKind::Colon)) {
         stmt->annotation = parseTypeName();
     }
-    matchOrError(TokenKind::Equal, "expected '=' in variable declaration");
-    stmt->initializer = parseExpression();
+    if (match(TokenKind::Equal)) {
+        stmt->initializer = parseExpression();
+    }
     match(TokenKind::Semi);
     return stmt;
 }
@@ -223,6 +224,28 @@ std::unique_ptr<ast::BaseStmt> Parser::parseContinue() {
     return stmt;
 }
 
+std::unique_ptr<ast::BaseStmt> Parser::parseStruct() {
+    Token keyword = advance();
+    auto stmt = std::make_unique<ast::StructDecl>();
+    stmt->location = keyword.location;
+    matchOrError(TokenKind::Identifier, "expected struct name after 'struct'");
+    stmt->name = std::string(previous().lexeme);
+    matchOrError(TokenKind::LBrace, "expected '{' after struct name");
+    while (!check(TokenKind::RBrace) && !check(TokenKind::End)) {
+        ast::StructField field;
+        matchOrError(TokenKind::Identifier, "expected field name");
+        field.name = std::string(previous().lexeme);
+        field.location = previous().location;
+        matchOrError(TokenKind::Colon, "expected ':' after field name");
+        field.annotation = parseTypeName();
+        stmt->fields.push_back(std::move(field));
+        if (!match(TokenKind::Comma)) break;
+    }
+    matchOrError(TokenKind::RBrace, "expected '}' to close struct");
+    matchOrError(TokenKind::Semi, "expected ';' after struct");
+    return stmt;
+}
+
 std::unique_ptr<ast::BaseStmt> Parser::parseStatement() {
     if (check(TokenKind::Let)) return parseLet();
     if (check(TokenKind::Import)) return parseImport();
@@ -232,6 +255,7 @@ std::unique_ptr<ast::BaseStmt> Parser::parseStatement() {
     if (check(TokenKind::For)) return parseFor();
     if (check(TokenKind::Break)) return parseBreak();
     if (check(TokenKind::Continue)) return parseContinue();
+    if (check(TokenKind::Struct)) return parseStruct();
     if (check(TokenKind::LBrace)) return parseBlock();
     if (check(TokenKind::Identifier) && current_ + 1 < tokens_.size() && tokens_[current_ + 1].kind == TokenKind::Equal) {
         Token nameTok = advance();
@@ -240,6 +264,27 @@ std::unique_ptr<ast::BaseStmt> Parser::parseStatement() {
         stmt->location = nameTok.location;
         stmt->name = std::string(nameTok.lexeme);
         stmt->nameLocation = nameTok.location;
+        stmt->value = parseExpression();
+        match(TokenKind::Semi);
+        return stmt;
+    }
+    // Field assignment: obj.field = value;
+    if (check(TokenKind::Identifier) && current_ + 3 < tokens_.size() &&
+        tokens_[current_ + 1].kind == TokenKind::Dot &&
+        tokens_[current_ + 2].kind == TokenKind::Identifier &&
+        tokens_[current_ + 3].kind == TokenKind::Equal) {
+        Token objTok = advance();
+        advance();  // dot
+        Token fieldTok = advance();
+        advance();  // =
+        auto stmt = std::make_unique<ast::FieldAssignStmt>();
+        stmt->location = objTok.location;
+        auto objExpr = std::make_unique<ast::IdentifierExpr>();
+        objExpr->location = objTok.location;
+        objExpr->name = std::string(objTok.lexeme);
+        stmt->object = std::move(objExpr);
+        stmt->field = std::string(fieldTok.lexeme);
+        stmt->fieldLocation = fieldTok.location;
         stmt->value = parseExpression();
         match(TokenKind::Semi);
         return stmt;
@@ -352,22 +397,38 @@ std::unique_ptr<ast::BaseExpr> Parser::parseUnary() {
 }
 
 std::unique_ptr<ast::BaseExpr> Parser::parseCall() {
-    if (check(TokenKind::Identifier) && current_ + 1 < tokens_.size() && tokens_[current_ + 1].kind == TokenKind::LParen) {
-        Token nameTok = advance();
-        advance();
-        auto expr = std::make_unique<ast::CallExpr>();
-        expr->location = nameTok.location;
-        expr->callee = std::string(nameTok.lexeme);
-        if (!check(TokenKind::RParen)) {
-            while (true) {
-                expr->arguments.push_back(parseExpression());
-                if (!match(TokenKind::Comma)) break;
-            }
-        }
-        matchOrError(TokenKind::RParen, "expected ')' after arguments");
-        return expr;
+    auto expr = parsePrimary();
+
+    // Handle field access: obj.field (chainable)
+    while (match(TokenKind::Dot)) {
+        Token fieldToken = advance();
+        auto access = std::make_unique<ast::FieldAccessExpr>();
+        access->location = fieldToken.location;
+        access->object = std::move(expr);
+        access->field = std::string(fieldToken.lexeme);
+        access->fieldLocation = fieldToken.location;
+        expr = std::move(access);
     }
-    return parsePrimary();
+
+    // Handle function call: identifier(args)
+    if (auto* ident = dynamic_cast<ast::IdentifierExpr*>(expr.get())) {
+        if (check(TokenKind::LParen)) {
+            advance();  // consume '('
+            auto call = std::make_unique<ast::CallExpr>();
+            call->location = ident->location;
+            call->callee = ident->name;
+            if (!check(TokenKind::RParen)) {
+                while (true) {
+                    call->arguments.push_back(parseExpression());
+                    if (!match(TokenKind::Comma)) break;
+                }
+            }
+            matchOrError(TokenKind::RParen, "expected ')' after arguments");
+            return call;
+        }
+    }
+
+    return expr;
 }
 
 std::unique_ptr<ast::BaseExpr> Parser::parsePrimary() {

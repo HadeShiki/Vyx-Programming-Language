@@ -18,6 +18,7 @@ const char* tokenKindName(TokenKind kind) {
     case TokenKind::True: return "true";
     case TokenKind::False: return "false";
     case TokenKind::Nil: return "nil";
+    case TokenKind::Struct: return "struct";
     case TokenKind::While: return "while";
     case TokenKind::For: return "for";
     case TokenKind::Break: return "break";
