@@ -71,6 +71,7 @@ Two backends consume the same IR:
 | `SymbolTable` | Scoped hash-map symbol table; slot allocation for locals | Working |
 | `type` | `TypeKind` enum; `isAssignableTo`; `typeName`; type name resolution | Working (primitives, structs, enums) |
 | `semantic` | Name resolution, type inference, assignability checks, call arity, `return` validation | Working (structs, arrays, while loops) |
+| `closures` | Upvalue capture analysis via `SymbolTable.lookupDepth`; closures registered as module functions | Implemented |
 | `module_resolver` | Import resolution (source-relative + search paths), `.vxx` cache, circular import detection, multi-module linking | Working |
 
 **Ownership:** Semantic analyzer mutates AST in place (fills `resolvedSlot`, `resolvedFunction`, `index`, `maxSlots`).
@@ -85,7 +86,7 @@ Two backends consume the same IR:
 
 **IR characteristics:** Three-address code; virtual registers; constant pool per function; jump targets patched during bytecode emission. Not SSA despite blueprint describing "SSA-ish".
 
-**Opcodes:** Constant, Load, Store, Add/Sub/Mul/Div/Mod, Negate, Not, Equal/NotEqual, Less/Greater/LessEqual/GreaterEqual, And/Or, NewArray, ArrayGet/ArraySet/ArrayLen, GetField/SetField, Jump/JumpIfFalse/JumpIfTrue, Call, Print, Return.
+**Opcodes:** Constant, Load, Store, Add/Sub/Mul/Div/Mod, Negate, Not, Equal/NotEqual, Less/Greater/LessEqual/GreaterEqual, And/Or, NewArray, ArrayGet/ArraySet/ArrayLen, GetField/SetField, Jump/JumpIfFalse/JumpIfTrue, Call, Print, Return, Closure/GetUpvalue/SetUpvalue/CloseUpvalue/CallClosure.
 
 ### 2.5 `vm/` — IR → Bytecode → VM
 
@@ -95,9 +96,9 @@ Two backends consume the same IR:
 | `bundle` | `.vxx` binary format (magic `VYX1`); save/load | Working |
 | `vm` | Register-based interpreter; stack frames; runtime values; runtime errors | Working |
 
-**Bytecode `Op` (32):** PushConst, PushReg, LoadLocal, StoreLocal, Add/Sub/Mul/Div/Mod, Negate, Not, Equal/NotEqual, Less/Greater/LessEqual/GreaterEqual, And/Or, NewArray, ArrayGet/ArraySet/ArrayLen, GetField/SetField, Jump/JumpIfFalse/JumpIfTrue, Call, Print, Return, Halt.
+**Bytecode `Op` (37):** PushConst, PushReg, LoadLocal, StoreLocal, Add/Sub/Mul/Div/Mod, Negate, Not, Equal/NotEqual, Less/Greater/LessEqual/GreaterEqual, And/Or, NewArray, ArrayGet/ArraySet/ArrayLen, GetField/SetField, Jump/JumpIfFalse/JumpIfTrue, Call, Print, Return, Halt, Closure, GetUpvalue, SetUpvalue, CloseUpvalue, CallClosure.
 
-**VM values:** `ir::Constant` = `variant<monostate,bool,int64,double,string,ArrayValue>`. Frames hold locals, regs, and an operand stack.
+**VM values:** `ir::Constant` = `variant<monostate,bool,int64,double,string,ClosureValue,ArrayValue,DictValue>`. `ClosureValue` is a function index plus upvalue cells; frames may hold upvalue cell vectors shared with creating frames.
 
 ### 2.6 `llvm/` — IR → LLVM IR (stub)
 
@@ -105,7 +106,7 @@ Two backends consume the same IR:
 |--------|----------------|-------|
 | `llvm_emitter` | `emitLlvmIr(ir::Module)` → LLVM IR text | Stub |
 
-**State:** Text-based emitter (not LLVM C++ API). Only `main` is meaningfully emitted; all other functions are `ret i64 0` stubs. Floats truncated. Not linked against LLVM libraries. `VYX_BACKEND_LLVM=ON` finds LLVM via `find_package` but does not use it.
+**State:** Text-based emitter (not LLVM C++ API). Only `main` is meaningfully emitted; all other functions are `ret i64 0` stubs. Closures are emitted as skeleton only (`vyxrt_closure_*` runtime stubs return NULL). Floats truncated. Not linked against LLVM libraries. `VYX_BACKEND_LLVM=ON` finds LLVM via `find_package` but does not use it.
 
 ### 2.7 `driver/` — CLI
 

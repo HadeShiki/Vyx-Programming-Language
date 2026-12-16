@@ -43,6 +43,11 @@ Each `Inst` = `{op (uint8), a (int32), b (int32), c (int32)}`. Each `Proto` = `{
 | JumpIfFalse | a=cond, b=target | Conditional jump on falsy |
 | JumpIfTrue | a=cond, b=target | Conditional jump on truthy |
 | Call | a=dst, b=fnIndex, c=argc | Call function (args pre-pushed on stack) |
+| Closure | a=dst, b=fnIndex | Create closure value capturing upvalue cells |
+| GetUpvalue | a=dst, b=uvIndex | Read upvalue cell into register |
+| SetUpvalue | a=uvIndex, b=valueReg | Write register into upvalue cell |
+| CloseUpvalue | a=closureReg | Close all open upvalue cells of current frame |
+| CallClosure | a=dst, b=closureReg, c=argc | Call closure value |
 | Print | a=value | Print via runtime |
 | Return | a=valueReg | Return to caller; pop frame |
 | Halt | — | Stop execution, return true |
@@ -61,13 +66,14 @@ Each `Inst` = `{op (uint8), a (int32), b (int32), c (int32)}`. Each `Proto` = `{
 
 ### 1.6 Gaps
 
-1. **No garbage collector** — values are variant copies; array elements are `shared_ptr` but no cycle collection.
-2. **No bytecode validation** — malformed `.vxx` or bad opcodes may crash.
-3. **No bytecode versioning** — only magic `VYX1`; no version field.
-4. **Switch-based dispatch** — not computed-goto; acceptable for MVP but slower.
-5. **No stack overflow protection** — unbounded frame recursion.
-6. **No debugger hooks / profiler API** — cannot inspect frame state from host.
-7. **No coroutine support** — frames are strictly stacked; no suspend/resume.
+1. **No stack overflow protection** — call depth capped at 8192 frames.
+2. **No debugger hooks / profiler API** — cannot inspect frame state from host.
+3. **No coroutine support** — frames are strictly stacked; no suspend/resume.
+4. **No bytecode versioning** — only magic `VYX1`; no version field.
+5. **No read/write barriers on upvalue cells** — GC roots mark open cells pointing into live frames.
+
+GC, mark-and-sweep, upvalue cells, and bytecode validation (`passes.cpp`) are implemented.
+
 
 ---
 

@@ -116,6 +116,7 @@ uppercase hex digits.
 | Strings | Yes | Yes (globals + `vyxrt_concat`) |
 | Function calls | Yes | Yes (declared by name) |
 | Recursion | Yes | Yes |
+| Closures | Yes | Skeleton only — opcodes emitted, but `vyxrt_closure_*` runtime stubs return NULL |
 | Conditionals | Yes | Yes |
 | Loops | Yes | Yes |
 | Arrays | Yes | No — emits a comment and `null` |

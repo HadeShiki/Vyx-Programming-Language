@@ -1,6 +1,6 @@
 # Vyx Development Roadmap
 
-**Status:** Proposed (based on `REPOSITORY_AUDIT.md` findings).  
+**Status:** Active implementation (architecture documents approved).  
 **Audience:** Project leads, compiler engineers.  
 **Constraint:** Per Section 17 of the master prompt, no major rewrites until architecture documents (`LANGUAGE_SPEC.md`, `GRAMMAR.md`, `COMPILER_ARCHITECTURE.md`, `VM_DESIGN.md`, `RUNTIME_ARCHITECTURE.md`, `LLVM_BACKEND.md`, `EMBEDDING_API.md`) are reviewed and approved.
 
@@ -30,6 +30,8 @@ Goal: Define Vyx's independent identity and close the most significant grammar g
 | 1.4 | Add array/dictionary literal syntax | Grammar approved | Surface syntax compiles to `NewArray` |
 | 1.5 | Add `const` / immutable bindings | Grammar approved | Sema rejects reassignment of `const` |
 | 1.6 | Add error handling (`try`/`catch` or `Result`) | Grammar approved | Specified error semantics implemented |
+| 1.7 | Add closures (`fn (params) { body }`) | Grammar approved | Closures capture enclosing scope by reference; `CallClosure` VM opcode |
+| 1.8 | Add `do-while` loop | Grammar approved | `do { } while (cond);` compiles and runs |
 
 **Exit criteria:** Programs with loops, structs, arrays, and literals compile and run correctly in the VM.
 
@@ -107,7 +109,7 @@ Goal: Correct native compilation with semantic parity to VM.
 | # | Task | Dependencies | Definition of done |
 |---|------|--------------|-------------------|
 | 6.1 | Replace text emitter with LLVM C++ API | `LLVM_BACKEND.md` approved | `llvm::IRBuilder`-based emission |
-| 6.2 | Lower all IR opcodes to LLVM | — | Arithmetic, calls, control flow, arrays |
+| 6.2 | Lower all IR opcodes to LLVM | — | Arithmetic, calls, control flow, arrays, closures |
 | 6.3 | Emit object + link with lld | — | Native executable runs correctly |
 | 6.4 | O2 optimization pipeline | — | `-O2` pass manager applied |
 | 6.5 | Conformance parity with VM | VM stable | Same test programs pass on both backends |

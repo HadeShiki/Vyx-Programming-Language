@@ -114,7 +114,8 @@ Sweep is written so that the classic collector bugs cannot happen:
   `shrink_to_fit()`-ed, so the slot table does not stay at its all-time high-water mark.
 
 Roots are marked by the embedder before `vyx_gc_collect`. In the VM, roots are all constants in
-every live frame plus each `Proto::constants` array.
+every live frame plus each `Proto::constants` array, plus every upvalue cell (`ref` into frame
+locals or `closedValue`) referenced by any live frame.
 
 ### 2.6 Finalizers
 

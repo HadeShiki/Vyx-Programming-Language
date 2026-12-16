@@ -65,6 +65,7 @@ unary         ::= ('!' | '-') unary | call_expr
 call_expr     ::= primary (('(' argument_list? ')') | ('.' identifier) | ('[' expression ']'))*
 primary       ::= int_literal | float_literal | string_literal | 'true' | 'false' | 'nil'
                 | identifier | '(' expression ')' | '[' expression_list? ']'
+                | 'fn' '(' parameter (',' parameter)* ')' block_stmt
 argument_list ::= expression (',' expression)*
 expression_list ::= expression (',' expression)*
 ```
@@ -90,7 +91,7 @@ Per Section 3.1 of the master prompt, Vyx must define its own grammar. The follo
 | Block delimiters | `{}` | Confirm or replace with Vyx-specific |
 | Statement terminator | `;` | Confirm or replace |
 | Function declaration | `fn name(params): ret { }` | Confirm Vyx keyword choice |
-| Anonymous function | Not present | Design Vyx closure syntax |
+| Anonymous function | `fn (params) { body }` captures enclosing scope variables by reference | Implemented |
 | Loop construct | `while`, `do-while`, `for`, `break`, `continue` all present | Confirm Vyx loop keywords |
 | Array literal | `[a, b, c]` present | Confirm Vyx collection literal syntax |
 | Import path | `import "path";` | Confirm Vyx module syntax |

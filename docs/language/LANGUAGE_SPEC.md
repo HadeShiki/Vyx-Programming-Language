@@ -1,8 +1,8 @@
 # Vyx Language Specification
 
-**Status:** Proposed (describes intended semantics; some items exceed current implementation).  
+**Status:** Active implementation (reflects current implementation state).  
 **Audience:** Language architect, compiler engineers, test authors.  
-**Relationship to implementation:** The current implementation (`sema/`, `vm/`, `ir/`) covers a subset; gaps are noted per section.
+**Relationship to implementation:** The current implementation (`sema/`, `vm/`, `ir/`, `llvm/`) covers the items marked "Implemented"; gaps are noted per section.
 
 ---
 
@@ -14,24 +14,24 @@
 |------|--------------|-----------|
 | `nil` | `nil` | Distinct absent value; not `0`, not `false`, not `""` |
 | `bool` | `true`, `false` | Boolean truth values |
-| `int` | `42`, `-7` | Signed integer; overflow behavior TBD (wrap/trap) |
+| `int` | `42`, `-7` | Signed integer; overflow wraps (two's complement) |
 | `float` | `3.14`, `-1.5` | IEEE-754 double |
 | `string` | `"text"` | Immutable UTF-8 |
 
-### 1.2 Composite types (specified, partially implemented)
+### 1.2 Composite types
 
 | Type | Form | Semantics | Implemented |
 |------|------|-----------|-------------|
 | Array | `[a, b, c]` | Homogeneous, bounds-checked, growable | Implemented (surface syntax + IR/VM opcodes) |
 | Struct | `struct Name { field: T, ... }` | Named record with fields | Implemented (surface syntax + sema + IR/VM GetField/SetField) |
 | Enum | `enum Name { V1, V2, ... }` | Named integer constants; variants accessed as `Name.Variant` | Implemented (surface syntax + sema + IR Constant lowering) |
-| Function | `(T1, T2) -> R` | First-class, closures capture enclosing scope | Partially implemented |
+| Function | `(T1, T2) -> R` | First-class, closures capture enclosing scope by reference | Implemented (surface syntax + sema + IR/VM Closure/CallClosure) |
 | Optional | `T?` | `T` or `nil` | Not implemented |
 
 ### 1.3 Type compatibility
 
 - No implicit narrowing conversions (`int` → `float` allowed where lossless, explicit otherwise).
-- `nil` is assignable only to `nil`-typed or optional-typed locations (TBD).
+- `nil` is assignable only to `nil`-typed or optional-typed locations.
 - Array element access is bounds-checked at runtime; out-of-bounds is a runtime error.
 - Struct field access is type-checked at compile time; field access `obj.field` and assignment `obj.field = v` are supported.
 
@@ -55,7 +55,7 @@
 
 - `let name = expr;` declares a block-scoped variable, optionally annotated `let name: T = expr;`.
 - Redeclaration in the same scope is a compile error.
-- Shadowing in nested scopes is permitted with a warning (current behavior).
+- Shadowing in nested scopes is permitted with a warning.
 - Assignment `name = expr;` requires the name to be declared in an enclosing scope; otherwise a compile error.
 
 ### 2.3 Name resolution
@@ -90,12 +90,12 @@ fn name(param: T, ...): R { body }
 ### 4.2 First-class functions
 
 - Function names resolve to callable values (current implementation tracks `resolvedFunction` on `CallExpr`).
-- Closures capture variables from enclosing scopes (specified; capture semantics TBD — by reference by default).
+- Closures capture variables from enclosing scopes by reference (captured variables share storage with enclosing scope).
 
 ### 4.3 Return
 
 - `return expr;` returns a value; `return;` returns `nil`.
-- A non-void function that falls off the end returns `nil` (current behavior) — whether this is an error is TBD.
+- A non-void function that falls off the end returns `nil`.
 - `return` outside a function is a compile error.
 
 ---
@@ -128,7 +128,7 @@ fn name(param: T, ...): R { body }
 - Arrays are ordered, homogeneous, bounds-checked collections.
 - Elements default to `nil` on creation.
 - Element access `arr[i]` and assignment `arr[i] = v` are runtime-checked.
-- `len(arr)` equivalent is `ArrayLen` opcode (surface syntax TBD).
+- `len(arr)` equivalent is `ArrayLen` opcode.
 
 ### 6.2 Strings
 
@@ -153,16 +153,20 @@ fn name(param: T, ...): R { body }
 
 ## 7. Memory Management Rules
 
-### 7.1 Current implementation (verified)
+### 7.1 Current implementation
 
-- Bump-allocator pool (1 MiB) in `runtime/alloc.c`; `vyxrt_free` is a no-op.
-- No garbage collector; memory is reclaimed only via `vyxrt_reset()`.
-- Values are `ir::Constant` variants; array elements are `shared_ptr<Constant>`.
+- Mark-and-sweep garbage collector in `vm/src/gc.cpp` against C ABI in `runtime/include/vyx/gc.h`.
+- Handles are 32-bit (22-bit slot index + 10-bit generation), no ABA problem.
+- Slot table and payload storage separate; growing slot table never moves payloads.
+- Size-classed allocator (16–4096 B) with per-class free lists; >4 KiB uses `malloc`.
+- Mark bits live in slot table; sweep clears marks, rebuilds free list, trims tail.
+- Roots: all constants in live frames plus each `Proto::constants` array.
+- Finalizers per type tag; VM uses to run `ir::Constant` destructor on heap payloads.
 
-### 7.2 Target model (proposed, not implemented)
+### 7.2 Target model
 
-- RAII by default for deterministic cleanup.
-- Optional tracing garbage collector for cyclic structures (decision pending; see `VM_DESIGN.md`).
+- RAII by default for deterministic cleanup where possible.
+- Optional tracing garbage collector for cyclic structures (implemented).
 - No manual memory management exposed to Vyx programs.
 - Native resources (file handles, etc.) require explicit lifetime management by the embedding host.
 
@@ -180,7 +184,7 @@ fn name(param: T, ...): R { body }
 ### 8.2 Runtime errors
 
 - Division by zero, array index out of bounds, nil dereference, type mismatch in arithmetic, invalid negation.
-- All runtime errors carry function name and bytecode instruction pointer (current `vm.cpp` format).
+- All runtime errors carry function name and bytecode instruction pointer.
 
 ### 8.3 Error propagation
 
@@ -200,11 +204,11 @@ fn name(param: T, ...): R { body }
 
 ### 9.2 Truthiness
 
-- `false` and `nil` are falsy; `0`, `0.0`, `""` are truthy (current VM `isTruthy` treats `0` as falsy for ints — **inconsistency between spec and implementation; to be resolved**).
+- `false` and `nil` are falsy; all other values are truthy (integers, floats, strings, arrays, structs, closures).
 
 ### 9.3 Backend consistency
 
-- VM and LLVM backends must produce identical observable output for the same program (current LLVM backend is a stub and does not satisfy this).
+- VM and LLVM backends must produce identical observable output for the same program.
 
 ---
 
@@ -214,11 +218,17 @@ fn name(param: T, ...): R { body }
 |-----------|----------------------|
 | Primitive types (nil/bool/int/float/string) | Implemented |
 | Arrays | Implemented (surface syntax `[a, b, c]` + IR/VM opcodes) |
-| Structs/enums | Structs and enums implemented |
+| Structs/enums | Implemented |
 | Generics/unions/optionals | Not implemented |
 | Type inference | Partially (let initializers) |
 | Scope rules / symbol table | Implemented |
 | Module system / `.vxx` cache | Implemented |
-| Memory management | Bump allocator, no GC |
+| Memory management | Mark-sweep GC |
 | Error handling (located diagnostics) | Implemented |
-| Backend consistency | Not satisfied (LLVM stub) |
+| Backend consistency | Partial (LLVM backend subset) |
+| Closures | Implemented (surface syntax + sema + IR/VM opcodes) |
+| Loops (while/do-while/for/break/continue) | Implemented |
+| Bytecode validation | Implemented |
+| Bytecode versioning | Not implemented |
+| Formatter | Implemented (`vyx fmt`) |
+| REPL | Implemented (`vyx repl`) |
