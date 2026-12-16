@@ -1,0 +1,20 @@
+{
+  "comments": "#",
+  "wordPattern": "(-?\\d\\w*\\.)|([a-zA-Z_\\$][a-zA-Z0-9_\\$]*)|(-?\\d+)",
+  "indentationRules": {
+    "increaseIndentPattern": "(\\{[^}\"'`]*$|<[^>]*\"|\\b(fn|if|else|while|for|do|enum|struct|try|catch|struct)\\b.*\\{?\\s*$)",
+    "decreaseIndentPattern": "^\\s*[\\}\\)]\\s*$|^\\s*else\\b"
+  },
+  "brackets": [
+    ["{", "}"],
+    ["[", "]"],
+    ["(", ")"]
+  ],
+  "autoClosingPairs": [
+    ["{", "}"],
+    ["[", "]"],
+    ["(", ")"],
+    ["\"", "\""]
+  ],
+  "autoIndentPairs": ["("]
+}

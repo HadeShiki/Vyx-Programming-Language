@@ -1,0 +1,95 @@
+{
+  "scopeName": "source.vyx",
+  "name": "Vyx",
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#string"
+    },
+    {
+      "include": "#number"
+    },
+    {
+      "include": "#keyword"
+    },
+    {
+      "include": "#builtin-type"
+    },
+    {
+      "include": "#constant"
+    },
+    {
+      "include": "#operator"
+    },
+    {
+      "include": "#punctuation"
+    },
+    {
+      "include": "#identifier"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.vyx",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.vyx",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "string": {
+      "name": "string.quoted.double.vyx",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.vyx",
+          "match": "\\\\([ntr\\\\\"'])"
+        }
+      ]
+    },
+    "number": {
+      "patterns": [
+        {
+          "name": "constant.numeric.float.vyx",
+          "match": "\\b\\d+\\.\\d+\\b"
+        },
+        {
+          "name": "constant.numeric.integer.vyx",
+          "match": "\\b\\d+\\b"
+        }
+      ]
+    },
+    "keyword": {
+      "name": "keyword.vyx",
+      "match": "\\b(let|fn|import|return|if|else|while|for|do|enum|struct|try|catch|break|continue|var|loop|switch|match|type|async|await|yield|throw|nil)\\b"
+    },
+    "builtin-type": {
+      "name": "storage.type.vyx",
+      "match": "\\b(i32|i64|f32|f64|bool|string|array|dict|void|auto)\\b"
+    },
+    "constant": {
+      "name": "constant.language.vyx",
+      "match": "\\b(true|false|null)\\b"
+    },
+    "operator": {
+      "name": "keyword.operator.vyx",
+      "match": "===|==|!=|<=|>=|&&|\\|\\||\\+|-|\\*|/|%|!|<|>|\\+=|-=|\\*=|/=|%=|="
+    },
+    "punctuation": {
+      "name": "punctuation.vyx",
+      "match": "\\(|\\)|\\{|\\}|\\[|\\]|\\.|,|:"
+    },
+    "identifier": {
+      "name": "entity.name.function.vyx",
+      "match": "[a-zA-Z_][a-zA-Z0-9_]*"
+    }
+  }
+}

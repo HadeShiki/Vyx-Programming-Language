@@ -1,0 +1,26 @@
+{
+  "name": "vyx",
+  "displayName": "Vyx",
+  "description": "Syntax highlighting for the Vyx programming language",
+  "version": "0.1.0",
+  "publisher": "vyx",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "vyx",
+        "aliases": ["Vyx", "vyx"],
+        "extensions": [".vyx"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "vyx",
+        "scopeName": "source.vyx",
+        "path": "./syntaxes/vyx.tmLanguage.json"
+      }
+    ]
+  }
+}
