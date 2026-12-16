@@ -94,6 +94,8 @@ enum class Opcode {
     PopHandler,
     LoadError,
     Exit,
+    ReadFile,
+    WriteFile,
     Move,
     Return
 };

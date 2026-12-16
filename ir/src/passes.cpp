@@ -27,6 +27,7 @@ bool isPure(Opcode op) {
     case Opcode::Load:
     case Opcode::Move:
     case Opcode::LoadError:
+    case Opcode::ReadFile:
     case Opcode::Add:
     case Opcode::Sub:
     case Opcode::Mul:
@@ -64,7 +65,7 @@ bool writesDst(Opcode op) {
            op == Opcode::StrLen || op == Opcode::StrCharAt ||
            op == Opcode::StrSubstr || op == Opcode::StrContains ||
            op == Opcode::StrIndexOf || op == Opcode::StrSplit ||
-           op == Opcode::DictSet;
+           op == Opcode::DictSet || op == Opcode::WriteFile;
 }
 
 bool isFoldable(Opcode op) {
@@ -113,6 +114,7 @@ void forEachReadOperand(InstT& inst, Fn&& fn) {
     case Opcode::StrContains:
     case Opcode::StrIndexOf:
     case Opcode::StrSplit:
+    case Opcode::WriteFile:
         fn(inst.src1);
         fn(inst.src2);
         break;
@@ -156,6 +158,7 @@ void forEachReadOperand(InstT& inst, Fn&& fn) {
         fn(inst.src2);
         break;
 
+    case Opcode::ReadFile:
     case Opcode::Negate:
     case Opcode::Not:
     case Opcode::Move:

@@ -61,7 +61,9 @@ enum class Op : std::uint8_t {
     PushHandler = 50,
     PopHandler = 51,
     LoadError = 52,
-    ExitCall = 53
+    ExitCall = 53,
+    ReadFile = 54,
+    WriteFile = 55
 };
 
 struct Inst {

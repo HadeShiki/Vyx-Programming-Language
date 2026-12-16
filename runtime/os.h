@@ -23,6 +23,9 @@ long long vyxrt_str_index_of(const char* text, const char* needle);
 void vyxrt_fatal_div_zero(void);
 void vyxrt_exit(long long code);
 
+char* vyxrt_read_file(const char* path);
+int vyxrt_write_file(const char* path, const char* text);
+
 /* String building. The returned buffer is heap allocated and owned by the
    caller; the LLVM backend never frees it, matching the VM's model where
    strings have no explicit lifetime. */

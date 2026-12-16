@@ -153,3 +153,40 @@ void vyxrt_fatal_div_zero(void) {
 void vyxrt_exit(long long code) {
     exit((int)code);
 }
+
+char* vyxrt_read_file(const char* path) {
+    if (!path) return copyRange("", 0);
+    FILE* file = fopen(path, "rb");
+    if (!file) return copyRange("", 0);
+    size_t capacity = 256;
+    size_t length = 0;
+    char* buffer = (char*)malloc(capacity);
+    if (!buffer) {
+        fclose(file);
+        return copyRange("", 0);
+    }
+    for (;;) {
+        if (length + 1 >= capacity) {
+            capacity *= 2;
+            char* next = (char*)realloc(buffer, capacity);
+            if (!next) break;
+            buffer = next;
+        }
+        size_t got = fread(buffer + length, 1, capacity - length - 1, file);
+        if (got == 0) break;
+        length += got;
+    }
+    fclose(file);
+    buffer[length] = '\0';
+    return buffer;
+}
+
+int vyxrt_write_file(const char* path, const char* text) {
+    if (!path || !text) return 0;
+    FILE* file = fopen(path, "wb");
+    if (!file) return 0;
+    size_t length = strlen(text);
+    int ok = fwrite(text, 1, length, file) == length;
+    if (fclose(file) != 0) ok = 0;
+    return ok;
+}

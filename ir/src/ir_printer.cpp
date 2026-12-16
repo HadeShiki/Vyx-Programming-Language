@@ -56,6 +56,8 @@ const char* opcodeName(Opcode opcode) {
     case Opcode::PopHandler: return "pophandler";
     case Opcode::LoadError: return "loaderror";
     case Opcode::Exit: return "exit";
+    case Opcode::ReadFile: return "readfile";
+    case Opcode::WriteFile: return "writefile";
     case Opcode::Move: return "move";
     case Opcode::Return: return "ret";
     }

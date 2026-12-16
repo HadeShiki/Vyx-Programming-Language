@@ -65,6 +65,9 @@ const char* opName(Op op) {
     case Op::PushHandler: return "pushhandler";
     case Op::PopHandler: return "pophandler";
     case Op::LoadError: return "loaderror";
+    case Op::ExitCall: return "exit";
+    case Op::ReadFile: return "readfile";
+    case Op::WriteFile: return "writefile";
     }
     return "?";
 }
@@ -294,7 +297,7 @@ std::string statistics(const BytecodeModule& module) {
     Tally total;
     std::vector<std::pair<std::string, std::size_t>> histogram;
     histogram.reserve(32);
-    for (int op = 1; op <= 52; ++op) histogram.emplace_back(opName(static_cast<Op>(op)), 0);
+    for (int op = 1; op <= 55; ++op) histogram.emplace_back(opName(static_cast<Op>(op)), 0);
 
     for (const Proto& proto : module.functions) {
         total.instructions += proto.code.size();

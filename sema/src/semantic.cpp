@@ -442,6 +442,17 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
             call->resolvedFunction = -1;
             return Type{TypeKind::Array, "array"};
         }
+        if (call->callee == "readFile" || call->callee == "writeFile") {
+            const std::size_t expected = call->callee == "readFile" ? 1 : 2;
+            if (call->arguments.size() != expected) {
+                diagnostics_.error(call->location,
+                                   "'" + call->callee + "' expects " +
+                                       std::to_string(expected) + " argument(s)");
+            }
+            call->resolvedFunction = -1;
+            if (call->callee == "readFile") return Type{TypeKind::String, "string"};
+            return Type{TypeKind::Bool, "bool"};
+        }
         if (call->callee == "readLine" || call->callee == "readInt" ||
             call->callee == "readDouble") {
             if (!call->arguments.empty()) {

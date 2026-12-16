@@ -340,6 +340,18 @@ struct FunctionLowerer {
                 return dst;
             }
             if (call->resolvedFunction < 0 &&
+                (call->callee == "readFile" || call->callee == "writeFile")) {
+                int dst = fresh();
+                ir::Inst inst;
+                inst.dst = dst;
+                inst.src1 = args.empty() ? -1 : args[0];
+                inst.src2 = args.size() > 1 ? args[1] : -1;
+                inst.opcode =
+                    call->callee == "readFile" ? ir::Opcode::ReadFile : ir::Opcode::WriteFile;
+                emit(inst);
+                return dst;
+            }
+            if (call->resolvedFunction < 0 &&
                 (call->callee == "readLine" || call->callee == "readInt" ||
                  call->callee == "readDouble")) {
                 int dst = fresh();

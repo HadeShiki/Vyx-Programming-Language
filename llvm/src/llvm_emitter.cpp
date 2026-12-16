@@ -240,6 +240,12 @@ ModuleTypes inferTypes(const ir::Module& module) {
                 case ir::Opcode::StrIndexOf:
                     inferred = Ty::Int;
                     break;
+                case ir::Opcode::ReadFile:
+                    inferred = Ty::Str;
+                    break;
+                case ir::Opcode::WriteFile:
+                    inferred = Ty::Bool;
+                    break;
                 case ir::Opcode::LoadError:
                     inferred = Ty::Str;
                     break;
@@ -1075,6 +1081,25 @@ private:
             break;
         }
 
+        case ir::Opcode::ReadFile: {
+            const std::string path =
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Str);
+            out_ << "  " << dst << " = call ptr @vyxrt_read_file(ptr " << path << ")\n";
+            break;
+        }
+
+        case ir::Opcode::WriteFile: {
+            const std::string path =
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Str);
+            const std::string text =
+                convertInto(fresh(), reg(inst.src2), typeOf(inst.src2), Ty::Str);
+            const std::string ok = fresh();
+            out_ << "  " << ok << " = call i32 @vyxrt_write_file(ptr " << path
+                 << ", ptr " << text << ")\n";
+            out_ << "  " << dst << " = trunc i32 " << ok << " to i1\n";
+            break;
+        }
+
         case ir::Opcode::Move:
             convertInto(dst, reg(inst.src1), typeOf(inst.src1), dstType);
             break;
@@ -1256,7 +1281,9 @@ std::string emitLlvmIr(const ir::Module& module) {
     out << "declare ptr @vyxrt_dict_keys(ptr)\n";
     out << "declare ptr @vyxrt_dict_format(ptr)\n";
     out << "declare void @vyxrt_fatal_div_zero() noreturn\n";
-    out << "declare void @vyxrt_exit(i64) noreturn\n\n";
+    out << "declare void @vyxrt_exit(i64) noreturn\n";
+    out << "declare ptr @vyxrt_read_file(ptr)\n";
+    out << "declare i32 @vyxrt_write_file(ptr, ptr)\n\n";
 
     for (std::size_t i = 0; i < strings.size(); ++i) {
         const std::string& text = *strings[i];

@@ -698,6 +698,28 @@ bool Vm::runSession(const BytecodeModule& module,
             regAt(frame, inst.a) = vyxrt_read_double();
             break;
 
+        case Op::ReadFile: {
+            const Value& path = regAt(frame, inst.b);
+            if (!std::holds_alternative<std::string>(path))
+                return runtimeError("readFile path must be a string");
+            char* contents = vyxrt_read_file(std::get<std::string>(path).c_str());
+            regAt(frame, inst.a) =
+                ir::Constant(contents ? std::string(contents) : std::string());
+            std::free(contents);
+            break;
+        }
+
+        case Op::WriteFile: {
+            const Value& path = regAt(frame, inst.b);
+            const Value& text = regAt(frame, inst.c);
+            if (!std::holds_alternative<std::string>(path) ||
+                !std::holds_alternative<std::string>(text))
+                return runtimeError("writeFile arguments must be strings");
+            regAt(frame, inst.a) = vyxrt_write_file(std::get<std::string>(path).c_str(),
+                                                     std::get<std::string>(text).c_str()) != 0;
+            break;
+        }
+
         case Op::Move:
             regAt(frame, inst.a) = regAt(frame, inst.b);
             break;
