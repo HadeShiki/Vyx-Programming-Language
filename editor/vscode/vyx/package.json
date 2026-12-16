@@ -1,12 +1,12 @@
 {
   "name": "vyx",
   "displayName": "Vyx",
-  "description": "Language support for the Vyx programming language",
-  "version": "0.1.0",
+  "description": "Language support for the Vyx programming language: diagnostics, completion, hover, symbols, formatting, and run/build tasks.",
+  "version": "0.2.0",
   "publisher": "vyx",
   "engines": { "vscode": "^1.80.0" },
   "categories": ["Programming Languages", "Linters"],
-  "activationEvents": ["onLanguage:vyx", "onCommand:vyx.runFile"],
+  "activationEvents": ["onLanguage:vyx", "onCommand:vyx.runFile", "onCommand:vyx.checkFile", "onCommand:vyx.formatFile"],
   "main": "./out/extension.js",
   "contributes": {
     "languages": [
@@ -24,11 +24,40 @@
         "path": "./syntaxes/vyx.tmLanguage.json"
       }
     ],
+    "problemMatchers": [
+      {
+        "name": "vyx",
+        "owner": "vyx",
+        "fileLocation": ["absolute"],
+        "pattern": [
+          {
+            "regexp": "^error:\\s+(.*?):(\\d+):(\\d+):\\s+(.*)$",
+            "file": 1,
+            "line": 2,
+            "column": 3,
+            "message": 4
+          }
+        ]
+      }
+    ],
     "commands": [
       {
         "command": "vyx.runFile",
         "title": "Vyx: Run Current File",
-        "icon": "$(play)"
+        "icon": "$(play)",
+        "enablement": "editorLangId == vyx"
+      },
+      {
+        "command": "vyx.checkFile",
+        "title": "Vyx: Check Current File",
+        "icon": "$(check)",
+        "enablement": "editorLangId == vyx"
+      },
+      {
+        "command": "vyx.formatFile",
+        "title": "Vyx: Format Current File",
+        "icon": "$(format)",
+        "enablement": "editorLangId == vyx"
       }
     ],
     "menus": {
@@ -37,9 +66,50 @@
           "command": "vyx.runFile",
           "when": "editorLangId == vyx",
           "group": "navigation"
+        },
+        {
+          "command": "vyx.checkFile",
+          "when": "editorLangId == vyx",
+          "group": "navigation"
         }
       ]
-    }
+    },
+    "configuration": {
+      "type": "object",
+      "title": "Vyx configuration",
+      "properties": {
+        "vyx.bin": {
+          "type": "string",
+          "default": "vyx",
+          "description": "Path or name of the vyx CLI binary"
+        }
+      }
+    },
+    "tasks": [
+      {
+        "label": "Vyx: Check current file",
+        "type": "shell",
+        "command": "vyx",
+        "args": ["check", "${file}"],
+        "problemMatcher": ["$vyx"],
+        "group": "build"
+      },
+      {
+        "label": "Vyx: Build current file",
+        "type": "shell",
+        "command": "vyx",
+        "args": ["build", "${file}"],
+        "problemMatcher": ["$vyx"],
+        "group": "build"
+      },
+      {
+        "label": "Vyx: Format current file",
+        "type": "shell",
+        "command": "vyx",
+        "args": ["fmt", "${file}"],
+        "problemMatcher": ["$vyx"]
+      }
+    ]
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
@@ -47,6 +117,7 @@
     "watch": "tsc -watch -p ./"
   },
   "devDependencies": {
+    "@types/node": "^20.0.0",
     "@types/vscode": "^1.80.0",
     "typescript": "^5.0.0"
   }

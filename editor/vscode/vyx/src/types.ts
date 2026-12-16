@@ -1,6 +1,5 @@
-// Vyx language type declarations for editor tooling.
-// These mirror the frontend AST so VS Code features (hover, completion,
-// diagnostics) can be built on a shared shape later.
+// Vyx language type declarations for editor tooling
+// These mirror the frontend AST so VS Code features (hover, completion, diagnostics) can be built on a shared shape later
 
 export type VyxTokenKind =
   | "End"
