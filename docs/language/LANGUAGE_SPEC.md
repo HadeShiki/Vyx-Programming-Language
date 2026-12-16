@@ -24,6 +24,7 @@
 |------|------|-----------|-------------|
 | Array | `[a, b, c]` | Homogeneous, bounds-checked, growable | Implemented (surface syntax + IR/VM opcodes) |
 | Struct | `struct Name { field: T, ... }` | Named record with fields | Implemented (surface syntax + sema + IR/VM GetField/SetField) |
+| Enum | `enum Name { V1, V2, ... }` | Named integer constants; variants accessed as `Name.Variant` | Implemented (surface syntax + sema + IR Constant lowering) |
 | Function | `(T1, T2) -> R` | First-class, closures capture enclosing scope | Partially implemented |
 | Optional | `T?` | `T` or `nil` | Not implemented |
 
@@ -140,6 +141,14 @@ fn name(param: T, ...): R { body }
 - Field access `obj.field` and field assignment `obj.field = v` are supported.
 - Field access is type-checked at compile time; runtime uses `GetField`/`SetField` opcodes with bounds checking.
 
+### 6.4 Enums
+
+- Enums are nominal integer constant types: `enum Name { V1, V2, ... }`.
+- Variants are accessed as `Name.Variant` and resolve to integer tags (0, 1, 2, ...).
+- Enum variant access is type-checked at compile time; unknown variants are compile errors.
+- At runtime, enum values are plain integers; no runtime tag representation beyond the integer value.
+- Enums can be compared with `==`/`!=` and assigned to variables of the same enum type.
+
 ---
 
 ## 7. Memory Management Rules
@@ -205,7 +214,7 @@ fn name(param: T, ...): R { body }
 |-----------|----------------------|
 | Primitive types (nil/bool/int/float/string) | Implemented |
 | Arrays | Implemented (surface syntax `[a, b, c]` + IR/VM opcodes) |
-| Structs/enums | Structs implemented; enums not implemented |
+| Structs/enums | Structs and enums implemented |
 | Generics/unions/optionals | Not implemented |
 | Type inference | Partially (let initializers) |
 | Scope rules / symbol table | Implemented |

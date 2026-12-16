@@ -35,6 +35,7 @@ std::string typeName(TypeKind kind) {
     case TypeKind::Function: return "fn";
     case TypeKind::Struct: return "struct";
     case TypeKind::Array: return "array";
+    case TypeKind::Enum: return "enum";
     }
     return "?";
 }

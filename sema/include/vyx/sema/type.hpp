@@ -17,7 +17,8 @@ enum class TypeKind {
     Void,
     Function,
     Struct,
-    Array
+    Array,
+    Enum
 };
 
 struct Type {
@@ -37,6 +38,16 @@ struct StructField {
 struct StructType {
     std::string name;
     std::vector<StructField> fields;
+};
+
+struct EnumVariant {
+    std::string name;
+    int index = -1;
+};
+
+struct EnumType {
+    std::string name;
+    std::vector<EnumVariant> variants;
 };
 
 Type typeFromName(std::string_view name);

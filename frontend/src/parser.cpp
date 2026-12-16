@@ -259,6 +259,25 @@ std::unique_ptr<ast::BaseStmt> Parser::parseStruct() {
     return stmt;
 }
 
+std::unique_ptr<ast::BaseStmt> Parser::parseEnum() {
+    Token keyword = advance();
+    auto stmt = std::make_unique<ast::EnumDecl>();
+    stmt->location = keyword.location;
+    matchOrError(TokenKind::Identifier, "expected enum name after 'enum'");
+    stmt->name = std::string(previous().lexeme);
+    matchOrError(TokenKind::LBrace, "expected '{' after enum name");
+    while (!check(TokenKind::RBrace) && !check(TokenKind::End)) {
+        ast::EnumVariant variant;
+        matchOrError(TokenKind::Identifier, "expected variant name");
+        variant.name = std::string(previous().lexeme);
+        stmt->variants.push_back(std::move(variant));
+        if (!match(TokenKind::Comma)) break;
+    }
+    matchOrError(TokenKind::RBrace, "expected '}' to close enum");
+    matchOrError(TokenKind::Semi, "expected ';' after enum");
+    return stmt;
+}
+
 std::unique_ptr<ast::BaseStmt> Parser::parseStatement() {
     if (check(TokenKind::Let)) return parseLet();
     if (check(TokenKind::Import)) return parseImport();
@@ -269,6 +288,7 @@ std::unique_ptr<ast::BaseStmt> Parser::parseStatement() {
     if (check(TokenKind::For)) return parseFor();
     if (check(TokenKind::Break)) return parseBreak();
     if (check(TokenKind::Continue)) return parseContinue();
+    if (check(TokenKind::Enum)) return parseEnum();
     if (check(TokenKind::Struct)) return parseStruct();
     if (check(TokenKind::LBrace)) return parseBlock();
     if (check(TokenKind::Identifier) && current_ + 1 < tokens_.size() && tokens_[current_ + 1].kind == TokenKind::Equal) {

@@ -23,6 +23,7 @@ private:
     Type declaredType(const std::optional<std::string>& annotation, SourceLocation location);
     void checkAssignable(const Type& from, const Type& to, SourceLocation location, const std::string& what);
     int resolveFieldIndex(const std::string& structName, const std::string& fieldName, SourceLocation location);
+    int resolveVariantIndex(const std::string& enumName, const std::string& variantName, SourceLocation location);
 
     DiagnosticEngine& diagnostics_;
     const ast::Module* currentModule_;
@@ -30,6 +31,7 @@ private:
     std::unordered_map<std::string, int> functions_;
     std::unordered_map<std::string, int> externalFunctions_;
     std::unordered_map<std::string, StructType> structs_;
+    std::unordered_map<std::string, EnumType> enums_;
 };
 
 }

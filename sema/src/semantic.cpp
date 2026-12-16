@@ -15,6 +15,10 @@ Type SemanticAnalyzer::declaredType(const std::optional<std::string>& annotation
     if (structIt != structs_.end()) {
         return Type{TypeKind::Struct, *annotation};
     }
+    auto enumIt = enums_.find(*annotation);
+    if (enumIt != enums_.end()) {
+        return Type{TypeKind::Enum, *annotation};
+    }
     if (!isKnownTypeName(*annotation)) {
         diagnostics_.error(location, "unknown type '" + *annotation + "'");
         return Type{TypeKind::Unknown, *annotation};
@@ -41,6 +45,19 @@ int SemanticAnalyzer::resolveFieldIndex(const std::string& structName, const std
     return -1;
 }
 
+int SemanticAnalyzer::resolveVariantIndex(const std::string& enumName, const std::string& variantName, SourceLocation location) {
+    auto it = enums_.find(enumName);
+    if (it == enums_.end()) {
+        diagnostics_.error(location, "unknown enum '" + enumName + "'");
+        return -1;
+    }
+    for (const auto& variant : it->second.variants) {
+        if (variant.name == variantName) return variant.index;
+    }
+    diagnostics_.error(location, "enum '" + enumName + "' has no variant '" + variantName + "'");
+    return -1;
+}
+
 bool SemanticAnalyzer::analyze(ast::Module& module) {
     currentModule_ = &module;
 
@@ -59,6 +76,19 @@ bool SemanticAnalyzer::analyze(ast::Module& module) {
                 st.fields.push_back(StructField{field.name, fieldType, static_cast<int>(i)});
             }
             structs_[structDecl->name] = std::move(st);
+        }
+        if (auto* enumDecl = dynamic_cast<ast::EnumDecl*>(stmt.get())) {
+            if (enums_.find(enumDecl->name) != enums_.end()) {
+                diagnostics_.error(enumDecl->location, "duplicate enum '" + enumDecl->name + "'");
+                continue;
+            }
+            EnumType et;
+            et.name = enumDecl->name;
+            for (std::size_t i = 0; i < enumDecl->variants.size(); ++i) {
+                auto& variant = enumDecl->variants[i];
+                et.variants.push_back(EnumVariant{variant.name, static_cast<int>(i)});
+            }
+            enums_[enumDecl->name] = std::move(et);
         }
     }
 
@@ -194,6 +224,11 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
         (void)structDecl;
         return;
     }
+    if (auto* enumDecl = dynamic_cast<ast::EnumDecl*>(&stmt)) {
+        // Enum declarations are resolved in Pass 0 of analyze().
+        (void)enumDecl;
+        return;
+    }
     if (auto* fieldAssign = dynamic_cast<ast::FieldAssignStmt*>(&stmt)) {
         Type objType = typeOf(*fieldAssign->object, table);
         if (objType.kind == TypeKind::Unknown || objType.kind != TypeKind::Struct) {
@@ -317,7 +352,26 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
         return Type{TypeKind::Unknown, "auto"};
     }
     if (auto* fieldAccess = dynamic_cast<ast::FieldAccessExpr*>(&expr)) {
+        // Check if the object is an enum type name (e.g., Color.Red)
+        if (auto* ident = dynamic_cast<ast::IdentifierExpr*>(fieldAccess->object.get())) {
+            auto enumIt = enums_.find(ident->name);
+            if (enumIt != enums_.end()) {
+                fieldAccess->isEnumAccess = true;
+                int variantIdx = resolveVariantIndex(enumIt->first, fieldAccess->field, fieldAccess->fieldLocation);
+                fieldAccess->resolvedFieldIndex = variantIdx;
+                if (variantIdx < 0) return Type{TypeKind::Unknown, "auto"};
+                ident->resolvedSlot = -1; // type name, not a variable
+                return Type{TypeKind::Enum, enumIt->first};
+            }
+        }
         Type objType = typeOf(*fieldAccess->object, table);
+        if (objType.kind == TypeKind::Enum) {
+            fieldAccess->isEnumAccess = true;
+            int variantIdx = resolveVariantIndex(objType.name, fieldAccess->field, fieldAccess->fieldLocation);
+            fieldAccess->resolvedFieldIndex = variantIdx;
+            if (variantIdx < 0) return Type{TypeKind::Unknown, "auto"};
+            return Type{TypeKind::Enum, objType.name};
+        }
         if (objType.kind == TypeKind::Unknown || objType.kind != TypeKind::Struct) {
             diagnostics_.error(fieldAccess->location, "cannot access field of non-struct value");
             fieldAccess->resolvedFieldIndex = -1;

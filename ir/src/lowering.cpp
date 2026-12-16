@@ -107,6 +107,15 @@ struct FunctionLowerer {
             return dst;
         }
         if (const auto* fieldAccess = dynamic_cast<const ast::FieldAccessExpr*>(&expr)) {
+            if (fieldAccess->isEnumAccess) {
+                int dst = fresh();
+                ir::Inst inst;
+                inst.opcode = ir::Opcode::Constant;
+                inst.dst = dst;
+                inst.constant = static_cast<std::int64_t>(fieldAccess->resolvedFieldIndex);
+                emit(inst);
+                return dst;
+            }
             int objectReg = lowerExpr(*fieldAccess->object);
             int dst = fresh();
             ir::Inst inst;
@@ -222,6 +231,11 @@ struct FunctionLowerer {
         if (const auto* structDecl = dynamic_cast<const ast::StructDecl*>(&stmt)) {
             // Struct declarations are compile-time only; no IR emitted.
             (void)structDecl;
+            return;
+        }
+        if (const auto* enumDecl = dynamic_cast<const ast::EnumDecl*>(&stmt)) {
+            // Enum declarations are compile-time only; no IR emitted.
+            (void)enumDecl;
             return;
         }
         if (const auto* exprStmt = dynamic_cast<const ast::ExprStmt*>(&stmt)) {

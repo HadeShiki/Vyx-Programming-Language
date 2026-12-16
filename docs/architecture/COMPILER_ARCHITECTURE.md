@@ -69,7 +69,7 @@ Two backends consume the same IR:
 | Module | Responsibility | State |
 |--------|----------------|-------|
 | `SymbolTable` | Scoped hash-map symbol table; slot allocation for locals | Working |
-| `type` | `TypeKind` enum; `isAssignableTo`; `typeName`; type name resolution | Working (primitives only) |
+| `type` | `TypeKind` enum; `isAssignableTo`; `typeName`; type name resolution | Working (primitives, structs, enums) |
 | `semantic` | Name resolution, type inference, assignability checks, call arity, `return` validation | Working (structs, arrays, while loops) |
 | `module_resolver` | Import resolution (source-relative + search paths), `.vxx` cache, circular import detection, multi-module linking | Working |
 
@@ -145,4 +145,5 @@ Do not rewrite the compiler for cleanliness. Preserve working functionality. In 
 
 1. `docs/` (10 design documents) written and committed; architectural approval granted.
 2. Loops complete: `while`, `do-while`, `for`, `break`, `continue` all implemented end-to-end.
-3. Next: `enum` types, garbage collector, LLVM backend stabilization, middle-end passes, tooling.
+3. Enums complete: `enum Name { V1, V2, ... }` with `Enum.Variant` access implemented end-to-end.
+4. Next: garbage collector, LLVM backend stabilization, middle-end passes, tooling.

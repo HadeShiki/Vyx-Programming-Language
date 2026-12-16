@@ -124,6 +124,17 @@ struct FieldAccessExpr : BaseExpr {
     std::string field;
     SourceLocation fieldLocation;
     int resolvedFieldIndex = -1;
+    bool isEnumAccess = false;
+};
+
+struct EnumVariant {
+    std::string name;
+    int index = -1;
+};
+
+struct EnumDecl : BaseStmt {
+    std::string name;
+    std::vector<EnumVariant> variants;
 };
 
 struct FieldAssignStmt : BaseStmt {
