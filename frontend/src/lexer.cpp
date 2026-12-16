@@ -102,6 +102,8 @@ Token Lexer::scanIdentifier(int start) {
         {"continue", TokenKind::Continue},
         {"do", TokenKind::Do},
         {"enum", TokenKind::Enum},
+        {"try", TokenKind::Try},
+        {"catch", TokenKind::Catch},
         {"struct", TokenKind::Struct},
     };
     auto it = keywords.find(word);

@@ -280,6 +280,19 @@ void fmtStmt(std::ostringstream& out, const ast::BaseStmt& stmt, int depth) {
         }
         return;
     }
+    if (const auto* tryStmt = dynamic_cast<const ast::TryStmt*>(&stmt)) {
+        out << "try ";
+        {
+            std::ostringstream tmp;
+            fmtBlock(tmp, *tryStmt->tryBody, depth);
+            std::string text = tmp.str();
+            while (!text.empty() && text.back() == '\n') text.pop_back();
+            out << text;
+        }
+        out << " catch ";
+        fmtBlock(out, *tryStmt->catchBody, depth);
+        return;
+    }
     if (const auto* whileStmt = dynamic_cast<const ast::WhileStmt*>(&stmt)) {
         out << "while (";
         fmtExpr(out, *whileStmt->condition, 0, false);

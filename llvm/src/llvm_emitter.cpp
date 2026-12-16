@@ -222,6 +222,9 @@ ModuleTypes inferTypes(const ir::Module& module) {
                 case ir::Opcode::StrIndexOf:
                     inferred = Ty::Int;
                     break;
+                case ir::Opcode::LoadError:
+                    inferred = Ty::Str;
+                    break;
                 case ir::Opcode::StrCharAt:
                 case ir::Opcode::StrSubstr:
                     inferred = Ty::Str;
@@ -999,6 +1002,17 @@ private:
 
         case ir::Opcode::Move:
             convertInto(dst, reg(inst.src1), typeOf(inst.src1), dstType);
+            break;
+
+        case ir::Opcode::PushHandler:
+            out_ << "  ; try handler (native backend does not catch)\n";
+            break;
+
+        case ir::Opcode::PopHandler:
+            break;
+
+        case ir::Opcode::LoadError:
+            emitConstantInto(dst, dstType, ir::Constant{std::string()});
             break;
 
         case ir::Opcode::StrLen: {

@@ -90,6 +90,9 @@ enum class Opcode {
     DictHas,
     DictLen,
     DictKeys,
+    PushHandler,
+    PopHandler,
+    LoadError,
     Move,
     Return
 };

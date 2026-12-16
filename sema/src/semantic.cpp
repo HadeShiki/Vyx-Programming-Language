@@ -199,6 +199,18 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
         if (whileStmt->body) analyzeBlock(*whileStmt->body, table, inFunction, true);
         return;
     }
+    if (auto* tryStmt = dynamic_cast<ast::TryStmt*>(&stmt)) {
+        if (tryStmt->tryBody) analyzeBlock(*tryStmt->tryBody, table, inFunction, inLoop);
+        if (tryStmt->catchBody) {
+            table.pushScope();
+            tryStmt->errorSlot = table.declare(
+                "error", Type{TypeKind::String, "string"}, tryStmt->location);
+            for (auto& inner : tryStmt->catchBody->statements)
+                analyzeStmt(*inner, table, inFunction, inLoop);
+            table.popScope();
+        }
+        return;
+    }
     if (auto* doWhileStmt = dynamic_cast<ast::DoWhileStmt*>(&stmt)) {
         if (doWhileStmt->body) analyzeBlock(*doWhileStmt->body, table, inFunction, true);
         Type cond = typeOf(*doWhileStmt->condition, table);

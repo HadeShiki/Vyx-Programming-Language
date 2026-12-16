@@ -50,6 +50,10 @@ bool isTruthy(const Value& value) {
     return !std::get<std::string>(value).empty();
 }
 
+struct VmError {
+    std::string message;
+};
+
 bool valuesEqual(VyxGC* gc, const Value& a, const Value& b, int depth) {
     if (std::holds_alternative<std::int64_t>(a) && std::holds_alternative<double>(b)) {
         return static_cast<double>(std::get<std::int64_t>(a)) == std::get<double>(b);
@@ -335,6 +339,8 @@ bool Vm::runSession(const BytecodeModule& module,
         return frame.regs[static_cast<std::size_t>(index)];
     };
 
+    handlers_.clear();
+    currentError_.clear();
     instructions_since_gc_ = 0;
     gc_threshold_ = kMinGcThreshold;
 
@@ -355,14 +361,16 @@ bool Vm::runSession(const BytecodeModule& module,
 
         if (instructions_since_gc_ >= gc_threshold_) collectGarbage(frames, module.functions);
 
-        auto runtimeError = [&](const char* msg) {
-            error = "runtime error in '";
-            error += proto.name;
-            error += "' at ip=";
-            error += std::to_string(static_cast<int>(currentIp));
-            error += ": ";
-            error += msg;
-            return false;
+        try {
+        auto runtimeError = [&](const char* msg) -> bool {
+            VmError fault;
+            fault.message = "runtime error in '";
+            fault.message += proto.name;
+            fault.message += "' at ip=";
+            fault.message += std::to_string(static_cast<int>(currentIp));
+            fault.message += ": ";
+            fault.message += msg;
+            throw fault;
         };
 
         switch (inst.op) {
@@ -864,6 +872,20 @@ bool Vm::runSession(const BytecodeModule& module,
             break;
         }
 
+        case Op::PushHandler:
+            handlers_.push_back(Handler{frames.size(),
+                                         static_cast<std::size_t>(std::max(0, inst.a)),
+                                         frame.stack.size()});
+            break;
+
+        case Op::PopHandler:
+            if (!handlers_.empty()) handlers_.pop_back();
+            break;
+
+        case Op::LoadError:
+            regAt(frame, inst.a) = ir::Constant(currentError_);
+            break;
+
         case Op::Return: {
             Value result = inst.a >= 0 ? regAt(frame, inst.a) : Value{std::monostate{}};
             const int dst = frame.returnReg;
@@ -877,6 +899,23 @@ bool Vm::runSession(const BytecodeModule& module,
             if (!frames.empty() && frames.size() == 1 && finalLocals)
                 *finalLocals = frames.back().locals;
             return true;
+        }
+        } catch (const VmError& fault) {
+            if (handlers_.empty()) {
+                error = fault.message;
+                return false;
+            }
+            Handler handler = handlers_.back();
+            handlers_.pop_back();
+            while (frames.size() > handler.frameDepth) frames.pop_back();
+            if (frames.empty()) {
+                error = fault.message;
+                return false;
+            }
+            Frame& target = frames.back();
+            target.stack.resize(handler.stackSize);
+            target.ip = handler.catchIp;
+            currentError_ = fault.message;
         }
     }
 

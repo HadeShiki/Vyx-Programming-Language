@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <string>
 #include <vector>
-
 namespace vyx::vm {
 
 struct Frame;
@@ -35,10 +34,18 @@ public:
     std::uint64_t instructionsSinceGc() const { return instructions_since_gc_; }
 
 private:
+    struct Handler {
+        std::size_t frameDepth = 0;
+        std::size_t catchIp = 0;
+        std::size_t stackSize = 0;
+    };
+
     VyxGC* gc_ = nullptr;
     std::uint64_t instructions_since_gc_ = 0;
     std::uint64_t gc_threshold_ = 10000;
     std::vector<ir::GCHandle> mark_stack_;
+    std::vector<Handler> handlers_;
+    std::string currentError_;
 
     void collectGarbage(std::vector<Frame>& frames,
                         const std::vector<Proto>& functions);

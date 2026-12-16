@@ -28,6 +28,8 @@ enum class TokenKind {
     Continue,
     Do,
     Enum,
+    Try,
+    Catch,
     LParen,
     RParen,
     LBrace,

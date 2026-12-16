@@ -185,6 +185,16 @@ std::unique_ptr<ast::BaseStmt> Parser::parseWhile() {
     return stmt;
 }
 
+std::unique_ptr<ast::BaseStmt> Parser::parseTry() {
+    Token keyword = advance();
+    auto stmt = std::make_unique<ast::TryStmt>();
+    stmt->location = keyword.location;
+    stmt->tryBody = parseBlock();
+    matchOrError(TokenKind::Catch, "expected 'catch' after try block");
+    stmt->catchBody = parseBlock();
+    return stmt;
+}
+
 std::unique_ptr<ast::BaseStmt> Parser::parseDoWhile() {
     Token keyword = advance();
     auto stmt = std::make_unique<ast::DoWhileStmt>();
@@ -284,6 +294,7 @@ std::unique_ptr<ast::BaseStmt> Parser::parseStatement() {
     if (check(TokenKind::Return)) return parseReturn();
     if (check(TokenKind::If)) return parseIf();
     if (check(TokenKind::While)) return parseWhile();
+    if (check(TokenKind::Try)) return parseTry();
     if (check(TokenKind::Do)) return parseDoWhile();
     if (check(TokenKind::For)) return parseFor();
     if (check(TokenKind::Break)) return parseBreak();

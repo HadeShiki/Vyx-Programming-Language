@@ -126,6 +126,13 @@ vm::Proto emitFunction(const ir::Function& fn) {
         case ir::Opcode::DictLen: emit(vm::Op::DictLen, inst.dst, inst.src1); break;
         case ir::Opcode::DictKeys: emit(vm::Op::DictKeys, inst.dst, inst.src1); break;
         case ir::Opcode::Move: emit(vm::Op::Move, inst.dst, inst.src1); break;
+        case ir::Opcode::PushHandler: {
+            int at = emit(vm::Op::PushHandler, inst.imm);
+            patches.push_back(Patch{at, inst.imm, 0});
+            break;
+        }
+        case ir::Opcode::PopHandler: emit(vm::Op::PopHandler); break;
+        case ir::Opcode::LoadError: emit(vm::Op::LoadError, inst.dst); break;
         case ir::Opcode::ReadLine: emit(vm::Op::ReadLine, inst.dst); break;
         case ir::Opcode::ReadInt: emit(vm::Op::ReadInt, inst.dst); break;
         case ir::Opcode::ReadDouble: emit(vm::Op::ReadDouble, inst.dst); break;

@@ -526,6 +526,36 @@ struct FunctionLowerer {
             storeBack(*arrayAssign->object, objectReg);
             return;
         }
+        if (const auto* tryStmt = dynamic_cast<const ast::TryStmt*>(&stmt)) {
+            ir::Inst push;
+            push.opcode = ir::Opcode::PushHandler;
+            int pushIdx = emit(push);
+            lowerBlock(*tryStmt->tryBody);
+            ir::Inst pop;
+            pop.opcode = ir::Opcode::PopHandler;
+            emit(pop);
+            ir::Inst jump;
+            jump.opcode = ir::Opcode::Jump;
+            int jumpIdx = emit(jump);
+            fn.code[static_cast<std::size_t>(pushIdx)].imm =
+                static_cast<int>(fn.code.size());
+            if (tryStmt->errorSlot >= 0) {
+                int errReg = fresh();
+                ir::Inst load;
+                load.opcode = ir::Opcode::LoadError;
+                load.dst = errReg;
+                emit(load);
+                ir::Inst store;
+                store.opcode = ir::Opcode::Store;
+                store.src1 = errReg;
+                store.src2 = tryStmt->errorSlot;
+                emit(store);
+            }
+            lowerBlock(*tryStmt->catchBody);
+            fn.code[static_cast<std::size_t>(jumpIdx)].imm =
+                static_cast<int>(fn.code.size());
+            return;
+        }
         if (const auto* structDecl = dynamic_cast<const ast::StructDecl*>(&stmt)) {
             // Struct declarations are compile-time only; no IR emitted.
             (void)structDecl;

@@ -26,6 +26,7 @@ bool isPure(Opcode op) {
     case Opcode::Constant:
     case Opcode::Load:
     case Opcode::Move:
+    case Opcode::LoadError:
     case Opcode::Add:
     case Opcode::Sub:
     case Opcode::Mul:
@@ -95,6 +96,9 @@ void forEachReadOperand(InstT& inst, Fn&& fn) {
     case Opcode::Constant:
     case Opcode::Jump:
     case Opcode::DictNew:
+    case Opcode::PushHandler:
+    case Opcode::PopHandler:
+    case Opcode::LoadError:
     case Opcode::ReadLine:
     case Opcode::ReadInt:
     case Opcode::ReadDouble:
@@ -405,6 +409,7 @@ void rebuild(Function& fn, const std::vector<char>& keep) {
     for (Inst& inst : code) {
         switch (inst.opcode) {
         case Opcode::Jump:
+        case Opcode::PushHandler:
             inst.imm = remap(inst.imm);
             break;
         case Opcode::JumpIfFalse:
@@ -496,7 +501,8 @@ bool propagateCopies(Function& fn, PassStats& stats) {
     for (std::size_t i = 0; i < n; ++i) {
         const Opcode op = fn.code[i].opcode;
         const int target = fn.code[i].imm;
-        if (op == Opcode::Jump || op == Opcode::JumpIfFalse || op == Opcode::JumpIfTrue) {
+        if (op == Opcode::Jump || op == Opcode::JumpIfFalse || op == Opcode::JumpIfTrue ||
+            op == Opcode::PushHandler) {
             if (target >= 0 && target < static_cast<int>(n)) leader[static_cast<std::size_t>(target)] = 1;
             if (i + 1 < n) leader[i + 1] = 1;
         } else if (op == Opcode::Return) {
@@ -707,6 +713,10 @@ bool removeUnreachable(Function& fn, PassStats& stats) {
             push(inst.imm);
             push(ip + 1);
             break;
+        case Opcode::PushHandler:
+            push(inst.imm);
+            push(ip + 1);
+            break;
         case Opcode::Return:
             break;
         default:
@@ -785,7 +795,7 @@ bool verifyModule(const Module& module, std::string* error) {
             const std::string where = "function '" + fn.name + "' at " + std::to_string(i) + ": ";
 
             if (inst.opcode == Opcode::Jump || inst.opcode == Opcode::JumpIfFalse ||
-                inst.opcode == Opcode::JumpIfTrue) {
+                inst.opcode == Opcode::JumpIfTrue || inst.opcode == Opcode::PushHandler) {
                 if (inst.imm < 0 || inst.imm > static_cast<int>(n)) {
                     return fail(where + "jump target out of range");
                 }

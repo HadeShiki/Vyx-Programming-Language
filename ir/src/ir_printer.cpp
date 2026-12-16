@@ -52,6 +52,9 @@ const char* opcodeName(Opcode opcode) {
     case Opcode::DictHas: return "dicthas";
     case Opcode::DictLen: return "dictlen";
     case Opcode::DictKeys: return "dictkeys";
+    case Opcode::PushHandler: return "pushhandler";
+    case Opcode::PopHandler: return "pophandler";
+    case Opcode::LoadError: return "loaderror";
     case Opcode::Move: return "move";
     case Opcode::Return: return "ret";
     }
