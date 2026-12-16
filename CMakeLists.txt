@@ -38,6 +38,7 @@ add_library(vyx-core
     vm/src/validate.cpp
     vm/src/disasm.cpp
     vm/src/bundle.cpp
+    vm/src/llvm_helpers.cpp
     llvm/src/llvm_emitter.cpp
     driver/src/driver.cpp
 )

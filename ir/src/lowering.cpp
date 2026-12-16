@@ -226,6 +226,17 @@ struct FunctionLowerer {
             inst.imm = fieldAssign->resolvedFieldIndex;
             inst.dst = valueReg;
             emit(inst);
+            /* A plain identifier lowers to a Load, i.e. a copy of the local's
+               value. Write the mutated struct back so the assignment sticks. */
+            if (const auto* ident = dynamic_cast<const ast::IdentifierExpr*>(fieldAssign->object.get())) {
+                if (ident->resolvedSlot >= 0) {
+                    ir::Inst store;
+                    store.opcode = ir::Opcode::Store;
+                    store.src1 = objectReg;
+                    store.src2 = ident->resolvedSlot;
+                    emit(store);
+                }
+            }
             return;
         }
         if (const auto* structDecl = dynamic_cast<const ast::StructDecl*>(&stmt)) {

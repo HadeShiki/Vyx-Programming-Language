@@ -1,19 +1,42 @@
 #include "vyx/sema/module_resolver.hpp"
 
-#include "vyx/vm/bytecode_emitter.hpp"
-#include "vyx/vm/bundle.hpp"
 #include "vyx/frontend/lexer.hpp"
 #include "vyx/frontend/parser.hpp"
 #include "vyx/ir/lowering.hpp"
+#include "vyx/ir/passes.hpp"
 #include "vyx/sema/semantic.hpp"
-#include "vyx/support/diagnostic.hpp"
-#include "vyx/support/source.hpp"
+#include "vyx/vm/bytecode_emitter.hpp"
+#include "vyx/vm/bundle.hpp"
 
 #include <algorithm>
 #include <fstream>
 #include <sys/stat.h>
+#include <utility>
 
 namespace vyx {
+namespace {
+
+/* Rewrite every call target from the module-local index the front end
+   produced into the index of the same function in the merged module. The
+   callee name is the stable key; numeric indices are not comparable across
+   modules. */
+bool retargetCalls(ir::Module& module, const std::unordered_map<std::string, int>& indexByName,
+                   std::string& error) {
+    for (ir::Function& fn : module.functions) {
+        for (ir::Inst& inst : fn.code) {
+            if (inst.opcode != ir::Opcode::Call) continue;
+            const auto found = indexByName.find(inst.name);
+            if (found == indexByName.end()) {
+                error = "undefined function '" + inst.name + "' called from '" + fn.name + "'";
+                return false;
+            }
+            inst.imm = found->second;
+        }
+    }
+    return true;
+}
+
+}  // namespace
 
 ModuleResolver::ModuleResolver(std::vector<std::string> searchPaths)
     : searchPaths_(std::move(searchPaths)) {}
@@ -24,15 +47,15 @@ void ModuleResolver::addSearchPath(std::string path) {
 
 std::string ModuleResolver::resolveSource(const std::string& importPath,
                                           const std::string& importerPath) const {
-    auto tryOpen = [this](const std::string& candidate) -> bool {
+    auto tryOpen = [](const std::string& candidate) -> bool {
         std::ifstream test(candidate);
         return static_cast<bool>(test);
     };
 
     if (!importerPath.empty()) {
-        std::size_t slash = importerPath.find_last_of("\\/");
-        std::string dir = (slash == std::string::npos) ? "" : importerPath.substr(0, slash + 1);
-        std::string candidate = dir + importPath;
+        const std::size_t slash = importerPath.find_last_of("\\/");
+        const std::string dir = (slash == std::string::npos) ? "" : importerPath.substr(0, slash + 1);
+        const std::string candidate = dir + importPath;
         if (tryOpen(candidate)) return candidate;
     }
     for (const std::string& sp : searchPaths_) {
@@ -52,7 +75,7 @@ std::string ModuleResolver::resolveSource(const std::string& importPath,
 }
 
 std::string ModuleResolver::cachePathFor(const std::string& sourcePath) const {
-    std::size_t dot = sourcePath.find_last_of('.');
+    const std::size_t dot = sourcePath.find_last_of('.');
     if (dot == std::string::npos) return sourcePath + ".vxx";
     return sourcePath.substr(0, dot) + ".vxx";
 }
@@ -72,32 +95,51 @@ std::string ModuleResolver::readFileText(const std::string& path) const {
     return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 }
 
-ast::Module ModuleResolver::parseModule(const std::string& sourcePath,
-                                        DiagnosticEngine& diagnostics) const {
-    std::string text = readFileText(sourcePath);
-    SourceBuffer source(sourcePath, std::move(text));
-    diagnostics = DiagnosticEngine(&source);
-    Lexer lexer(source, diagnostics);
+bool ModuleResolver::parseSource(const std::string& sourcePath, SourceModule& out) const {
+    out.path = sourcePath;
+    out.source = SourceBuffer(sourcePath, readFileText(sourcePath));
+
+    /* The engine points into `out.source`, so the buffer must outlive it. */
+    DiagnosticEngine diagnostics(&out.source);
+    Lexer lexer(out.source, diagnostics);
     Parser parser(lexer.scanAll(), diagnostics);
-    return parser.parseModule();
+    out.ast = parser.parseModule();
+
+    if (diagnostics.hasErrors()) {
+        out.parseError = diagnostics.render();
+        return false;
+    }
+    return true;
 }
 
 bool ModuleResolver::compileModule(const std::string& sourcePath,
                                    const std::unordered_map<std::string, int>& externalFunctions,
                                    vm::BytecodeModule& out, std::string& error) {
-    DiagnosticEngine diagnostics(nullptr);
-    ast::Module module = parseModule(sourcePath, diagnostics);
-    if (diagnostics.hasErrors()) {
-        error = diagnostics.render();
+    SourceModule unit;
+    if (!parseSource(sourcePath, unit)) {
+        error = unit.parseError;
         return false;
     }
+
+    DiagnosticEngine diagnostics(&unit.source);
     SemanticAnalyzer analyzer(diagnostics);
     for (const auto& kv : externalFunctions) analyzer.registerExternalFunction(kv.first, kv.second);
-    if (!analyzer.analyze(module)) {
+    if (!analyzer.analyze(unit.ast)) {
         error = diagnostics.render();
         return false;
     }
-    ir::Module irModule = lowerToIr(module);
+
+    ir::Module irModule = lowerToIr(unit.ast);
+    if (!retargetCalls(irModule, {}, error)) return false;
+
+    lastStats_ = ir::optimizeModule(irModule);
+
+    std::string verifyError;
+    if (!ir::verifyModule(irModule, &verifyError)) {
+        error = "internal error: " + verifyError;
+        return false;
+    }
+
     out = emitBytecode(irModule);
     return true;
 }
@@ -110,7 +152,7 @@ bool ModuleResolver::loadModule(const std::string& sourcePath, vm::BytecodeModul
     }
     markLoading(sourcePath);
 
-    std::string cachePath = cachePathFor(sourcePath);
+    const std::string cachePath = cachePathFor(sourcePath);
 
     if (!sourceNewerThanCache(sourcePath, cachePath)) {
         if (vm::loadBundle(cachePath, out, error)) {
@@ -125,145 +167,130 @@ bool ModuleResolver::loadModule(const std::string& sourcePath, vm::BytecodeModul
     }
 
     std::string saveError;
-    if (!vm::saveBundle(out, cachePath, saveError)) {
-        (void)saveError;
-    }
+    (void)vm::saveBundle(out, cachePath, saveError);
 
     unmarkLoading(sourcePath);
     return true;
 }
 
-void ModuleResolver::collectModules(const std::string& path, const std::string& importerPath,
-                                    std::vector<std::string>& order,
+void ModuleResolver::collectSources(const std::string& path, const std::string& importerPath,
+                                    std::vector<SourceModule>& out,
                                     std::unordered_set<std::string>& visited) const {
-    std::string resolved = resolveSource(path, importerPath);
-    if (resolved.empty() || !visited.insert(resolved).second) return;
+    const std::string resolved = resolveSource(path, importerPath);
+    if (resolved.empty()) return;
+    if (!visited.insert(resolved).second) return;
 
-    DiagnosticEngine diagnostics(nullptr);
-    ast::Module module = parseModule(resolved, diagnostics);
-    if (diagnostics.hasErrors()) return;
+    SourceModule unit;
+    const bool ok = parseSource(resolved, unit);
 
-    order.push_back(resolved);
-
-    for (const auto& stmt : module.statements) {
-        if (const auto* imp = dynamic_cast<const ast::ImportStmt*>(stmt.get())) {
-            collectModules(imp->path, resolved, order, visited);
+    std::vector<std::string> imports;
+    if (ok) {
+        for (const auto& stmt : unit.ast.statements) {
+            if (const auto* imp = dynamic_cast<const ast::ImportStmt*>(stmt.get())) {
+                imports.push_back(imp->path);
+            }
         }
+    }
+
+    out.push_back(std::move(unit));
+    for (const std::string& import : imports) {
+        collectSources(import, resolved, out, visited);
     }
 }
 
-vm::BytecodeModule ModuleResolver::loadProgram(const std::string& mainPath, std::string& error) {
-    std::vector<std::string> order;
+bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
+                                   std::string& error) {
+    std::vector<SourceModule> modules;
     std::unordered_set<std::string> visited;
-    collectModules(mainPath, "", order, visited);
+    collectSources(mainPath, "", modules, visited);
 
-    if (order.empty()) {
+    if (modules.empty()) {
         error = "cannot load program from '" + mainPath + "'";
-        return {};
+        return false;
     }
-
-    std::string mainResolved = order[0];
-
-    // Pass 1: collect global function indices (main module first).
-    std::unordered_map<std::string, int> globalFunctions;
-    std::vector<std::vector<int>> moduleGlobalIndices(order.size());
-    int nextIndex = 0;
-
-    for (std::size_t i = 0; i < order.size(); ++i) {
-        const std::string& path = order[i];
-        DiagnosticEngine diagnostics(nullptr);
-        ast::Module module = parseModule(path, diagnostics);
-        if (diagnostics.hasErrors()) continue;
-
-        bool isMain = (path == mainResolved);
-
-        for (const auto& fn : module.functions) {
-            if (!isMain && fn.name == "main") continue; // skip synthetic main of imports
-            globalFunctions[fn.name] = nextIndex;
-            moduleGlobalIndices[i].push_back(nextIndex);
-            nextIndex++;
+    for (const SourceModule& unit : modules) {
+        if (!unit.parseError.empty()) {
+            error = unit.parseError;
+            return false;
         }
     }
 
-    // Pass 2: compile each module with external function knowledge.
-    int offset = 0;
-    std::vector<int> offsets(order.size(), 0);
-    std::vector<vm::BytecodeModule> bytecodes(order.size());
+    const std::string mainResolved = modules[0].path;
 
-    for (std::size_t i = 0; i < order.size(); ++i) {
-        const std::string& path = order[i];
-        bool isMain = (path == mainResolved);
+    /* Every function declared anywhere, so a module can call into a sibling
+       module: sema only needs to know that the name exists. */
+    std::unordered_set<std::string> declared;
+    for (const SourceModule& unit : modules) {
+        for (const auto& fn : unit.ast.functions) declared.insert(fn.name);
+    }
 
-        std::unordered_map<std::string, int> external;
-        for (const auto& kv : globalFunctions) {
-            bool definedHere = false;
-            DiagnosticEngine diagnostics(nullptr);
-            ast::Module module = parseModule(path, diagnostics);
-            for (const auto& fn : module.functions) {
-                if (fn.name == kv.first) { definedHere = true; break; }
-            }
-            if (!definedHere && !(kv.first == "main" && !isMain)) {
-                external[kv.first] = kv.second;
+    std::vector<ir::Module> lowered;
+    lowered.reserve(modules.size());
+
+    for (SourceModule& unit : modules) {
+        std::unordered_set<std::string> localNames;
+        localNames.reserve(unit.ast.functions.size());
+        for (const auto& fn : unit.ast.functions) localNames.insert(fn.name);
+
+        DiagnosticEngine diagnostics(&unit.source);
+        SemanticAnalyzer analyzer(diagnostics);
+
+        /* Names defined in a sibling module are registered as external so sema
+           can type-check the call. The index is a placeholder: call targets are
+           resolved by name when the modules are merged. */
+        for (const std::string& name : declared) {
+            if (localNames.find(name) == localNames.end()) {
+                analyzer.registerExternalFunction(name, 0);
             }
         }
 
-        if (!compileModule(path, external, bytecodes[i], error)) {
-            return {};
+        if (!analyzer.analyze(unit.ast)) {
+            error = diagnostics.render();
+            return false;
         }
-
-        offsets[i] = offset;
-
-        int contributed = 0;
-        DiagnosticEngine diagnostics(nullptr);
-        ast::Module module = parseModule(path, diagnostics);
-        for (const auto& fn : module.functions) {
-            if (!isMain && fn.name == "main") continue;
-            ++contributed;
-        }
-        offset += contributed;
+        lowered.push_back(lowerToIr(unit.ast));
     }
 
-    // Build global function index → merged function index mapping.
-    std::unordered_map<int, int> globalToMerged;
-    {
-        int mergedIdx = 0;
-        for (std::size_t i = 0; i < order.size(); ++i) {
-            bool isMain = (order[i] == mainResolved);
-            int localIdx = 0;
-            for (const auto& fn : bytecodes[i].functions) {
-                if (!isMain && fn.name == "main") continue;
-                if (localIdx < static_cast<int>(moduleGlobalIndices[i].size())) {
-                    globalToMerged[moduleGlobalIndices[i][localIdx]] = mergedIdx;
-                }
-                mergedIdx++;
-                localIdx++;
+    out = ir::Module{};
+    std::unordered_map<std::string, int> indexByName;
+    indexByName.reserve(64);
+
+    for (std::size_t i = 0; i < lowered.size(); ++i) {
+        const bool isMainModule = (modules[i].path == mainResolved);
+        for (ir::Function& fn : lowered[i].functions) {
+            if (!isMainModule && fn.name == "main") continue; /* synthetic entry */
+            if (indexByName.find(fn.name) != indexByName.end()) {
+                error = "duplicate function '" + fn.name + "'";
+                return false;
             }
+            indexByName[fn.name] = static_cast<int>(out.functions.size());
+            out.functions.push_back(std::move(fn));
         }
     }
 
-    // Merge bytecode with Call index remapping.
-    vm::BytecodeModule merged;
-    merged.mainIndex = offsets[0]; // main module's synthetic main is at merged index offsets[0]
-
-    for (std::size_t i = 0; i < order.size(); ++i) {
-        bool isMain = (order[i] == mainResolved);
-
-        for (const auto& fn : bytecodes[i].functions) {
-            if (!isMain && fn.name == "main") continue;
-            vm::Proto p = fn;
-            for (auto& inst : p.code) {
-                if (inst.op == vm::Op::Call) {
-                    auto it = globalToMerged.find(inst.b);
-                    if (it != globalToMerged.end()) {
-                        inst.b = it->second;
-                    }
-                }
-            }
-            merged.functions.push_back(std::move(p));
-        }
+    const auto mainEntry = indexByName.find("main");
+    if (mainEntry == indexByName.end()) {
+        error = "program has no 'main' entry point";
+        return false;
     }
+    out.mainIndex = mainEntry->second;
 
-    return merged;
+    if (!retargetCalls(out, indexByName, error)) return false;
+
+    lastStats_ = ir::optimizeModule(out);
+
+    std::string verifyError;
+    if (!ir::verifyModule(out, &verifyError)) {
+        error = "internal error: " + verifyError;
+        return false;
+    }
+    return true;
+}
+
+vm::BytecodeModule ModuleResolver::loadProgram(const std::string& mainPath, std::string& error) {
+    ir::Module module;
+    if (!loadIrProgram(mainPath, module, error)) return {};
+    return emitBytecode(module);
 }
 
 bool ModuleResolver::hasCircularImport(const std::string& path) const {
@@ -278,4 +305,4 @@ void ModuleResolver::unmarkLoading(const std::string& path) {
     loading_.erase(path);
 }
 
-}
+}  // namespace vyx

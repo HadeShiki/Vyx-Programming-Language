@@ -1,8 +1,11 @@
 #pragma once
 
-#include "vyx/vm/bytecode.hpp"
 #include "vyx/frontend/ast.hpp"
+#include "vyx/ir/ir.hpp"
+#include "vyx/ir/passes.hpp"
 #include "vyx/support/diagnostic.hpp"
+#include "vyx/support/source.hpp"
+#include "vyx/vm/bytecode.hpp"
 
 #include <string>
 #include <unordered_map>
@@ -11,6 +14,14 @@
 
 namespace vyx {
 
+/* Resolves `import` statements and turns a program into either bytecode for
+   the VM or a merged IR module for a native backend.
+
+   Compilation is IR-first: every source module is parsed once, checked, and
+   lowered independently, then the per-module IR is concatenated into one
+   module and optimised as a whole. Merging at the IR level means call targets
+   are ordinary function indices, so cross-module calls need no fixups beyond
+   a name table lookup. */
 class ModuleResolver {
 public:
     explicit ModuleResolver(std::vector<std::string> searchPaths);
@@ -22,32 +33,50 @@ public:
 
     std::string cachePathFor(const std::string& sourcePath) const;
 
+    /* Compile one module on its own; unused imports must be resolvable for
+       semantic analysis but their bodies are not compiled. */
     bool loadModule(const std::string& sourcePath, vm::BytecodeModule& out, std::string& error);
 
+    /* Compile a whole program, imports included, to bytecode. */
     vm::BytecodeModule loadProgram(const std::string& mainPath, std::string& error);
+
+    /* Compile a whole program to optimised, verified IR. `mainIndex` is set. */
+    bool loadIrProgram(const std::string& mainPath, ir::Module& out, std::string& error);
 
     bool hasCircularImport(const std::string& path) const;
     void markLoading(const std::string& path);
     void unmarkLoading(const std::string& path);
 
+    const ir::PassStats& lastOptimizationStats() const { return lastStats_; }
+
 private:
+    /* A parsed source file plus the buffer its diagnostics point into. The
+       buffer must outlive every DiagnosticEngine built over it. */
+    struct SourceModule {
+        std::string path;
+        SourceBuffer source{"", ""};
+        ast::Module ast;
+        std::string parseError;
+    };
+
     bool sourceNewerThanCache(const std::string& sourcePath,
                               const std::string& cachePath) const;
+
     bool compileModule(const std::string& sourcePath,
                        const std::unordered_map<std::string, int>& externalFunctions,
                        vm::BytecodeModule& out, std::string& error);
 
-    ast::Module parseModule(const std::string& sourcePath,
-                            DiagnosticEngine& diagnostics) const;
+    bool parseSource(const std::string& sourcePath, SourceModule& out) const;
+
+    void collectSources(const std::string& path, const std::string& importerPath,
+                        std::vector<SourceModule>& out,
+                        std::unordered_set<std::string>& visited) const;
 
     std::string readFileText(const std::string& path) const;
 
-    void collectModules(const std::string& path, const std::string& importerPath,
-                        std::vector<std::string>& order,
-                        std::unordered_set<std::string>& visited) const;
-
     std::vector<std::string> searchPaths_;
     std::unordered_set<std::string> loading_;
+    ir::PassStats lastStats_;
 };
 
-}
+}  // namespace vyx

@@ -91,7 +91,9 @@ void testComments() {
     vyx::Lexer lexer(source, diagnostics);
     auto tokens = lexer.scanAll();
     assert(tokens[0].kind == vyx::TokenKind::Let);
-    assert(tokens[3].kind == vyx::TokenKind::Let);
+    assert(tokens[3].kind == vyx::TokenKind::IntLiteral);
+    assert(tokens[4].kind == vyx::TokenKind::Semi);
+    assert(tokens[5].kind == vyx::TokenKind::Let);
     assert(tokens.back().kind == vyx::TokenKind::End);
     assert(!diagnostics.hasErrors());
 }

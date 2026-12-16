@@ -4,18 +4,21 @@
 #include <cassert>
 #include <string>
 
-#define STRINGIFY_(x) #x
-#define STRINGIFY(x) STRINGIFY_(x)
-
 using namespace vyx;
 
+/* VYX_STDLIB_DIR is injected by CMake as an already-quoted absolute path. */
+#ifndef VYX_STDLIB_DIR
+#define VYX_STDLIB_DIR "."
+#endif
+
 void testStdlibCoreExports() {
-    ModuleResolver resolver({STRINGIFY(VYX_STDLIB_DIR)});
-    resolver.addSearchPath(STRINGIFY(VYX_STDLIB_DIR));
+    const std::string stdlibDir = VYX_STDLIB_DIR;
+    ModuleResolver resolver({stdlibDir});
+    resolver.addSearchPath(stdlibDir);
 
     vm::BytecodeModule module;
     std::string error;
-    assert(resolver.loadModule("core.vyx", module, error));
+    assert(resolver.loadModule(stdlibDir + "/core.vyx", module, error));
     assert(!module.functions.empty());
 
     bool hasMax = false, hasMin = false, hasAbs = false, hasSign = false;

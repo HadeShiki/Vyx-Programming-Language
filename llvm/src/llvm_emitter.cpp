@@ -1,147 +1,939 @@
 #include "vyx/llvm/llvm_emitter.hpp"
 
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <iomanip>
 #include <sstream>
+#include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace vyx {
 namespace {
 
-std::string escapeLlvmString(const std::string& text) {
-    std::ostringstream out;
-    for (char ch : text) {
-        unsigned char c = static_cast<unsigned char>(ch);
-        if (c == '\n') out << "\\0A";
-        else if (c == '\t') out << "\\09";
-        else if (c == '"') out << "\\22";
-        else if (c == '\\') out << "\\5C";
-        else if (c < 0x20 || c > 0x7e) {
-            const char* hex = "0123456789ABCDEF";
-            out << '\\' << hex[(c >> 4) & 0xf] << hex[c & 0xf];
-        } else {
-            out << ch;
-        }
+/* ---------------------------------------------------------------------------
+ * Type model
+ *
+ * The Vyx IR is dynamically typed, so the emitter infers a static type per
+ * register. Five types are supported end to end:
+ *
+ *   Int     i64
+ *   Double  double
+ *   Bool    i64 holding 0 or 1 (comparisons widen immediately)
+ *   Str     ptr to a heap string, or to a global literal
+ *   Arr     ptr (arrays are not lowered yet; they degrade to null)
+ *
+ * Local slots are dynamically typed, so every slot is an 8-byte i64 cell and
+ * doubles/pointers are bit-cast on the way in and out. That keeps slot access
+ * branch free and preserves the exact bit pattern of every value.
+ *
+ * Every SSA name is defined exactly once: helpers take the destination name
+ * instead of returning a value to be re-assigned, which keeps the emitted
+ * module valid under the LLVM verifier.
+ * ------------------------------------------------------------------------- */
+
+enum class Ty : std::uint8_t { Unknown, Int, Double, Bool, Str, Arr, Void };
+
+bool isPointer(Ty type) { return type == Ty::Str || type == Ty::Arr; }
+
+Ty normalize(Ty type) { return type == Ty::Unknown ? Ty::Int : type; }
+
+const char* llvmType(Ty type) {
+    switch (normalize(type)) {
+    case Ty::Double: return "double";
+    case Ty::Bool: return "i1";
+    case Ty::Str:
+    case Ty::Arr: return "ptr";
+    case Ty::Void: return "void";
+    default: return "i64";
     }
-    return out.str();
 }
 
-std::string regName(int reg) {
-    return "%r" + std::to_string(reg);
+Ty joinTypes(Ty a, Ty b) {
+    if (a == Ty::Unknown) return b;
+    if (b == Ty::Unknown) return a;
+    if (a == b) return a;
+    if ((a == Ty::Int || a == Ty::Bool) && (b == Ty::Int || b == Ty::Bool)) return Ty::Int;
+    if (a == Ty::Double || b == Ty::Double) return Ty::Double;
+    if (isPointer(a)) return a;
+    if (isPointer(b)) return b;
+    return Ty::Int;
 }
 
-bool isStringConstant(const ir::Inst& inst) {
-    return inst.opcode == ir::Opcode::Constant && std::holds_alternative<std::string>(inst.constant);
+Ty constantType(const ir::Constant& value) {
+    if (std::holds_alternative<bool>(value)) return Ty::Bool;
+    if (std::holds_alternative<std::int64_t>(value)) return Ty::Int;
+    if (std::holds_alternative<double>(value)) return Ty::Double;
+    if (std::holds_alternative<std::string>(value)) return Ty::Str;
+    if (std::holds_alternative<ir::ArrayValue>(value)) return Ty::Arr;
+    return Ty::Unknown; /* monostate: nil, adopts whatever the reader wants */
 }
 
+int registerCount(const ir::Function& fn) {
+    int maxIndex = 0;
+    for (const ir::Inst& inst : fn.code) {
+        maxIndex = std::max({maxIndex, inst.dst, inst.src1, inst.src2});
+        for (const int arg : inst.args) maxIndex = std::max(maxIndex, arg);
+    }
+    return maxIndex + 1;
 }
 
-std::string emitLlvmIr(const ir::Module& module) {
-    std::ostringstream out;
-    out << "; Vyx LLVM IR (subset emitter: main + integer/string paths)\n";
-    out << "declare i32 @printf(i8*, ...)\n\n";
+int slotCount(const ir::Function& fn) {
+    int maxIndex = std::max(0, fn.localCount - 1);
+    for (const ir::Inst& inst : fn.code) {
+        if (inst.opcode == ir::Opcode::Load) maxIndex = std::max(maxIndex, inst.src1);
+        if (inst.opcode == ir::Opcode::Store) maxIndex = std::max(maxIndex, inst.src2);
+    }
+    return maxIndex + 1;
+}
 
-    std::unordered_map<std::string, int> strings;
-    auto stringId = [&](const std::string& text) {
-        auto found = strings.find(text);
-        if (found != strings.end()) return found->second;
-        int id = static_cast<int>(strings.size());
-        strings.emplace(text, id);
-        return id;
+struct FunctionTypes {
+    std::vector<Ty> params;
+    std::vector<Ty> slots;
+    std::vector<Ty> regs;
+    Ty result = Ty::Unknown;
+};
+
+struct ModuleTypes {
+    std::vector<FunctionTypes> functions;
+};
+
+/* Infer operand/destination types by fixed-point iteration. Call sites feed
+   parameter types and callee return types feed call results, so mutually
+   recursive functions converge in a handful of rounds. */
+ModuleTypes inferTypes(const ir::Module& module) {
+    ModuleTypes types;
+    types.functions.resize(module.functions.size());
+
+    for (std::size_t i = 0; i < module.functions.size(); ++i) {
+        const ir::Function& fn = module.functions[i];
+        FunctionTypes& entry = types.functions[i];
+        entry.params.assign(static_cast<std::size_t>(std::max(0, fn.paramCount)), Ty::Unknown);
+        entry.slots.assign(static_cast<std::size_t>(slotCount(fn)), Ty::Unknown);
+        entry.regs.assign(static_cast<std::size_t>(registerCount(fn)), Ty::Unknown);
+    }
+
+    auto regType = [](const FunctionTypes& entry, int index) {
+        if (index < 0 || index >= static_cast<int>(entry.regs.size())) return Ty::Unknown;
+        return entry.regs[static_cast<std::size_t>(index)];
     };
 
-    const ir::Function* mainFn = nullptr;
-    for (const ir::Function& fn : module.functions) {
-        if (fn.name != "main") {
-            std::string params;
-            for (int i = 0; i < fn.paramCount; ++i) {
-                if (i) params += ", ";
-                params += "i64 %arg" + std::to_string(i);
+    constexpr int kMaxRounds = 8;
+    for (int round = 0; round < kMaxRounds; ++round) {
+        bool changed = false;
+
+        for (std::size_t fi = 0; fi < module.functions.size(); ++fi) {
+            const ir::Function& fn = module.functions[fi];
+            FunctionTypes& entry = types.functions[fi];
+
+            /* Slots: parameters plus every stored value. */
+            std::vector<Ty> slots(entry.slots.size(), Ty::Unknown);
+            for (std::size_t p = 0; p < entry.params.size() && p < slots.size(); ++p) {
+                slots[p] = entry.params[p];
             }
-            out << "define i64 @" << fn.name << "(" << params << ") {\n";
-            out << "entry:\n  ret i64 0\n}\n\n";
+            for (const ir::Inst& inst : fn.code) {
+                if (inst.opcode != ir::Opcode::Store) continue;
+                if (inst.src2 < 0 || inst.src2 >= static_cast<int>(slots.size())) continue;
+                slots[static_cast<std::size_t>(inst.src2)] =
+                    joinTypes(slots[static_cast<std::size_t>(inst.src2)], regType(entry, inst.src1));
+            }
+            if (slots != entry.slots) {
+                entry.slots = std::move(slots);
+                changed = true;
+            }
+
+            /* Registers: one forward pass; repeated rounds settle cycles. */
+            for (const ir::Inst& inst : fn.code) {
+                Ty inferred = Ty::Unknown;
+                switch (inst.opcode) {
+                case ir::Opcode::Constant:
+                    inferred = constantType(inst.constant);
+                    break;
+                case ir::Opcode::Load:
+                    if (inst.src1 >= 0 && inst.src1 < static_cast<int>(entry.slots.size())) {
+                        inferred = entry.slots[static_cast<std::size_t>(inst.src1)];
+                    }
+                    break;
+                case ir::Opcode::Add:
+                case ir::Opcode::Sub:
+                case ir::Opcode::Mul:
+                case ir::Opcode::Div:
+                case ir::Opcode::Mod:
+                    inferred = joinTypes(regType(entry, inst.src1), regType(entry, inst.src2));
+                    break;
+                case ir::Opcode::Negate:
+                    inferred = regType(entry, inst.src1);
+                    break;
+                case ir::Opcode::Not:
+                case ir::Opcode::Equal:
+                case ir::Opcode::NotEqual:
+                case ir::Opcode::Less:
+                case ir::Opcode::Greater:
+                case ir::Opcode::LessEqual:
+                case ir::Opcode::GreaterEqual:
+                case ir::Opcode::And:
+                case ir::Opcode::Or:
+                    inferred = Ty::Bool;
+                    break;
+                case ir::Opcode::NewArray:
+                    inferred = Ty::Arr;
+                    break;
+                case ir::Opcode::ArrayGet:
+                case ir::Opcode::GetField:
+                    inferred = Ty::Unknown;
+                    break;
+                case ir::Opcode::ArrayLen:
+                    inferred = Ty::Int;
+                    break;
+                case ir::Opcode::Call:
+                    if (inst.imm >= 0 && inst.imm < static_cast<int>(types.functions.size())) {
+                        inferred = types.functions[static_cast<std::size_t>(inst.imm)].result;
+                    }
+                    break;
+                default:
+                    break;
+                }
+
+                if (inst.dst < 0 || inst.dst >= static_cast<int>(entry.regs.size())) continue;
+                if (inferred == Ty::Void) continue;
+                const Ty merged = joinTypes(entry.regs[static_cast<std::size_t>(inst.dst)], inferred);
+                if (merged != entry.regs[static_cast<std::size_t>(inst.dst)]) {
+                    entry.regs[static_cast<std::size_t>(inst.dst)] = merged;
+                    changed = true;
+                }
+            }
+
+            /* Return type. */
+            Ty result = entry.result;
+            for (const ir::Inst& inst : fn.code) {
+                if (inst.opcode != ir::Opcode::Return) continue;
+                result = joinTypes(result, regType(entry, inst.src1));
+            }
+            if (result != entry.result) {
+                entry.result = result;
+                changed = true;
+            }
+        }
+
+        /* Call arguments refine callee parameter types. */
+        for (std::size_t fi = 0; fi < module.functions.size(); ++fi) {
+            const ir::Function& fn = module.functions[fi];
+            const FunctionTypes& caller = types.functions[fi];
+            for (const ir::Inst& inst : fn.code) {
+                if (inst.opcode != ir::Opcode::Call) continue;
+                if (inst.imm < 0 || inst.imm >= static_cast<int>(types.functions.size())) continue;
+                FunctionTypes& callee = types.functions[static_cast<std::size_t>(inst.imm)];
+                for (std::size_t a = 0; a < inst.args.size() && a < callee.params.size(); ++a) {
+                    const Ty argument = regType(caller, inst.args[a]);
+                    if (argument == Ty::Unknown) continue;
+                    const Ty merged = joinTypes(callee.params[a], argument);
+                    if (merged != callee.params[a]) {
+                        callee.params[a] = merged;
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        if (!changed) break;
+    }
+
+    return types;
+}
+
+std::string escapeLlvmString(const std::string& text) {
+    static const char* kHex = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(text.size() + 8);
+    for (const char ch : text) {
+        const unsigned char c = static_cast<unsigned char>(ch);
+        if (c == '\n') out += "\\0A";
+        else if (c == '\t') out += "\\09";
+        else if (c == '"') out += "\\22";
+        else if (c == '\\') out += "\\5C";
+        else if (c < 0x20 || c > 0x7e) {
+            out += '\\';
+            out += kHex[(c >> 4) & 0xf];
+            out += kHex[c & 0xf];
         } else {
-            mainFn = &fn;
+            out += ch;
         }
     }
-    if (!mainFn) mainFn = &module.functions.back();
+    return out;
+}
 
-    for (const ir::Inst& inst : mainFn->code) {
-        if (isStringConstant(inst)) (void)stringId(std::get<std::string>(inst.constant));
-    }
-    for (const auto& entry : strings) {
-        out << "@.str." << entry.second << " = private unnamed_addr constant ["
-            << entry.first.size() + 1 << " x i8] c\""
-            << escapeLlvmString(entry.first) << "\\00\"\n";
-    }
-    if (!strings.empty()) out << '\n';
-    out << "@.fmt.s = private unnamed_addr constant [4 x i8] c\"%s\\0A\\00\"\n";
-    out << "@.fmt.i = private unnamed_addr constant [6 x i8] c\"%lld\\0A\\00\"\n\n";
+std::string formatDouble(double value) {
+    /* LLVM IR spells floating point constants as the raw IEEE-754 bit
+       pattern: 0x followed by 16 hex digits for double. */
+    std::uint64_t bits = 0;
+    static_assert(sizeof(bits) == sizeof(value), "double must be 64-bit");
+    std::memcpy(&bits, &value, sizeof(bits));
 
-    out << "define i32 @main() {\nentry:\n";
-    for (int slot = 0; slot < mainFn->localCount; ++slot) {
-        out << "  %slot" << slot << " = alloca i64\n  store i64 0, i64* %slot" << slot << "\n";
-    }
-
-    std::unordered_map<int, char> regType;
-    for (const ir::Inst& inst : mainFn->code) {
-        switch (inst.opcode) {
-        case ir::Opcode::Constant: {
-            if (std::holds_alternative<std::string>(inst.constant)) {
-                int id = stringId(std::get<std::string>(inst.constant));
-                out << "  " << regName(inst.dst) << " = getelementptr inbounds (["
-                    << std::get<std::string>(inst.constant).size() + 1 << " x i8], ptr @.str." << id << ", i64 0, i64 0)\n";
-                regType[inst.dst] = 's';
-            } else if (std::holds_alternative<bool>(inst.constant)) {
-                out << "  " << regName(inst.dst) << " = add i64 " << (std::get<bool>(inst.constant) ? 1 : 0) << ", 0\n";
-                regType[inst.dst] = 'i';
-            } else if (std::holds_alternative<double>(inst.constant)) {
-                out << "  " << regName(inst.dst) << " = add i64 0, 0\n";
-                regType[inst.dst] = 'i';
-            } else if (std::holds_alternative<std::int64_t>(inst.constant)) {
-                out << "  " << regName(inst.dst) << " = add i64 " << std::get<std::int64_t>(inst.constant) << ", 0\n";
-                regType[inst.dst] = 'i';
-            } else {
-                out << "  " << regName(inst.dst) << " = add i64 0, 0\n";
-                regType[inst.dst] = 'i';
-            }
-            break;
-        }
-        case ir::Opcode::Load:
-            out << "  " << regName(inst.dst) << " = load i64, i64* %slot" << inst.src1 << "\n";
-            regType[inst.dst] = 'i';
-            break;
-        case ir::Opcode::Store:
-            out << "  store i64 " << regName(inst.src1) << ", i64* %slot" << inst.src2 << "\n";
-            break;
-        case ir::Opcode::Add: case ir::Opcode::Sub: case ir::Opcode::Mul: case ir::Opcode::Div: case ir::Opcode::Mod: {
-            const char* op = inst.opcode == ir::Opcode::Add ? "add" : inst.opcode == ir::Opcode::Sub ? "sub"
-                : inst.opcode == ir::Opcode::Mul ? "mul" : inst.opcode == ir::Opcode::Div ? "sdiv" : "srem";
-            out << "  " << regName(inst.dst) << " = " << op << " i64 " << regName(inst.src1) << ", " << regName(inst.src2) << "\n";
-            regType[inst.dst] = 'i';
-            break;
-        }
-        case ir::Opcode::Print: {
-            auto type = regType.find(inst.src1);
-            if (type != regType.end() && type->second == 's') {
-                out << "  %print = call i32 (ptr, ...) @printf(ptr @.fmt.s, ptr " << regName(inst.src1) << ")\n";
-            } else {
-                out << "  %print = call i32 (ptr, ...) @printf(ptr @.fmt.i, i64 " << regName(inst.src1) << ")\n";
-            }
-            break;
-        }
-        case ir::Opcode::Return:
-            out << "  ret i32 0\n";
-            break;
-        default:
-            out << "  ; unsupported in LLVM subset emitter: " << inst.name << "\n";
-            if (inst.dst >= 0) {
-                out << "  " << regName(inst.dst) << " = add i64 0, 0\n";
-                regType[inst.dst] = 'i';
-            }
-            break;
-        }
-    }
-    out << "  ret i32 0\n}\n";
+    std::ostringstream out;
+    out << "0x" << std::hex << std::uppercase << std::setfill('0') << std::setw(16) << bits;
     return out.str();
 }
 
+class FunctionEmitter {
+public:
+    FunctionEmitter(const ir::Module& module, const ModuleTypes& types, std::size_t index,
+                    const std::unordered_map<std::string, int>& stringIds, std::ostringstream& out)
+        : module_(module), types_(types), index_(index), stringIds_(stringIds), out_(out) {}
+
+    void emit() {
+        const ir::Function& fn = module_.functions[index_];
+        const FunctionTypes& fnTypes = types_.functions[index_];
+        const Ty resultType = normalize(fnTypes.result);
+
+        out_ << "define " << llvmType(resultType) << " @" << fn.name << '(';
+        for (std::size_t i = 0; i < fnTypes.params.size(); ++i) {
+            if (i) out_ << ", ";
+            out_ << llvmType(fnTypes.params[i]) << " %arg" << i;
+        }
+        out_ << ") {\nentry:\n";
+
+        const int slots = slotCount(fn);
+        for (int s = 0; s < slots; ++s) out_ << "  %s" << s << " = alloca i64, align 8\n";
+        for (int s = 0; s < slots; ++s) out_ << "  store i64 0, ptr %s" << s << ", align 8\n";
+
+        /* Copy incoming arguments into their slots as raw i64 cells. */
+        for (std::size_t p = 0; p < fnTypes.params.size() && static_cast<int>(p) < slots; ++p) {
+            const std::string cell = box("%arg" + std::to_string(p), fnTypes.params[p]);
+            out_ << "  store i64 " << cell << ", ptr %s" << p << ", align 8\n";
+        }
+
+        const std::size_t count = fn.code.size();
+        if (count == 0) {
+            out_ << "  " << returnValue(resultType, nullptr) << "\n}\n\n";
+            return;
+        }
+
+        /* Basic-block leaders, plus a synthetic end block for branches that
+           target one past the last instruction. */
+        std::vector<char> leader(count, 0);
+        leader[0] = 1;
+        bool endIsLeader = false;
+        for (std::size_t i = 0; i < count; ++i) {
+            const ir::Inst& inst = fn.code[i];
+            const bool branches = inst.opcode == ir::Opcode::Jump ||
+                                  inst.opcode == ir::Opcode::JumpIfFalse ||
+                                  inst.opcode == ir::Opcode::JumpIfTrue;
+            if (branches) {
+                const int target = inst.imm;
+                if (target >= 0 && target < static_cast<int>(count)) {
+                    leader[static_cast<std::size_t>(target)] = 1;
+                } else if (target == static_cast<int>(count)) {
+                    endIsLeader = true;
+                }
+                if (i + 1 < count) leader[i + 1] = 1;
+            } else if (inst.opcode == ir::Opcode::Return && i + 1 < count) {
+                leader[i + 1] = 1;
+            }
+        }
+
+        bool terminated = false;
+        for (std::size_t i = 0; i < count; ++i) {
+            if (leader[i] && i > 0) {
+                if (!terminated) out_ << "  br label %" << blockLabel(i) << "\n";
+                out_ << blockLabel(i) << ":\n";
+                terminated = false;
+            }
+            if (terminated) continue; /* unreachable until the next leader */
+            emitInstruction(fn.code[i], i, terminated);
+        }
+
+        if (endIsLeader) {
+            if (!terminated) out_ << "  br label %" << blockLabel(count) << "\n";
+            out_ << blockLabel(count) << ":\n";
+            out_ << "  " << returnValue(resultType, nullptr) << "\n";
+        } else if (!terminated) {
+            out_ << "  " << returnValue(resultType, nullptr) << "\n";
+        }
+        out_ << "}\n\n";
+    }
+
+private:
+    const ir::Module& module_;
+    const ModuleTypes& types_;
+    std::size_t index_;
+    const std::unordered_map<std::string, int>& stringIds_;
+    std::ostringstream& out_;
+    int temp_ = 0;
+
+    static std::string blockLabel(std::size_t index) {
+        return index == 0 ? "entry" : "L" + std::to_string(index);
+    }
+    static std::string reg(int index) { return "%r" + std::to_string(index); }
+    static std::string slot(int index) { return "%s" + std::to_string(index); }
+
+    Ty typeOf(int regIndex) const {
+        const FunctionTypes& fnTypes = types_.functions[index_];
+        if (regIndex < 0 || regIndex >= static_cast<int>(fnTypes.regs.size())) return Ty::Int;
+        return normalize(fnTypes.regs[static_cast<std::size_t>(regIndex)]);
+    }
+
+    std::string fresh() { return "%t" + std::to_string(temp_++); }
+
+    /* ---- value plumbing ------------------------------------------------- */
+
+    /* Emit a copy of `src` into `dst`. */
+    std::string copyInto(const std::string& dst, const std::string& src, Ty type) {
+        switch (normalize(type)) {
+        case Ty::Bool:
+            out_ << "  " << dst << " = and i1 " << src << ", true\n";
+            break;
+        case Ty::Double:
+            out_ << "  " << dst << " = fadd double " << src << ", 0.000000e+00\n";
+            break;
+        case Ty::Str:
+        case Ty::Arr:
+            out_ << "  " << dst << " = getelementptr inbounds i8, ptr " << src << ", i64 0\n";
+            break;
+        default:
+            out_ << "  " << dst << " = add i64 " << src << ", 0\n";
+            break;
+        }
+        return dst;
+    }
+
+    /* Emit a conversion of `src` (typed `from`) into `dst`. */
+    std::string convertInto(const std::string& dst, const std::string& src, Ty from, Ty to) {
+        from = normalize(from);
+        to = normalize(to);
+        if (from == to) return copyInto(dst, src, to);
+
+        /* Booleans live as i1; widen or narrow through i64 for anything else.
+           Both branches recurse with i64 endpoints, so this terminates. */
+        if (from == Ty::Bool) {
+            if (to == Ty::Int) {
+                out_ << "  " << dst << " = zext i1 " << src << " to i64\n";
+                return dst;
+            }
+            const std::string cell = fresh();
+            out_ << "  " << cell << " = zext i1 " << src << " to i64\n";
+            return convertInto(dst, cell, Ty::Int, to);
+        }
+        if (to == Ty::Bool) {
+            const std::string cell =
+                from == Ty::Int ? src : convertInto(fresh(), src, from, Ty::Int);
+            out_ << "  " << dst << " = trunc i64 " << cell << " to i1\n";
+            return dst;
+        }
+
+        if (from == Ty::Int && to == Ty::Double) {
+            out_ << "  " << dst << " = sitofp i64 " << src << " to double\n";
+            return dst;
+        }
+        if (from == Ty::Double && to == Ty::Int) {
+            out_ << "  " << dst << " = fptosi double " << src << " to i64\n";
+            return dst;
+        }
+        if (isPointer(from) && to == Ty::Int) {
+            out_ << "  " << dst << " = ptrtoint ptr " << src << " to i64\n";
+            return dst;
+        }
+        if (from == Ty::Int && isPointer(to)) {
+            out_ << "  " << dst << " = inttoptr i64 " << src << " to ptr\n";
+            return dst;
+        }
+        if (isPointer(from) && to == Ty::Double) {
+            const std::string bits = fresh();
+            out_ << "  " << bits << " = ptrtoint ptr " << src << " to i64\n";
+            out_ << "  " << dst << " = bitcast i64 " << bits << " to double\n";
+            return dst;
+        }
+        if (from == Ty::Double && isPointer(to)) {
+            const std::string bits = fresh();
+            out_ << "  " << bits << " = bitcast double " << src << " to i64\n";
+            out_ << "  " << dst << " = inttoptr i64 " << bits << " to ptr\n";
+            return dst;
+        }
+        return copyInto(dst, src, to);
+    }
+
+    /* Slot traffic: box a value into an i64 cell (returns the cell name). */
+    std::string box(const std::string& value, Ty type) {
+        switch (normalize(type)) {
+        case Ty::Bool: {
+            const std::string cell = fresh();
+            out_ << "  " << cell << " = zext i1 " << value << " to i64\n";
+            return cell;
+        }
+        case Ty::Double: {
+            const std::string cell = fresh();
+            out_ << "  " << cell << " = bitcast double " << value << " to i64\n";
+            return cell;
+        }
+        case Ty::Str:
+        case Ty::Arr: {
+            const std::string cell = fresh();
+            out_ << "  " << cell << " = ptrtoint ptr " << value << " to i64\n";
+            return cell;
+        }
+        default:
+            return value;
+        }
+    }
+
+    /* Slot traffic: unbox a cell into `dst` with the given static type. */
+    std::string unboxInto(const std::string& dst, const std::string& cell, Ty type) {
+        switch (normalize(type)) {
+        case Ty::Bool:
+            out_ << "  " << dst << " = trunc i64 " << cell << " to i1\n";
+            return dst;
+        case Ty::Double:
+            out_ << "  " << dst << " = bitcast i64 " << cell << " to double\n";
+            return dst;
+        case Ty::Str:
+        case Ty::Arr:
+            out_ << "  " << dst << " = inttoptr i64 " << cell << " to ptr\n";
+            return dst;
+        default:
+            out_ << "  " << dst << " = add i64 " << cell << ", 0\n";
+            return dst;
+        }
+    }
+
+    /* Materialise a constant directly into `dst`. */
+    void emitConstantInto(const std::string& dst, Ty dstType, const ir::Constant& value) {
+        dstType = normalize(dstType);
+
+        if (std::holds_alternative<std::string>(value)) {
+            const std::string& text = std::get<std::string>(value);
+            const std::string target = isPointer(dstType) ? dst : fresh();
+            out_ << "  " << target << " = getelementptr inbounds [" << (text.size() + 1)
+                 << " x i8], ptr @.str." << stringId(text) << ", i64 0, i64 0\n";
+            if (target != dst) convertInto(dst, target, Ty::Str, dstType);
+            return;
+        }
+
+        bool floating = false;
+        double fp = 0.0;
+        std::int64_t literal = 0;
+        if (std::holds_alternative<std::int64_t>(value)) {
+            literal = std::get<std::int64_t>(value);
+        } else if (std::holds_alternative<bool>(value)) {
+            literal = std::get<bool>(value) ? 1 : 0;
+        } else if (std::holds_alternative<double>(value)) {
+            floating = true;
+            fp = std::get<double>(value);
+        }
+        /* monostate (nil) stays literal 0. */
+
+        if (dstType == Ty::Bool) {
+            if (floating) {
+                const std::string cell = fresh();
+                out_ << "  " << cell << " = fptosi double " << formatDouble(fp) << " to i64\n";
+                out_ << "  " << dst << " = trunc i64 " << cell << " to i1\n";
+            } else {
+                out_ << "  " << dst << " = and i1 " << (literal != 0 ? "true" : "false")
+                     << ", true\n";
+            }
+        } else if (dstType == Ty::Double) {
+            if (floating) out_ << "  " << dst << " = fadd double " << formatDouble(fp)
+                               << ", 0.000000e+00\n";
+            else out_ << "  " << dst << " = sitofp i64 " << literal << " to double\n";
+        } else if (isPointer(dstType)) {
+            if (floating) {
+                const std::string bits = fresh();
+                out_ << "  " << bits << " = bitcast double " << formatDouble(fp) << " to i64\n";
+                out_ << "  " << dst << " = inttoptr i64 " << bits << " to ptr\n";
+            } else {
+                out_ << "  " << dst << " = inttoptr i64 " << literal << " to ptr\n";
+            }
+        } else {
+            if (floating) out_ << "  " << dst << " = fptosi double " << formatDouble(fp)
+                               << " to i64\n";
+            else out_ << "  " << dst << " = add i64 " << literal << ", 0\n";
+        }
+    }
+
+    /* Render `value` as a `ptr` to a NUL-terminated string, allocating for
+       non-string scalars. */
+    std::string asString(const std::string& value, Ty type) {
+        switch (normalize(type)) {
+        case Ty::Str:
+        case Ty::Arr:
+            return value;
+        case Ty::Bool: {
+            const std::string cell = fresh();
+            out_ << "  " << cell << " = zext i1 " << value << " to i64\n";
+            const std::string tmp = fresh();
+            out_ << "  " << tmp << " = call ptr @vyxrt_int_to_str(i64 " << cell << ")\n";
+            return tmp;
+        }
+        case Ty::Double: {
+            const std::string tmp = fresh();
+            out_ << "  " << tmp << " = call ptr @vyxrt_double_to_str(double " << value << ")\n";
+            return tmp;
+        }
+        default: {
+            const std::string tmp = fresh();
+            out_ << "  " << tmp << " = call ptr @vyxrt_int_to_str(i64 " << value << ")\n";
+            return tmp;
+        }
+        }
+    }
+
+    /* A boolean condition is already an i1; everything else needs a compare. */
+    std::string i1Truthiness(const std::string& value, Ty type) {
+        if (normalize(type) == Ty::Bool) return value;
+        const std::string tmp = fresh();
+        if (normalize(type) == Ty::Double) {
+            out_ << "  " << tmp << " = fcmp une double " << value << ", 0.000000e+00\n";
+        } else if (isPointer(type)) {
+            out_ << "  " << tmp << " = icmp ne ptr " << value << ", null\n";
+        } else {
+            out_ << "  " << tmp << " = icmp ne i64 " << value << ", 0\n";
+        }
+        return tmp;
+    }
+
+    /* Widen an i1 into `dst` as an i64 0/1 cell. */
+    void boolInto(const std::string& dst, const std::string& i1) {
+        out_ << "  " << dst << " = zext i1 " << i1 << " to i64\n";
+    }
+
+    /* Name an i1 destination: reuse `dst` when it is boolean typed so the
+       result needs no copy. */
+    std::string i1Dest(const std::string& dst, Ty dstType) {
+        return normalize(dstType) == Ty::Bool ? dst : fresh();
+    }
+
+    std::string returnValue(Ty type, const std::string* value) {
+        type = normalize(type);
+        if (!value) {
+            if (type == Ty::Bool) return "ret i1 false";
+            if (type == Ty::Double) return "ret double 0.000000e+00";
+            if (isPointer(type)) return "ret ptr null";
+            return "ret i64 0";
+        }
+        if (type == Ty::Bool) return "ret i1 " + *value;
+        if (type == Ty::Double) return "ret double " + *value;
+        if (isPointer(type)) return "ret ptr " + *value;
+        return "ret i64 " + *value;
+    }
+
+    int stringId(const std::string& text) const {
+        const auto found = stringIds_.find(text);
+        return found == stringIds_.end() ? 0 : found->second;
+    }
+
+    /* ---- instructions --------------------------------------------------- */
+
+    void emitInstruction(const ir::Inst& inst, std::size_t ip, bool& terminated) {
+        const std::string dst = inst.dst >= 0 ? reg(inst.dst) : std::string();
+        const Ty dstType = inst.dst >= 0 ? typeOf(inst.dst) : Ty::Int;
+
+        switch (inst.opcode) {
+        case ir::Opcode::Constant:
+            emitConstantInto(dst, dstType, inst.constant);
+            break;
+
+        case ir::Opcode::Load: {
+            const std::string cell = fresh();
+            out_ << "  " << cell << " = load i64, ptr " << slot(inst.src1) << ", align 8\n";
+            unboxInto(dst, cell, dstType);
+            break;
+        }
+
+        case ir::Opcode::Store: {
+            const std::string cell = box(reg(inst.src1), typeOf(inst.src1));
+            out_ << "  store i64 " << cell << ", ptr " << slot(inst.src2) << ", align 8\n";
+            break;
+        }
+
+        case ir::Opcode::Add:
+        case ir::Opcode::Sub:
+        case ir::Opcode::Mul:
+        case ir::Opcode::Div:
+        case ir::Opcode::Mod: {
+            const Ty leftType = typeOf(inst.src1);
+            const Ty rightType = typeOf(inst.src2);
+            const Ty type = joinTypes(leftType, rightType);
+
+            if (type == Ty::Str && inst.opcode == ir::Opcode::Add) {
+                /* String concatenation goes through the runtime. */
+                const std::string lhs = asString(reg(inst.src1), leftType);
+                const std::string rhs = asString(reg(inst.src2), rightType);
+                out_ << "  " << dst << " = call ptr @vyxrt_concat(ptr " << lhs << ", ptr " << rhs
+                     << ")\n";
+                break;
+            }
+            if (type == Ty::Str || type == Ty::Arr) {
+                out_ << "  ; unsupported: arithmetic on " << llvmType(type) << "\n";
+                emitConstantInto(dst, dstType, ir::Constant{std::monostate{}});
+                break;
+            }
+
+            const std::string lhs = convertInto(fresh(), reg(inst.src1), leftType, type);
+            const std::string rhs = convertInto(fresh(), reg(inst.src2), rightType, type);
+            if (type == Ty::Double) {
+                const char* op = inst.opcode == ir::Opcode::Add ? "fadd"
+                               : inst.opcode == ir::Opcode::Sub ? "fsub"
+                               : inst.opcode == ir::Opcode::Mul ? "fmul"
+                               : inst.opcode == ir::Opcode::Div ? "fdiv" : "frem";
+                out_ << "  " << dst << " = " << op << " double " << lhs << ", " << rhs << "\n";
+            } else {
+                const char* op = inst.opcode == ir::Opcode::Add ? "add"
+                               : inst.opcode == ir::Opcode::Sub ? "sub"
+                               : inst.opcode == ir::Opcode::Mul ? "mul"
+                               : inst.opcode == ir::Opcode::Div ? "sdiv" : "srem";
+                out_ << "  " << dst << " = " << op << " i64 " << lhs << ", " << rhs << "\n";
+            }
+            break;
+        }
+
+        case ir::Opcode::Negate: {
+            const Ty type = typeOf(inst.src1);
+            if (type == Ty::Double) {
+                out_ << "  " << dst << " = fneg double " << reg(inst.src1) << "\n";
+            } else if (isPointer(type)) {
+                out_ << "  ; unsupported: negate " << llvmType(type) << "\n";
+                emitConstantInto(dst, dstType, ir::Constant{std::monostate{}});
+            } else {
+                out_ << "  " << dst << " = sub i64 0, " << reg(inst.src1) << "\n";
+            }
+            break;
+        }
+
+        case ir::Opcode::Not: {
+            const std::string truth = i1Truthiness(reg(inst.src1), typeOf(inst.src1));
+            const std::string inverted = i1Dest(dst, dstType);
+            out_ << "  " << inverted << " = xor i1 " << truth << ", true\n";
+            if (inverted != dst) boolInto(dst, inverted);
+            break;
+        }
+
+        case ir::Opcode::Equal:
+        case ir::Opcode::NotEqual:
+        case ir::Opcode::Less:
+        case ir::Opcode::Greater:
+        case ir::Opcode::LessEqual:
+        case ir::Opcode::GreaterEqual: {
+            const Ty leftType = typeOf(inst.src1);
+            const Ty rightType = typeOf(inst.src2);
+            const Ty type = joinTypes(leftType, rightType);
+            const std::string lhs = convertInto(fresh(), reg(inst.src1), leftType, type);
+            const std::string rhs = convertInto(fresh(), reg(inst.src2), rightType, type);
+            const std::string truth = i1Dest(dst, dstType);
+
+            if (type == Ty::Double) {
+                const char* cmp = inst.opcode == ir::Opcode::Equal ? "oeq"
+                                : inst.opcode == ir::Opcode::NotEqual ? "une"
+                                : inst.opcode == ir::Opcode::Less ? "olt"
+                                : inst.opcode == ir::Opcode::Greater ? "ogt"
+                                : inst.opcode == ir::Opcode::LessEqual ? "ole" : "oge";
+                out_ << "  " << truth << " = fcmp " << cmp << " double " << lhs << ", " << rhs
+                     << "\n";
+            } else if (isPointer(type)) {
+                /* Pointers only support identity comparison. */
+                const char* cmp = (inst.opcode == ir::Opcode::NotEqual) ? "ne" : "eq";
+                out_ << "  " << truth << " = icmp " << cmp << " ptr " << lhs << ", " << rhs
+                     << "\n";
+            } else {
+                const char* cmp = inst.opcode == ir::Opcode::Equal ? "eq"
+                                : inst.opcode == ir::Opcode::NotEqual ? "ne"
+                                : inst.opcode == ir::Opcode::Less ? "slt"
+                                : inst.opcode == ir::Opcode::Greater ? "sgt"
+                                : inst.opcode == ir::Opcode::LessEqual ? "sle" : "sge";
+                out_ << "  " << truth << " = icmp " << cmp << " i64 " << lhs << ", " << rhs
+                     << "\n";
+            }
+            if (truth != dst) boolInto(dst, truth);
+            break;
+        }
+
+        case ir::Opcode::And:
+        case ir::Opcode::Or: {
+            const std::string lhs = i1Truthiness(reg(inst.src1), typeOf(inst.src1));
+            const std::string rhs = i1Truthiness(reg(inst.src2), typeOf(inst.src2));
+            const std::string combined = i1Dest(dst, dstType);
+            out_ << "  " << combined << " = "
+                 << (inst.opcode == ir::Opcode::And ? "and" : "or") << " i1 " << lhs << ", "
+                 << rhs << "\n";
+            if (combined != dst) boolInto(dst, combined);
+            break;
+        }
+
+        case ir::Opcode::NewArray: {
+            const std::string size = reg(inst.src1);
+            out_ << "  " << dst << " = call ptr @vyxrt_new_array(i64 " << size << ")\n";
+            break;
+        }
+
+        case ir::Opcode::ArrayGet: {
+            const std::string cell = fresh();
+            out_ << "  " << cell << " = call i64 @vyxrt_array_get(ptr " << reg(inst.src1)
+                 << ", i64 " << reg(inst.src2) << ")\n";
+            unboxInto(dst, cell, dstType);
+            break;
+        }
+
+        case ir::Opcode::ArraySet: {
+            const std::string cell = box(reg(inst.dst), typeOf(inst.dst));
+            out_ << "  call void @vyxrt_array_set(ptr " << reg(inst.src1)
+                 << ", i64 " << reg(inst.src2) << ", i64 " << cell << ")\n";
+            break;
+        }
+
+        case ir::Opcode::GetField: {
+            const std::string cell = fresh();
+            out_ << "  " << cell << " = call i64 @vyxrt_array_get(ptr " << reg(inst.src1)
+                 << ", i64 " << inst.imm << ")\n";
+            unboxInto(dst, cell, dstType);
+            break;
+        }
+
+        case ir::Opcode::SetField: {
+            const std::string cell = box(reg(inst.dst), typeOf(inst.dst));
+            out_ << "  call void @vyxrt_array_set(ptr " << reg(inst.src1)
+                 << ", i64 " << inst.imm << ", i64 " << cell << ")\n";
+            break;
+        }
+
+        case ir::Opcode::ArrayLen:
+            out_ << "  " << dst << " = call i64 @vyxrt_array_len(ptr " << reg(inst.src1) << ")\n";
+            break;
+
+        case ir::Opcode::Jump:
+            out_ << "  br label %" << blockLabel(static_cast<std::size_t>(std::max(0, inst.imm)))
+                 << "\n";
+            terminated = true;
+            break;
+
+        case ir::Opcode::JumpIfFalse:
+        case ir::Opcode::JumpIfTrue: {
+            const std::string truth = i1Truthiness(reg(inst.src1), typeOf(inst.src1));
+            const std::string next = blockLabel(ip + 1);
+            const std::string target =
+                blockLabel(static_cast<std::size_t>(std::max(0, inst.imm)));
+            const bool onTrue = inst.opcode == ir::Opcode::JumpIfTrue;
+            out_ << "  br i1 " << truth << ", label %" << (onTrue ? target : next) << ", label %"
+                 << (onTrue ? next : target) << "\n";
+            terminated = true;
+            break;
+        }
+
+        case ir::Opcode::Call: {
+            if (inst.imm < 0 || inst.imm >= static_cast<int>(module_.functions.size())) {
+                out_ << "  ; unsupported: call target out of range\n";
+                if (!dst.empty()) emitConstantInto(dst, dstType, ir::Constant{std::monostate{}});
+                break;
+            }
+            const FunctionTypes& calleeTypes =
+                types_.functions[static_cast<std::size_t>(inst.imm)];
+            const ir::Function& callee = module_.functions[static_cast<std::size_t>(inst.imm)];
+
+            std::string call = "call " +
+                               std::string(llvmType(normalize(calleeTypes.result))) + " @" +
+                               callee.name + "(";
+            for (std::size_t a = 0; a < inst.args.size(); ++a) {
+                const Ty want = a < calleeTypes.params.size() ? normalize(calleeTypes.params[a])
+                                                              : Ty::Int;
+                const std::string argument =
+                    convertInto(fresh(), reg(inst.args[a]), typeOf(inst.args[a]), want);
+                if (a) call += ", ";
+                call += std::string(llvmType(want)) + " " + argument;
+            }
+            call += ")";
+
+            const Ty resultType = normalize(calleeTypes.result);
+            if (dst.empty()) {
+                out_ << "  " << call << "\n";
+            } else if (dstType == resultType) {
+                out_ << "  " << dst << " = " << call << "\n";
+            } else {
+                const std::string raw = fresh();
+                out_ << "  " << raw << " = " << call << "\n";
+                convertInto(dst, raw, resultType, dstType);
+            }
+            break;
+        }
+
+        case ir::Opcode::Print: {
+            const Ty type = typeOf(inst.src1);
+            if (type == Ty::Double) {
+                out_ << "  call void @vyxrt_print_double(double " << reg(inst.src1) << ")\n";
+            } else if (type == Ty::Arr) {
+                const std::string str = fresh();
+                out_ << "  " << str << " = call ptr @vyxrt_array_format(ptr " << reg(inst.src1) << ")\n";
+                out_ << "  call void @vyxrt_print_str(ptr " << str << ")\n";
+            } else if (isPointer(type)) {
+                out_ << "  call void @vyxrt_print_str(ptr " << reg(inst.src1) << ")\n";
+            } else {
+                const std::string value = convertInto(fresh(), reg(inst.src1), type, Ty::Int);
+                out_ << "  call void @vyxrt_print_int(i64 " << value << ")\n";
+            }
+            break;
+        }
+
+        case ir::Opcode::Return: {
+            const Ty resultType = normalize(types_.functions[index_].result);
+            if (inst.src1 < 0) {
+                out_ << "  " << returnValue(resultType, nullptr) << "\n";
+            } else {
+                const std::string value =
+                    convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), resultType);
+                out_ << "  " << returnValue(resultType, &value) << "\n";
+            }
+            terminated = true;
+            break;
+        }
+        }
+    }
+};
+
+}  // namespace
+
+std::string emitLlvmIr(const ir::Module& module) {
+    const ModuleTypes types = inferTypes(module);
+
+    /* One global per distinct string literal, in first-seen order. */
+    std::unordered_map<std::string, int> stringIds;
+    std::vector<const std::string*> strings;
+    for (const ir::Function& fn : module.functions) {
+        for (const ir::Inst& inst : fn.code) {
+            if (inst.opcode != ir::Opcode::Constant) continue;
+            if (!std::holds_alternative<std::string>(inst.constant)) continue;
+            const std::string& text = std::get<std::string>(inst.constant);
+            if (stringIds.find(text) != stringIds.end()) continue;
+            stringIds.emplace(text, static_cast<int>(strings.size()));
+            strings.push_back(&text);
+        }
+    }
+
+    std::ostringstream out;
+    out << "; Vyx -> LLVM IR\n";
+    out << "; scalar types: i64 / double / bool(i64) / string(ptr)\n";
+    out << "; runtime: vyxrt (runtime/os.c)\n\n";
+
+    out << "declare void @vyxrt_print_int(i64)\n";
+    out << "declare void @vyxrt_print_double(double)\n";
+    out << "declare void @vyxrt_print_str(ptr)\n";
+    out << "declare ptr @vyxrt_concat(ptr, ptr)\n";
+    out << "declare ptr @vyxrt_int_to_str(i64)\n";
+    out << "declare ptr @vyxrt_double_to_str(double)\n";
+    out << "declare ptr @vyxrt_new_array(i64)\n";
+    out << "declare i64 @vyxrt_array_get(ptr, i64)\n";
+    out << "declare void @vyxrt_array_set(ptr, i64, i64)\n";
+    out << "declare i64 @vyxrt_array_len(ptr)\n";
+    out << "declare ptr @vyxrt_array_format(ptr)\n\n";
+
+    for (std::size_t i = 0; i < strings.size(); ++i) {
+        const std::string& text = *strings[i];
+        out << "@.str." << i << " = private unnamed_addr constant [" << text.size() + 1
+            << " x i8] c\"" << escapeLlvmString(text) << "\\00\"\n";
+    }
+    if (!strings.empty()) out << '\n';
+
+    for (std::size_t i = 0; i < module.functions.size(); ++i) {
+        FunctionEmitter emitter(module, types, i, stringIds, out);
+        emitter.emit();
+    }
+    return out.str();
 }
+
+}  // namespace vyx

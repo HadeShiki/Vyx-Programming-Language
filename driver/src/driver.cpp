@@ -3,6 +3,8 @@
 #include "vyx/llvm/llvm_emitter.hpp"
 #include "vyx/vm/bytecode_emitter.hpp"
 #include "vyx/vm/bundle.hpp"
+#include "vyx/vm/disasm.hpp"
+#include "vyx/vm/validate.hpp"
 #include "vyx/vm/vm.hpp"
 #include "vyx/frontend/ast_printer.hpp"
 #include "vyx/frontend/lexer.hpp"
@@ -30,14 +32,27 @@ void printUsage() {
               << "  vyx run <file.vyx>\n"
               << "  vyx build <file.vyx> [-o <out.vxx>]\n"
               << "  vyx run-bundle <file.vxx>\n"
+              << "  vyx check <file.vyx>\n"
+              << "  vyx disasm <file.vyx|file.vxx>\n"
+              << "  vyx stats <file.vyx>\n"
               << "  vyx --ast <file.vyx>\n"
               << "  vyx --ir <file.vyx>\n"
               << "  vyx --tokens <file.vyx>\n"
               << "  vyx --emit-llvm <file.vyx> [-o <out.ll>]\n";
 }
 
-std::optional<std::string> readFileText(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
+/* Front-end diagnostics already render with their own "error: " prefix, so
+   normalise before printing to keep exactly one prefix per line. */
+void reportError(const std::string& message) {
+    if (message.rfind("error: ", 0) == 0) {
+        std::cerr << message;
+        if (message.empty() || message.back() != '\n') std::cerr << '\n';
+    } else {
+        std::cerr << "error: " << message << '\n';
+    }
+}
+
+std::optional<std::string> readFileText(const std::string& path) {    std::ifstream in(path, std::ios::binary);
     if (!in) return std::nullopt;
     std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     return text;
@@ -98,37 +113,46 @@ std::optional<Pipeline> runFrontEnd(const std::string& path, bool withSema) {
     return pipeline;
 }
 
-int commandRun(const std::string& path) {
+bool hasSuffix(const std::string& text, const std::string& suffix) {
+    return text.size() >= suffix.size() &&
+           text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+/* Resolver configured the same way for every source-level command. */
+ModuleResolver makeResolver() {
     ModuleResolver resolver({"."});
     resolver.addSearchPath(".");
     resolver.addSearchPath("stdlib/");
+    return resolver;
+}
+
+int commandRun(const std::string& path) {
+    ModuleResolver resolver = makeResolver();
     std::string error;
     vm::BytecodeModule bytecode = resolver.loadProgram(path, error);
     if (bytecode.functions.empty() && !error.empty()) {
-        std::cerr << "error: " << error << '\n';
+        reportError(error);
         return 1;
     }
     vm::Vm vm;
     if (!vm.run(bytecode, error)) {
-        std::cerr << "error: " << error << '\n';
+        reportError(error);
         return 1;
     }
     return 0;
 }
 
 int commandBuild(const std::string& path, const std::optional<std::string>& output) {
-    ModuleResolver resolver({"."});
-    resolver.addSearchPath(".");
-    resolver.addSearchPath("stdlib/");
+    ModuleResolver resolver = makeResolver();
     std::string error;
     vm::BytecodeModule bytecode = resolver.loadProgram(path, error);
     if (bytecode.functions.empty() && !error.empty()) {
-        std::cerr << "error: " << error << '\n';
+        reportError(error);
         return 1;
     }
     std::string outPath = output.value_or(defaultBundlePath(path));
     if (!vm::saveBundle(bytecode, outPath, error)) {
-        std::cerr << "error: " << error << '\n';
+        reportError(error);
         return 1;
     }
     std::cout << "wrote " << outPath << '\n';
@@ -139,14 +163,115 @@ int commandRunBundle(const std::string& path) {
     vm::BytecodeModule module;
     std::string error;
     if (!vm::loadBundle(path, module, error)) {
-        std::cerr << "error: " << error << '\n';
+        reportError(error);
         return 1;
     }
     vm::Vm vm;
     if (!vm.run(module, error)) {
-        std::cerr << "error: " << error << '\n';
+        reportError(error);
         return 1;
     }
+    return 0;
+}
+
+/* Front-run the whole pipeline and report health: imports, sema, optimiser,
+   IR verification, bytecode emission and bytecode validation. */
+int commandCheck(const std::string& path) {
+    std::string error;
+
+    /* A bundle has already been through the pipeline: loading it validates the
+       bytecode, so all that is left is to report on it. */
+    if (hasSuffix(path, ".vxx")) {
+        vm::BytecodeModule bundle;
+        if (!vm::loadBundle(path, bundle, error)) {
+            reportError(error);
+            return 1;
+        }
+        std::size_t instructions = 0;
+        for (const vm::Proto& proto : bundle.functions) instructions += proto.code.size();
+        std::cout << "ok: " << path << " (bundle)\n"
+                  << "  functions   " << bundle.functions.size() << '\n'
+                  << "  bytecode    " << instructions << " instructions\n";
+        return 0;
+    }
+
+    ModuleResolver resolver = makeResolver();
+
+    ir::Module irModule;
+    if (!resolver.loadIrProgram(path, irModule, error)) {
+        reportError(error);
+        return 1;
+    }
+
+    vm::BytecodeModule bytecode = emitBytecode(irModule);
+    if (!vm::validateBytecode(bytecode, error)) {
+        reportError(error);
+        return 1;
+    }
+
+    std::size_t irInstructions = 0;
+    for (const ir::Function& fn : irModule.functions) irInstructions += fn.code.size();
+    std::size_t byteInstructions = 0;
+    for (const vm::Proto& proto : bytecode.functions) byteInstructions += proto.code.size();
+
+    std::cout << "ok: " << path << '\n'
+              << "  functions   " << irModule.functions.size() << '\n'
+              << "  ir          " << irInstructions << " instructions\n"
+              << "  bytecode    " << byteInstructions << " instructions\n";
+    const ir::PassStats& s = resolver.lastOptimizationStats();
+    std::cout << "  optimized   " << s.instructionsBefore << " -> " << s.instructionsAfter
+              << " instructions (" << s.constantsFolded << " folded, " << s.copiesPropagated
+              << " copies, " << s.deadInstructions << " dead, " << s.branchesFolded
+              << " branches, " << s.jumpsThreaded << " jumps, " << s.unreachableRemoved
+              << " unreachable)\n";
+    return 0;
+}
+
+int commandDisasm(const std::string& path) {
+    std::string error;
+
+    if (hasSuffix(path, ".vxx")) {
+        vm::BytecodeModule module;
+        if (!vm::loadBundle(path, module, error)) {
+            reportError(error);
+            return 1;
+        }
+        std::cout << vm::disassemble(module);
+        return 0;
+    }
+
+    ModuleResolver resolver = makeResolver();
+    ir::Module irModule;
+    if (!resolver.loadIrProgram(path, irModule, error)) {
+        reportError(error);
+        return 1;
+    }
+    std::cout << "; optimized ir\n" << vm::disassemble(irModule);
+    std::cout << "; bytecode\n" << vm::disassemble(emitBytecode(irModule));
+    return 0;
+}
+
+int commandStats(const std::string& path) {
+    std::string error;
+
+    if (hasSuffix(path, ".vxx")) {
+        vm::BytecodeModule module;
+        if (!vm::loadBundle(path, module, error)) {
+            reportError(error);
+            return 1;
+        }
+        std::cout << vm::statistics(module);
+        return 0;
+    }
+
+    ModuleResolver resolver = makeResolver();
+    ir::Module irModule;
+    if (!resolver.loadIrProgram(path, irModule, error)) {
+        reportError(error);
+        return 1;
+    }
+    std::cout << vm::statistics(irModule);
+    std::cout << vm::statistics(emitBytecode(irModule));
     return 0;
 }
 
@@ -170,6 +295,9 @@ int runDriver(const std::vector<std::string>& args) {
     if (command == "run" && args.size() >= 3) return commandRun(args[2]);
     if (command == "build" && args.size() >= 3) return commandBuild(args[2], optionValue(args, "-o"));
     if (command == "run-bundle" && args.size() >= 3) return commandRunBundle(args[2]);
+    if (command == "check" && args.size() >= 3) return commandCheck(args[2]);
+    if (command == "disasm" && args.size() >= 3) return commandDisasm(args[2]);
+    if (command == "stats" && args.size() >= 3) return commandStats(args[2]);
     if (command == "--ast" && args.size() >= 3) {
         auto pipeline = runFrontEnd(args[2], false);
         if (!pipeline || !pipeline->ok) return 1;
@@ -177,10 +305,14 @@ int runDriver(const std::vector<std::string>& args) {
         return 0;
     }
     if (command == "--ir" && args.size() >= 3) {
-        auto pipeline = runFrontEnd(args[2], true);
-        if (!pipeline || !pipeline->ok) return 1;
-        pipeline->irModule = lowerToIr(pipeline->module);
-        std::cout << printIr(pipeline->irModule);
+        ModuleResolver resolver = makeResolver();
+        ir::Module irModule;
+        std::string error;
+        if (!resolver.loadIrProgram(args[2], irModule, error)) {
+            reportError(error);
+            return 1;
+        }
+        std::cout << printIr(irModule);
         return 0;
     }
     if (command == "--tokens" && args.size() >= 3) {
@@ -202,10 +334,14 @@ int runDriver(const std::vector<std::string>& args) {
         return 0;
     }
     if (command == "--emit-llvm" && args.size() >= 3) {
-        auto pipeline = runFrontEnd(args[2], true);
-        if (!pipeline || !pipeline->ok) return 1;
-        pipeline->irModule = lowerToIr(pipeline->module);
-        std::string text = emitLlvmIr(pipeline->irModule);
+        ModuleResolver resolver = makeResolver();
+        ir::Module irModule;
+        std::string error;
+        if (!resolver.loadIrProgram(args[2], irModule, error)) {
+            reportError(error);
+            return 1;
+        }
+        std::string text = emitLlvmIr(irModule);
         auto output = optionValue(args, "-o");
         if (!output) {
             std::cout << text;

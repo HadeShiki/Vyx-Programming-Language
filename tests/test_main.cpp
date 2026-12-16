@@ -73,7 +73,7 @@ void testVmForLoop() {
 void testVmStruct() {
     vyx::SourceBuffer source("test.vyx", "");
     vyx::DiagnosticEngine diagnostics(&source);
-    auto module = parseSource("struct Point { x: i32, y: i32; }\nlet p: Point;\np.x = 10;\np.y = 20;\nprint(p.x);\nprint(p.y);", source, diagnostics);
+    auto module = parseSource("struct Point { x: i32, y: i32 };\nlet p: Point;\np.x = 10;\np.y = 20;\nprint(p.x);\nprint(p.y);", source, diagnostics);
     vyx::SemanticAnalyzer analyzer(diagnostics);
     assert(analyzer.analyze(module));
     auto irModule = vyx::lowerToIr(module);
@@ -104,12 +104,22 @@ void runLexerTests();
 void runParserTests();
 void runModuleTests();
 void runStdlibTests();
+void runGcTests();
+void runPassTests();
+void runLlvmTests();
+void runDisasmTests();
+void runValidateTests();
 
 int main() {
     runLexerTests();
     runParserTests();
     runModuleTests();
     runStdlibTests();
+    runGcTests();
+    runPassTests();
+    runLlvmTests();
+    runDisasmTests();
+    runValidateTests();
     testTypeError();
     testVmRun();
     testVmWhileLoop();
