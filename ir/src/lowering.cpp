@@ -16,6 +16,7 @@ struct FunctionLowerer {
         std::vector<int> continuePatches;
     };
     std::vector<LoopContext> loopStack;
+    std::unordered_map<std::string, int> structFieldCounts;
 
     int fresh() { return nextRegister++; }
 
@@ -105,6 +106,17 @@ struct FunctionLowerer {
             emit(inst);
             return dst;
         }
+        if (const auto* fieldAccess = dynamic_cast<const ast::FieldAccessExpr*>(&expr)) {
+            int objectReg = lowerExpr(*fieldAccess->object);
+            int dst = fresh();
+            ir::Inst inst;
+            inst.opcode = ir::Opcode::GetField;
+            inst.dst = dst;
+            inst.src1 = objectReg;
+            inst.imm = fieldAccess->resolvedFieldIndex;
+            emit(inst);
+            return dst;
+        }
         int dst = fresh();
         ir::Inst inst;
         inst.opcode = ir::Opcode::Constant;
@@ -115,8 +127,24 @@ struct FunctionLowerer {
 
     void lowerStmt(const ast::BaseStmt& stmt) {
         if (const auto* letStmt = dynamic_cast<const ast::LetStmt*>(&stmt)) {
-            int value = letStmt->initializer ? lowerExpr(*letStmt->initializer) : fresh();
-            if (!letStmt->initializer) {
+            int value;
+            if (letStmt->initializer) {
+                value = lowerExpr(*letStmt->initializer);
+            } else if (letStmt->annotation && structFieldCounts.count(*letStmt->annotation)) {
+                int countReg = fresh();
+                ir::Inst countInst;
+                countInst.opcode = ir::Opcode::Constant;
+                countInst.dst = countReg;
+                countInst.constant = static_cast<std::int64_t>(structFieldCounts[*letStmt->annotation]);
+                emit(countInst);
+                value = fresh();
+                ir::Inst newInst;
+                newInst.opcode = ir::Opcode::NewArray;
+                newInst.dst = value;
+                newInst.src1 = countReg;
+                emit(newInst);
+            } else {
+                value = fresh();
                 ir::Inst inst;
                 inst.opcode = ir::Opcode::Constant;
                 inst.dst = value;
@@ -136,6 +164,22 @@ struct FunctionLowerer {
             inst.src1 = value;
             inst.src2 = assign->resolvedSlot;
             emit(inst);
+            return;
+        }
+        if (const auto* fieldAssign = dynamic_cast<const ast::FieldAssignStmt*>(&stmt)) {
+            int objectReg = lowerExpr(*fieldAssign->object);
+            int valueReg = lowerExpr(*fieldAssign->value);
+            ir::Inst inst;
+            inst.opcode = ir::Opcode::SetField;
+            inst.src1 = objectReg;
+            inst.imm = fieldAssign->resolvedFieldIndex;
+            inst.dst = valueReg;
+            emit(inst);
+            return;
+        }
+        if (const auto* structDecl = dynamic_cast<const ast::StructDecl*>(&stmt)) {
+            // Struct declarations are compile-time only; no IR emitted.
+            (void)structDecl;
             return;
         }
         if (const auto* exprStmt = dynamic_cast<const ast::ExprStmt*>(&stmt)) {
@@ -246,8 +290,18 @@ struct FunctionLowerer {
 
 ir::Module lowerToIr(const ast::Module& module) {
     ir::Module irModule;
+
+    // Collect struct field counts from module-level struct declarations.
+    std::unordered_map<std::string, int> structFieldCounts;
+    for (const auto& stmt : module.statements) {
+        if (const auto* structDecl = dynamic_cast<const ast::StructDecl*>(stmt.get())) {
+            structFieldCounts[structDecl->name] = static_cast<int>(structDecl->fields.size());
+        }
+    }
+
     for (const ast::FunctionDecl& decl : module.functions) {
         FunctionLowerer lowerer;
+        lowerer.structFieldCounts = structFieldCounts;
         lowerer.fn.name = decl.name;
         lowerer.fn.paramCount = static_cast<int>(decl.parameters.size());
         lowerer.fn.localCount = decl.maxSlots > 0 ? decl.maxSlots : lowerer.fn.paramCount;
@@ -265,6 +319,7 @@ ir::Module lowerToIr(const ast::Module& module) {
     }
 
     FunctionLowerer mainLowerer;
+    mainLowerer.structFieldCounts = structFieldCounts;
     mainLowerer.fn.name = "main";
     mainLowerer.fn.paramCount = 0;
     mainLowerer.fn.localCount = module.maxSlots;
