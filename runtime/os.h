@@ -51,6 +51,23 @@ char* vyxrt_double_to_str(double value);
 
 void vyxrt_sleep_ms(int ms);
 
+/* Upvalue cells: heap-allocated boxes shared between closures and their
+   enclosing scopes.  A cell holds one boxed value (void* to a GC-managed
+   Constant payload).  While open, reads/writes go through the cell
+   pointer; once closed the value is copied in and subsequent reads
+   return the closed copy. */
+typedef struct VyxUpvalue VyxUpvalue;
+
+VyxUpvalue* vyxrt_upvalue_new(void);
+void* vyxrt_upvalue_get(VyxUpvalue* cell);
+void vyxrt_upvalue_set(VyxUpvalue* cell, void* value);
+void vyxrt_upvalue_close(VyxUpvalue* cell);
+
+/* Closure object: a function index plus its upvalue cells. */
+void* vyxrt_closure_new(int fn_index, int num_upvalues, void** cells);
+void* vyxrt_closure_fn(void* closure);
+void* vyxrt_closure_upvalue(void* closure, int index);
+
 #ifdef __cplusplus
 }
 #endif

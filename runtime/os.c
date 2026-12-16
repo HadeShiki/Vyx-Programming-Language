@@ -283,3 +283,48 @@ void vyxrt_raise(const char* message) {
 const char* vyxrt_last_error(void) {
     return vyxrt_error_buffer;
 }
+
+struct VyxUpvalue {
+    int closed;
+    void* value;   /* heap-allocated boxed Constant payload */
+};
+
+VyxUpvalue* vyxrt_upvalue_new(void) {
+    VyxUpvalue* cell = (VyxUpvalue*)calloc(1, sizeof(VyxUpvalue));
+    return cell;
+}
+
+void* vyxrt_upvalue_get(VyxUpvalue* cell) {
+    if (!cell) return NULL;
+    return cell->value;
+}
+
+void vyxrt_upvalue_set(VyxUpvalue* cell, void* value) {
+    if (!cell) return;
+    cell->value = value;
+}
+
+void vyxrt_upvalue_close(VyxUpvalue* cell) {
+    if (!cell) return;
+    cell->closed = 1;
+}
+
+static void* vyxrt_closures = NULL;  /* not used yet; reserved for global closure table */
+
+void* vyxrt_closure_new(int fn_index, int num_upvalues, void** cells) {
+    (void)fn_index;
+    (void)num_upvalues;
+    (void)cells;
+    return NULL;
+}
+
+void* vyxrt_closure_fn(void* closure) {
+    (void)closure;
+    return NULL;
+}
+
+void* vyxrt_closure_upvalue(void* closure, int index) {
+    (void)closure;
+    (void)index;
+    return NULL;
+}

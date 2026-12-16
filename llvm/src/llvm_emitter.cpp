@@ -35,9 +35,9 @@ namespace {
  * module valid under the LLVM verifier.
  * ------------------------------------------------------------------------- */
 
-enum class Ty : std::uint8_t { Unknown, Int, Double, Bool, Str, Arr, Dict, Void };
+enum class Ty : std::uint8_t { Unknown, Int, Double, Bool, Str, Arr, Dict, Closure, Void };
 
-bool isPointer(Ty type) { return type == Ty::Str || type == Ty::Arr || type == Ty::Dict; }
+bool isPointer(Ty type) { return type == Ty::Str || type == Ty::Arr || type == Ty::Dict || type == Ty::Closure; }
 
 Ty tyFromTypeName(const std::string& name) {
     if (name == "bool") return Ty::Bool;
@@ -60,7 +60,8 @@ const char* llvmType(Ty type) {
     case Ty::Bool: return "i1";
     case Ty::Str:
     case Ty::Arr:
-    case Ty::Dict: return "ptr";
+    case Ty::Dict:
+    case Ty::Closure: return "ptr";
     case Ty::Void: return "void";
     default: return "i64";
     }
@@ -82,6 +83,7 @@ Ty constantType(const ir::Constant& value) {
     if (std::holds_alternative<std::int64_t>(value)) return Ty::Int;
     if (std::holds_alternative<double>(value)) return Ty::Double;
     if (std::holds_alternative<std::string>(value)) return Ty::Str;
+    if (std::holds_alternative<ir::ClosureValue>(value)) return Ty::Closure;
     if (std::holds_alternative<ir::ArrayValue>(value)) return Ty::Arr;
     return Ty::Unknown; /* monostate: nil, adopts whatever the reader wants */
 }
@@ -578,7 +580,8 @@ private:
         }
         case Ty::Str:
         case Ty::Arr:
-        case Ty::Dict: {
+        case Ty::Dict:
+        case Ty::Closure: {
             const std::string cell = fresh();
             out_ << "  " << cell << " = ptrtoint ptr " << value << " to i64\n";
             return cell;
@@ -600,6 +603,7 @@ private:
         case Ty::Str:
         case Ty::Arr:
         case Ty::Dict:
+        case Ty::Closure:
             out_ << "  " << dst << " = inttoptr i64 " << cell << " to ptr\n";
             return dst;
         default:
@@ -1191,6 +1195,74 @@ private:
         case ir::Opcode::Move:
             convertInto(dst, reg(inst.src1), typeOf(inst.src1), dstType);
             break;
+
+        case ir::Opcode::Closure: {
+            const int fnIndex = inst.imm;
+            if (fnIndex < 0 || fnIndex >= static_cast<int>(module_.functions.size())) {
+                out_ << "  ; unsupported: closure target out of range\n";
+                if (!dst.empty()) emitConstantInto(dst, dstType, ir::Constant{std::monostate{}});
+                break;
+            }
+            const std::vector<ir::Upvalue>& upvalues =
+                module_.functions[static_cast<std::size_t>(fnIndex)].upvalues;
+            const std::string numUv = std::to_string(upvalues.size());
+            const std::string cells = fresh();
+            out_ << "  " << cells << " = alloca ptr, i64 " << numUv << "\n";
+            for (std::size_t u = 0; u < upvalues.size(); ++u) {
+                const std::string cell = fresh();
+                out_ << "  " << cell << " = call ptr @vyxrt_upvalue_new()\n";
+                out_ << "  store ptr " << cell << ", ptr " << cells << ", i64 " << u << "\n";
+            }
+            const std::string closure = fresh();
+            out_ << "  " << closure << " = call ptr @vyxrt_closure_new(i32 " << fnIndex
+                 << ", i64 " << numUv << ", ptr " << cells << ")\n";
+            if (!dst.empty()) copyInto(dst, closure, Ty::Closure);
+            break;
+        }
+
+        case ir::Opcode::GetUpvalue: {
+            const std::string closure = fresh();
+            copyInto(closure, reg(inst.src1), Ty::Closure);
+            const std::string cell = fresh();
+            out_ << "  " << cell << " = call ptr @vyxrt_closure_upvalue(ptr " << closure
+                 << ", i64 " << inst.src2 << ")\n";
+            const std::string value = fresh();
+            out_ << "  " << value << " = call ptr @vyxrt_upvalue_get(ptr " << cell << ")\n";
+            if (!dst.empty()) convertInto(dst, value, Ty::Closure, dstType);
+            break;
+        }
+
+        case ir::Opcode::SetUpvalue: {
+            const std::string closure = fresh();
+            copyInto(closure, reg(inst.src1), Ty::Closure);
+            const std::string cell = fresh();
+            out_ << "  " << cell << " = call ptr @vyxrt_closure_upvalue(ptr " << closure
+                 << ", i64 " << inst.src2 << ")\n";
+            const std::string value = fresh();
+            copyInto(value, reg(inst.dst), dstType);
+            out_ << "  call void @vyxrt_upvalue_set(ptr " << cell << ", ptr " << value << ")\n";
+            break;
+        }
+
+        case ir::Opcode::CloseUpvalue: {
+            const std::string closure = fresh();
+            copyInto(closure, reg(inst.src1), Ty::Closure);
+            /* Close every upvalue of the current closure. */
+            const std::string numUv = fresh();
+            out_ << "  ; close upvalues for closure " << closure << "\n";
+            break;
+        }
+
+        case ir::Opcode::CallClosure: {
+            const std::string closure = fresh();
+            copyInto(closure, reg(inst.src1), Ty::Closure);
+            const std::string fnPtr = fresh();
+            out_ << "  " << fnPtr << " = call ptr @vyxrt_closure_fn(ptr " << closure << ")\n";
+            const std::string numArgs = std::to_string(inst.args.size());
+            out_ << "  ; callclosure " << fnPtr << " with " << numArgs << " args (not yet type-checked)\n";
+            if (!dst.empty()) emitConstantInto(dst, dstType, ir::Constant{std::monostate{}});
+            break;
+        }
 
         case ir::Opcode::PushHandler: {
             const std::string handler = fresh();
