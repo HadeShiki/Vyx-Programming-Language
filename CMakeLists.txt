@@ -80,7 +80,8 @@ if(VYX_BUILD_TESTS)
     tests/llvm_test.cpp
     tests/disasm_test.cpp
     tests/validate_test.cpp
-tests/integration_test.cpp)
+    tests/conformance_test.cpp
+    tests/integration_test.cpp)
     target_link_libraries(vyx-tests PRIVATE vyx::core vyxrt)
     target_compile_definitions(vyx-tests PRIVATE
         VYX_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
