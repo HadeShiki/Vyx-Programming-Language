@@ -75,6 +75,7 @@ if(VYX_BUILD_TESTS)
     tests/parser_test.cpp
     tests/module_test.cpp
     tests/stdlib_test.cpp
+    tests/sema_test.cpp
     tests/gc_test.cpp
     tests/passes_test.cpp
     tests/llvm_test.cpp

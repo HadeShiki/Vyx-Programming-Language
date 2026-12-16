@@ -106,6 +106,7 @@ void runModuleTests();
 void runStdlibTests();
 void runGcTests();
 void runPassTests();
+void runSemaTests();
 void runLlvmTests();
 void runDisasmTests();
 void runValidateTests();
@@ -118,6 +119,7 @@ int main() {
     runModuleTests();
     runStdlibTests();
     runGcTests();
+    runSemaTests();
     runPassTests();
     runLlvmTests();
     runDisasmTests();
