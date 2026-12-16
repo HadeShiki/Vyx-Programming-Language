@@ -78,6 +78,22 @@ struct IfStmt : BaseStmt {
     std::unique_ptr<BlockStmt> elseBranch;
 };
 
+struct WhileStmt : BaseStmt {
+    std::unique_ptr<BaseExpr> condition;
+    std::unique_ptr<BlockStmt> body;
+};
+
+struct ForStmt : BaseStmt {
+    std::unique_ptr<BaseStmt> init;
+    std::unique_ptr<BaseExpr> condition;
+    std::unique_ptr<BaseStmt> update;
+    std::unique_ptr<BlockStmt> body;
+};
+
+struct BreakStmt : BaseStmt {};
+
+struct ContinueStmt : BaseStmt {};
+
 struct ImportStmt : BaseStmt {
     std::string path;
     SourceLocation pathLocation;

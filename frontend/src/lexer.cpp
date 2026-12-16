@@ -96,6 +96,10 @@ Token Lexer::scanIdentifier(int start) {
         {"true", TokenKind::True},
         {"false", TokenKind::False},
         {"nil", TokenKind::Nil},
+        {"while", TokenKind::While},
+        {"for", TokenKind::For},
+        {"break", TokenKind::Break},
+        {"continue", TokenKind::Continue},
     };
     auto it = keywords.find(word);
     return makeToken(it == keywords.end() ? TokenKind::Identifier : it->second, start);

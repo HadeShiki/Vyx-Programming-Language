@@ -173,11 +173,65 @@ std::unique_ptr<ast::BaseStmt> Parser::parseIf() {
     return stmt;
 }
 
+std::unique_ptr<ast::BaseStmt> Parser::parseWhile() {
+    Token keyword = advance();
+    auto stmt = std::make_unique<ast::WhileStmt>();
+    stmt->location = keyword.location;
+    matchOrError(TokenKind::LParen, "expected '(' after 'while'");
+    stmt->condition = parseExpression();
+    matchOrError(TokenKind::RParen, "expected ')' after while condition");
+    stmt->body = parseBlock();
+    return stmt;
+}
+
+std::unique_ptr<ast::BaseStmt> Parser::parseFor() {
+    Token keyword = advance();
+    auto stmt = std::make_unique<ast::ForStmt>();
+    stmt->location = keyword.location;
+    matchOrError(TokenKind::LParen, "expected '(' after 'for'");
+    if (!check(TokenKind::Semi)) {
+        stmt->init = parseStatement();
+        if (check(TokenKind::Semi)) advance();
+    } else {
+        advance();
+    }
+    if (!check(TokenKind::Semi)) {
+        stmt->condition = parseExpression();
+    }
+    matchOrError(TokenKind::Semi, "expected ';' after for condition");
+    if (!check(TokenKind::RParen)) {
+        stmt->update = parseStatement();
+    }
+    matchOrError(TokenKind::RParen, "expected ')' after for clauses");
+    stmt->body = parseBlock();
+    return stmt;
+}
+
+std::unique_ptr<ast::BaseStmt> Parser::parseBreak() {
+    Token keyword = advance();
+    auto stmt = std::make_unique<ast::BreakStmt>();
+    stmt->location = keyword.location;
+    matchOrError(TokenKind::Semi, "expected ';' after 'break'");
+    return stmt;
+}
+
+std::unique_ptr<ast::BaseStmt> Parser::parseContinue() {
+    Token keyword = advance();
+    auto stmt = std::make_unique<ast::ContinueStmt>();
+    stmt->location = keyword.location;
+    matchOrError(TokenKind::Semi, "expected ';' after 'continue'");
+    return stmt;
+}
+
 std::unique_ptr<ast::BaseStmt> Parser::parseStatement() {
     if (check(TokenKind::Let)) return parseLet();
     if (check(TokenKind::Import)) return parseImport();
     if (check(TokenKind::Return)) return parseReturn();
     if (check(TokenKind::If)) return parseIf();
+    if (check(TokenKind::While)) return parseWhile();
+    if (check(TokenKind::For)) return parseFor();
+    if (check(TokenKind::Break)) return parseBreak();
+    if (check(TokenKind::Continue)) return parseContinue();
     if (check(TokenKind::LBrace)) return parseBlock();
     if (check(TokenKind::Identifier) && current_ + 1 < tokens_.size() && tokens_[current_ + 1].kind == TokenKind::Equal) {
         Token nameTok = advance();
