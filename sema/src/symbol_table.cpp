@@ -42,4 +42,13 @@ std::optional<Symbol> SymbolTable::lookup(const std::string& name) const {
     return std::nullopt;
 }
 
+std::optional<int> SymbolTable::lookupDepth(const std::string& name) const {
+    int depth = 0;
+    for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it) {
+        if (it->find(name) != it->end()) return depth;
+        ++depth;
+    }
+    return std::nullopt;
+}
+
 }

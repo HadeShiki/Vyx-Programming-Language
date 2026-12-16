@@ -20,6 +20,9 @@ private:
     Type typeOf(ast::BaseExpr& expr, SymbolTable& table);
     void analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool inFunction, bool inLoop);
     void analyzeBlock(ast::BlockStmt& block, SymbolTable& table, bool inFunction, bool inLoop);
+    Type analyzeFnExpr(ast::FnExpr& fn, SymbolTable& table);
+    void captureUpvalue(ast::FnExpr& fn, const std::string& name, int depth,
+                        const Type& type, SourceLocation location);
     Type declaredType(const std::optional<std::string>& annotation, SourceLocation location);
     void checkAssignable(const Type& from, const Type& to, SourceLocation location, const std::string& what);
     int resolveFieldIndex(const std::string& structName, const std::string& fieldName, SourceLocation location);
@@ -27,12 +30,18 @@ private:
     int resolveVariantIndex(const std::string& enumName, const std::string& variantName, SourceLocation location);
 
     DiagnosticEngine& diagnostics_;
-    const ast::Module* currentModule_;
+    ast::Module* currentModule_;
     std::string currentReturnType_;
     std::unordered_map<std::string, int> functions_;
     std::unordered_map<std::string, int> externalFunctions_;
     std::unordered_map<std::string, StructType> structs_;
     std::unordered_map<std::string, EnumType> enums_;
+    /* Closures found while analyzing, in discovery order.  Each gets an
+       index into module.functions during lowering. */
+    std::vector<const ast::FnExpr*> closures_;
+    /* Stack of closures currently being analyzed, so nested identifier
+       references know which closure to capture into. */
+    std::vector<ast::FnExpr*> fnStack_;
 };
 
 }

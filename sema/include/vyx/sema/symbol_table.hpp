@@ -24,6 +24,9 @@ public:
     int declare(const std::string& name, Type type, SourceLocation location);
     bool updateType(const std::string& name, const Type& type);
     std::optional<Symbol> lookup(const std::string& name) const;
+    /* Returns the scope depth at which `name` is found (0 = current scope,
+       1 = parent, ...), or nullopt if not found anywhere. */
+    std::optional<int> lookupDepth(const std::string& name) const;
     int nextSlot() const { return nextSlot_; }
     int maxSlots() const { return maxSlots_; }
 

@@ -38,9 +38,17 @@ struct FunctionLowerer {
         if (const auto* ident = dynamic_cast<const ast::IdentifierExpr*>(&expr)) {
             int dst = fresh();
             ir::Inst inst;
-            inst.opcode = ir::Opcode::Load;
             inst.dst = dst;
-            inst.src1 = ident->resolvedSlot;
+            if (ident->resolvedSlot >= 0) {
+                inst.opcode = ir::Opcode::Load;
+                inst.src1 = ident->resolvedSlot;
+            } else if (ident->resolvedUpvalueIndex >= 0) {
+                inst.opcode = ir::Opcode::GetUpvalue;
+                inst.src1 = ident->resolvedUpvalueIndex;
+            } else {
+                inst.opcode = ir::Opcode::Load;
+                inst.src1 = 0;
+            }
             emit(inst);
             return dst;
         }
@@ -415,12 +423,36 @@ struct FunctionLowerer {
             }
             int dst = fresh();
             ir::Inst inst;
-            inst.opcode = ir::Opcode::Call;
             inst.dst = dst;
-            inst.imm = call->resolvedFunction;
             inst.src2 = static_cast<int>(args.size());
             inst.name = call->callee;
             inst.args = args;
+
+            if (call->resolvedFunction >= 0) {
+                inst.opcode = ir::Opcode::Call;
+                inst.imm = call->resolvedFunction;
+            } else {
+                /* Closure call: load the closure value from its variable slot. */
+                int calleeReg = fresh();
+                {
+                    ir::Inst loadInst;
+                    loadInst.opcode = ir::Opcode::Load;
+                    loadInst.dst = calleeReg;
+                    loadInst.src1 = call->calleeSlot >= 0 ? call->calleeSlot : 0;
+                    emit(loadInst);
+                }
+                inst.opcode = ir::Opcode::CallClosure;
+                inst.src1 = calleeReg;
+            }
+            emit(inst);
+            return dst;
+        }
+        if (const auto* fn = dynamic_cast<const ast::FnExpr*>(&expr)) {
+            int dst = fresh();
+            ir::Inst inst;
+            inst.opcode = ir::Opcode::Closure;
+            inst.dst = dst;
+            inst.imm = fn->resolvedFunction;
             emit(inst);
             return dst;
         }

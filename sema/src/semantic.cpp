@@ -387,6 +387,45 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
     }
 }
 
+void SemanticAnalyzer::captureUpvalue(ast::FnExpr& fn, const std::string& name,
+                                      int depth, const Type& type, SourceLocation location) {
+    for (auto& uv : fn.upvalues) {
+        if (uv.name == name) return; /* already captured */
+    }
+    ast::Capture uv;
+    uv.name = name;
+    uv.type = type;
+    uv.index = static_cast<int>(fn.upvalues.size());
+    uv.isLocal = (depth == 1);
+    uv.regOrSlot = depth - 1; /* 0 = direct parent, >1 = nested upvalue chain */
+    fn.upvalues.push_back(uv);
+    closures_.push_back(&fn);
+}
+
+Type SemanticAnalyzer::analyzeFnExpr(ast::FnExpr& fn, SymbolTable& table) {
+    fnStack_.push_back(&fn);
+    table.pushScope();
+    for (ast::Parameter& parameter : fn.parameters) {
+        Type paramType = declaredType(parameter.annotation, parameter.location);
+        table.declare(parameter.name, paramType, parameter.location);
+    }
+    if (fn.body) analyzeBlock(*fn.body, table, true, false);
+    table.popScope();
+    fnStack_.pop_back();
+
+    /* Register as a global function so lowering can reference it by index. */
+    ast::FunctionDecl decl;
+    decl.name = "$closure_" + std::to_string(currentModule_->functions.size());
+    decl.parameters = fn.parameters;
+    decl.returnAnnotation = fn.returnAnnotation;
+    decl.body = std::move(fn.body);
+    decl.index = static_cast<int>(currentModule_->functions.size());
+    fn.resolvedFunction = decl.index;
+    currentModule_->functions.push_back(std::move(decl));
+    closures_.push_back(&fn);
+    return Type{TypeKind::Unknown, "auto"};
+}
+
 Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
     if (auto* literal = dynamic_cast<ast::LiteralExpr*>(&expr)) {
         if (std::holds_alternative<std::monostate>(literal->value)) return Type{TypeKind::Nil, "nil"};
@@ -402,7 +441,14 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
             ident->resolvedSlot = -1;
             return Type{TypeKind::Unknown, "auto"};
         }
-        ident->resolvedSlot = symbol->slot;
+        int depth = table.lookupDepth(ident->name).value_or(0);
+        if (depth > 0 && !fnStack_.empty()) {
+            captureUpvalue(*fnStack_.back(), ident->name, depth, symbol->type, ident->location);
+            ident->resolvedSlot = -1;
+            ident->resolvedUpvalueIndex = static_cast<int>(fnStack_.back()->upvalues.size()) - 1;
+        } else {
+            ident->resolvedSlot = symbol->slot;
+        }
         return symbol->type;
     }
     if (auto* unary = dynamic_cast<ast::UnaryExpr*>(&expr)) {
@@ -627,6 +673,12 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
         if (found == functions_.end()) {
             auto ext = externalFunctions_.find(call->callee);
             if (ext == externalFunctions_.end()) {
+                /* Might be a closure call: a variable holding a closure value. */
+                if (auto sym = table.lookup(call->callee)) {
+                    call->calleeSlot = sym->slot;
+                    call->resolvedFunction = -1;
+                    return Type{TypeKind::Unknown, "auto"};
+                }
                 diagnostics_.error(call->location, "undefined function '" + call->callee + "'");
                 call->resolvedFunction = -1;
                 return Type{TypeKind::Unknown, "auto"};
@@ -739,6 +791,9 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
             return typeFromName(objType.name);
         }
         return Type{TypeKind::Unknown, "auto"};
+    }
+    if (auto* fn = dynamic_cast<ast::FnExpr*>(&expr)) {
+        return analyzeFnExpr(*fn, table);
     }
     return Type{TypeKind::Unknown, "auto"};
 }

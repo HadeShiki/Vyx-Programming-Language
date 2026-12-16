@@ -9,6 +9,8 @@
 #include <variant>
 #include <vector>
 
+#include "vyx/sema/type.hpp"
+
 namespace vyx::ast {
 
 struct BaseExpr {
@@ -23,6 +25,7 @@ struct LiteralExpr : BaseExpr {
 struct IdentifierExpr : BaseExpr {
     std::string name;
     int resolvedSlot = -1;
+    int resolvedUpvalueIndex = -1;  /* >=0 when this identifier is an upvalue capture */
 };
 
 struct UnaryExpr : BaseExpr {
@@ -46,6 +49,7 @@ struct CallExpr : BaseExpr {
     std::string callee;
     std::vector<std::unique_ptr<BaseExpr>> arguments;
     int resolvedFunction = -1;
+    int calleeSlot = -1;   /* slot of variable holding a closure, if resolvedFunction < 0 */
     int auxIndexSlot = -1;
     int auxAccSlot = -1;
     std::string resolvedElemType;
@@ -162,9 +166,11 @@ struct FieldAccessExpr : BaseExpr {
    register of the enclosing frame; false means it targets another upvalue
    of the enclosing closure. */
 struct Capture {
-    int index = 0;
-    bool isLocal = true;
-    int regOrSlot = 0;
+    std::string name;
+    Type type;
+    int index = 0;          /* assigned during lowering */
+    bool isLocal = true;    /* assigned during lowering */
+    int regOrSlot = 0;      /* assigned during lowering */
 };
 
 struct Parameter;
