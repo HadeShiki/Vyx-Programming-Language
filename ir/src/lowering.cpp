@@ -95,6 +95,18 @@ struct FunctionLowerer {
                 emit(nilInst);
                 return dst;
             }
+            if (call->resolvedFunction < 0 &&
+                (call->callee == "readLine" || call->callee == "readInt" ||
+                 call->callee == "readDouble")) {
+                int dst = fresh();
+                ir::Inst inst;
+                inst.dst = dst;
+                if (call->callee == "readLine") inst.opcode = ir::Opcode::ReadLine;
+                else if (call->callee == "readInt") inst.opcode = ir::Opcode::ReadInt;
+                else inst.opcode = ir::Opcode::ReadDouble;
+                emit(inst);
+                return dst;
+            }
             int dst = fresh();
             ir::Inst inst;
             inst.opcode = ir::Opcode::Call;

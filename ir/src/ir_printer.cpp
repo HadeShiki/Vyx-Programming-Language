@@ -36,6 +36,9 @@ const char* opcodeName(Opcode opcode) {
     case Opcode::JumpIfTrue: return "jtrue";
     case Opcode::Call: return "call";
     case Opcode::Print: return "print";
+    case Opcode::ReadLine: return "readline";
+    case Opcode::ReadInt: return "readint";
+    case Opcode::ReadDouble: return "readdouble";
     case Opcode::Return: return "ret";
     }
     return "?";

@@ -10,6 +10,10 @@ void vyxrt_print_int(long long value);
 void vyxrt_print_double(double value);
 void vyxrt_print_str(const char* text);
 
+char* vyxrt_read_line(void);
+long long vyxrt_read_int(void);
+double vyxrt_read_double(void);
+
 /* String building. The returned buffer is heap allocated and owned by the
    caller; the LLVM backend never frees it, matching the VM's model where
    strings have no explicit lifetime. */

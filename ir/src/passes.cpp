@@ -50,7 +50,10 @@ bool isPure(Opcode op) {
     }
 }
 
-bool writesDst(Opcode op) { return isPure(op) || op == Opcode::Call; }
+bool writesDst(Opcode op) {
+    return isPure(op) || op == Opcode::Call || op == Opcode::ReadLine ||
+           op == Opcode::ReadInt || op == Opcode::ReadDouble;
+}
 
 bool isFoldable(Opcode op) {
     switch (op) {
@@ -80,6 +83,9 @@ void forEachReadOperand(InstT& inst, Fn&& fn) {
     switch (inst.opcode) {
     case Opcode::Constant:
     case Opcode::Jump:
+    case Opcode::ReadLine:
+    case Opcode::ReadInt:
+    case Opcode::ReadDouble:
     case Opcode::Load: /* src1 is a slot */
         break;
 

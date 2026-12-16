@@ -7,6 +7,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 #include <utility>
 #include <vector>
@@ -563,6 +564,21 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
             }
             break;
         }
+
+        case Op::ReadLine: {
+            char* line = vyxrt_read_line();
+            regAt(frame, inst.a) = ir::Constant(line ? std::string(line) : std::string());
+            std::free(line);
+            break;
+        }
+
+        case Op::ReadInt:
+            regAt(frame, inst.a) = static_cast<std::int64_t>(vyxrt_read_int());
+            break;
+
+        case Op::ReadDouble:
+            regAt(frame, inst.a) = vyxrt_read_double();
+            break;
 
         case Op::Return: {
             Value result = inst.a >= 0 ? regAt(frame, inst.a) : Value{std::monostate{}};

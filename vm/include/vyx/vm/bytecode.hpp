@@ -40,7 +40,10 @@ enum class Op : std::uint8_t {
     Call = 29,
     Print = 30,
     Return = 31,
-    Halt = 32
+    Halt = 32,
+    ReadLine = 33,
+    ReadInt = 34,
+    ReadDouble = 35
 };
 
 struct Inst {

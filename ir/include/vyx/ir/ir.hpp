@@ -68,6 +68,9 @@ enum class Opcode {
     JumpIfTrue,
     Call,
     Print,
+    ReadLine,
+    ReadInt,
+    ReadDouble,
     Return
 };
 

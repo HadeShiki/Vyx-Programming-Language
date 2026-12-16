@@ -343,6 +343,16 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
             call->resolvedFunction = -1;
             return Type{TypeKind::Void, "void"};
         }
+        if (call->callee == "readLine" || call->callee == "readInt" ||
+            call->callee == "readDouble") {
+            if (!call->arguments.empty()) {
+                diagnostics_.error(call->location, "'" + call->callee + "' expects no arguments");
+            }
+            call->resolvedFunction = -1;
+            if (call->callee == "readLine") return Type{TypeKind::String, "string"};
+            if (call->callee == "readInt") return Type{TypeKind::Int, "i64"};
+            return Type{TypeKind::Float, "f64"};
+        }
         auto found = functions_.find(call->callee);
         if (found == functions_.end()) {
             auto ext = externalFunctions_.find(call->callee);

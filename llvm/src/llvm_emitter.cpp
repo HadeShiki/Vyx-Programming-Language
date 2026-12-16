@@ -187,6 +187,15 @@ ModuleTypes inferTypes(const ir::Module& module) {
                 case ir::Opcode::ArrayLen:
                     inferred = Ty::Int;
                     break;
+                case ir::Opcode::ReadLine:
+                    inferred = Ty::Str;
+                    break;
+                case ir::Opcode::ReadInt:
+                    inferred = Ty::Int;
+                    break;
+                case ir::Opcode::ReadDouble:
+                    inferred = Ty::Double;
+                    break;
                 case ir::Opcode::Call:
                     if (inst.imm >= 0 && inst.imm < static_cast<int>(types.functions.size())) {
                         inferred = types.functions[static_cast<std::size_t>(inst.imm)].result;
@@ -864,6 +873,18 @@ private:
             break;
         }
 
+        case ir::Opcode::ReadLine:
+            out_ << "  " << dst << " = call ptr @vyxrt_read_line()\n";
+            break;
+
+        case ir::Opcode::ReadInt:
+            out_ << "  " << dst << " = call i64 @vyxrt_read_int()\n";
+            break;
+
+        case ir::Opcode::ReadDouble:
+            out_ << "  " << dst << " = call double @vyxrt_read_double()\n";
+            break;
+
         case ir::Opcode::Print: {
             const Ty type = typeOf(inst.src1);
             if (type == Ty::Double) {
@@ -931,7 +952,10 @@ std::string emitLlvmIr(const ir::Module& module) {
     out << "declare i64 @vyxrt_array_get(ptr, i64)\n";
     out << "declare void @vyxrt_array_set(ptr, i64, i64)\n";
     out << "declare i64 @vyxrt_array_len(ptr)\n";
-    out << "declare ptr @vyxrt_array_format(ptr)\n\n";
+    out << "declare ptr @vyxrt_array_format(ptr)\n";
+    out << "declare ptr @vyxrt_read_line()\n";
+    out << "declare i64 @vyxrt_read_int()\n";
+    out << "declare double @vyxrt_read_double()\n\n";
 
     for (std::size_t i = 0; i < strings.size(); ++i) {
         const std::string& text = *strings[i];

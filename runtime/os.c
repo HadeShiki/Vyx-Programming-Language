@@ -70,3 +70,46 @@ void vyxrt_sleep_ms(int ms) {
     nanosleep(&ts, NULL);
 #endif
 }
+
+char* vyxrt_read_line(void) {
+    size_t capacity = 128;
+    size_t length = 0;
+    char* buffer = (char*)malloc(capacity);
+    if (!buffer) return copyRange("", 0);
+    int c;
+    int sawAny = 0;
+    while ((c = fgetc(stdin)) != EOF) {
+        sawAny = 1;
+        if (c == '\n') break;
+        if (length + 1 >= capacity) {
+            capacity *= 2;
+            char* next = (char*)realloc(buffer, capacity);
+            if (!next) break;
+            buffer = next;
+        }
+        buffer[length++] = (char)c;
+    }
+    if (!sawAny) {
+        free(buffer);
+        return copyRange("", 0);
+    }
+    while (length > 0 && buffer[length - 1] == '\r') --length;
+    buffer[length] = '\0';
+    return buffer;
+}
+
+long long vyxrt_read_int(void) {
+    char* line = vyxrt_read_line();
+    if (!line) return 0;
+    long long value = strtoll(line, NULL, 10);
+    free(line);
+    return value;
+}
+
+double vyxrt_read_double(void) {
+    char* line = vyxrt_read_line();
+    if (!line) return 0.0;
+    double value = strtod(line, NULL);
+    free(line);
+    return value;
+}
