@@ -1,0 +1,215 @@
+# Vyx Language Specification
+
+**Status:** Proposed (describes intended semantics; some items exceed current implementation).  
+**Audience:** Language architect, compiler engineers, test authors.  
+**Relationship to implementation:** The current implementation (`sema/`, `vm/`, `ir/`) covers a subset; gaps are noted per section.
+
+---
+
+## 1. Types and Type Semantics
+
+### 1.1 Primitive types
+
+| Type | Literal form | Semantics |
+|------|--------------|-----------|
+| `nil` | `nil` | Distinct absent value; not `0`, not `false`, not `""` |
+| `bool` | `true`, `false` | Boolean truth values |
+| `int` | `42`, `-7` | Signed integer; overflow behavior TBD (wrap/trap) |
+| `float` | `3.14`, `-1.5` | IEEE-754 double |
+| `string` | `"text"` | Immutable UTF-8 |
+
+### 1.2 Composite types (specified, partially implemented)
+
+| Type | Form | Semantics | Implemented |
+|------|------|-----------|-------------|
+| Array | `[a, b, c]` | Homogeneous, bounds-checked, growable | Implemented (surface syntax + IR/VM opcodes) |
+| Struct | `struct Name { field: T, ... }` | Named record with fields | Implemented (surface syntax + sema + IR/VM GetField/SetField) |
+| Function | `(T1, T2) -> R` | First-class, closures capture enclosing scope | Partially implemented |
+| Optional | `T?` | `T` or `nil` | Not implemented |
+
+### 1.3 Type compatibility
+
+- No implicit narrowing conversions (`int` → `float` allowed where lossless, explicit otherwise).
+- `nil` is assignable only to `nil`-typed or optional-typed locations (TBD).
+- Array element access is bounds-checked at runtime; out-of-bounds is a runtime error.
+- Struct field access is type-checked at compile time; field access `obj.field` and assignment `obj.field = v` are supported.
+
+### 1.4 Type inference
+
+- `let x = 42;` infers `int`; `let x = "hi";` infers `string`; `let x = nil;` infers `nil`.
+- Function parameter and return types require annotations where inference is ambiguous.
+- Gradual: annotations optional where inference is sound, required where the implementation cannot verify safety.
+
+---
+
+## 2. Scope Rules
+
+### 2.1 Scopes
+
+- Block scope: `{ ... }` introduces a new scope.
+- Function scope: function body is a block scope; parameters are in scope throughout the body.
+- Module scope: top-level `let` and `fn` declarations are module-scoped.
+
+### 2.2 Variable declaration
+
+- `let name = expr;` declares a block-scoped variable, optionally annotated `let name: T = expr;`.
+- Redeclaration in the same scope is a compile error.
+- Shadowing in nested scopes is permitted with a warning (current behavior).
+- Assignment `name = expr;` requires the name to be declared in an enclosing scope; otherwise a compile error.
+
+### 2.3 Name resolution
+
+- Resolution searches innermost scope outward.
+- Module-level functions are visible throughout the module.
+- Imported names are resolved at module load time (current resolver links global function indices).
+
+---
+
+## 3. Variable Declaration Behavior
+
+- `let` is the only declaration keyword (current implementation).
+- Variables are mutable by default: `let x = 1; x = 2;` is valid.
+- `const` (immutable) is not yet implemented.
+- Uninitialized `let x;` (no initializer) defaults to `nil` in current lowering.
+
+---
+
+## 4. Function Behavior
+
+### 4.1 Declaration
+
+```
+fn name(param: T, ...): R { body }
+```
+
+- Parameters are typed; return type annotation required where inference is ambiguous.
+- Functions are module-scoped and callable from anywhere in the module.
+- Imported functions are resolved across modules by the module resolver.
+
+### 4.2 First-class functions
+
+- Function names resolve to callable values (current implementation tracks `resolvedFunction` on `CallExpr`).
+- Closures capture variables from enclosing scopes (specified; capture semantics TBD — by reference by default).
+
+### 4.3 Return
+
+- `return expr;` returns a value; `return;` returns `nil`.
+- A non-void function that falls off the end returns `nil` (current behavior) — whether this is an error is TBD.
+- `return` outside a function is a compile error.
+
+---
+
+## 5. Module System
+
+### 5.1 Import
+
+- `import "path.vyx";` imports a module by relative path.
+- Imported modules are compiled and linked into a single bytecode bundle (current `ModuleResolver.loadProgram`).
+- Circular imports are detected and reported as errors.
+
+### 5.2 Module cache
+
+- Compiled modules are cached as `.vxx` bundles; cache is invalidated when source is newer than cache (current implementation).
+
+### 5.3 Stdlib
+
+- `stdlib/core.vyx`: `max`, `min`, `abs`, `sign` (`int` operations).
+- `stdlib/io.vyx`: `println`.
+- `stdlib/memory.vyx`: `version` string.
+- Stdlib directory is on the import search path (current `driver.cpp`).
+
+---
+
+## 6. Object and Collection Semantics
+
+### 6.1 Arrays
+
+- Arrays are ordered, homogeneous, bounds-checked collections.
+- Elements default to `nil` on creation.
+- Element access `arr[i]` and assignment `arr[i] = v` are runtime-checked.
+- `len(arr)` equivalent is `ArrayLen` opcode (surface syntax TBD).
+
+### 6.2 Strings
+
+- Immutable UTF-8; concatenation via `+`.
+- String comparison is by value.
+
+### 6.3 Structs
+
+- Structs are nominal record types with named fields: `struct Name { field: T, ... }`.
+- Field access `obj.field` and field assignment `obj.field = v` are supported.
+- Field access is type-checked at compile time; runtime uses `GetField`/`SetField` opcodes with bounds checking.
+
+---
+
+## 7. Memory Management Rules
+
+### 7.1 Current implementation (verified)
+
+- Bump-allocator pool (1 MiB) in `runtime/alloc.c`; `vyxrt_free` is a no-op.
+- No garbage collector; memory is reclaimed only via `vyxrt_reset()`.
+- Values are `ir::Constant` variants; array elements are `shared_ptr<Constant>`.
+
+### 7.2 Target model (proposed, not implemented)
+
+- RAII by default for deterministic cleanup.
+- Optional tracing garbage collector for cyclic structures (decision pending; see `VM_DESIGN.md`).
+- No manual memory management exposed to Vyx programs.
+- Native resources (file handles, etc.) require explicit lifetime management by the embedding host.
+
+---
+
+## 8. Error Handling
+
+### 8.1 Compile-time errors
+
+- Lexer errors: unexpected characters, unterminated strings/comments (located).
+- Parser errors: unexpected tokens, missing delimiters (located, with synchronization).
+- Semantic errors: undefined variables, type mismatches, duplicate functions, arity mismatches, `return` outside function (located).
+- All diagnostics carry source location (line/column) and message.
+
+### 8.2 Runtime errors
+
+- Division by zero, array index out of bounds, nil dereference, type mismatch in arithmetic, invalid negation.
+- All runtime errors carry function name and bytecode instruction pointer (current `vm.cpp` format).
+
+### 8.3 Error propagation
+
+- Compile errors → non-zero exit + located diagnostic to stderr.
+- Runtime errors → non-zero exit + runtime error message to stderr.
+- No exceptions propagate across the C embedding boundary; errors are reported via `std::string& error` out-parameters.
+
+---
+
+## 9. Execution Behavior
+
+### 9.1 Evaluation order
+
+- Statements execute in source order within a block.
+- Function arguments are evaluated left-to-right before the call (current emitter pushes args sequentially).
+- Binary operator operands evaluated left-to-right.
+
+### 9.2 Truthiness
+
+- `false` and `nil` are falsy; `0`, `0.0`, `""` are truthy (current VM `isTruthy` treats `0` as falsy for ints — **inconsistency between spec and implementation; to be resolved**).
+
+### 9.3 Backend consistency
+
+- VM and LLVM backends must produce identical observable output for the same program (current LLVM backend is a stub and does not satisfy this).
+
+---
+
+## 10. Gaps vs. Specification (implementation status)
+
+| Spec item | Implementation status |
+|-----------|----------------------|
+| Primitive types (nil/bool/int/float/string) | Implemented |
+| Arrays | Implemented (surface syntax `[a, b, c]` + IR/VM opcodes) |
+| Structs/enums | Structs implemented; enums not implemented |
+| Generics/unions/optionals | Not implemented |
+| Type inference | Partially (let initializers) |
+| Scope rules / symbol table | Implemented |
+| Module system / `.vxx` cache | Implemented |
+| Memory management | Bump allocator, no GC |
+| Error handling (located diagnostics) | Implemented |
+| Backend consistency | Not satisfied (LLVM stub) |

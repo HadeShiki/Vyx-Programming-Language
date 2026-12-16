@@ -1,0 +1,105 @@
+# Vyx Grammar
+
+**Status:** Documented current state (verified against `frontend/` source) + proposed direction markers.  
+**Audience:** Language architect, parser engineers.  
+**Relationship to LANGUAGE_VISION.md:** This document defines syntax consistent with the vision; no Vix or Luau tokens are inherited merely for familiarity.
+
+---
+
+## 1. Current Grammar (verified from `frontend/src/parser.cpp`, `frontend/src/lexer.cpp`)
+
+### Lexical grammar
+
+```
+identifier   ::= letter (letter | digit | '_')*
+int_literal  ::= digit+
+float_literal ::= digit+ '.' digit+
+string_literal ::= '"' (char | escape)* '"'
+escape       ::= '\n' | '\t' | '\r' | '\"' | '\\'
+comment      ::= '//' ([^\n])* | '/*' ([^*] | '*[^/])* '*/'
+keyword      ::= 'let' | 'fn' | 'import' | 'return' | 'if' | 'else' | 'while' | 'struct' | 'true' | 'false' | 'nil'
+```
+
+### Tokens
+
+`End, Identifier, IntLiteral, FloatLiteral, StringLiteral, Let, Fn, Import, Return, If, Else, While, Struct, True, False, Nil, LParen, RParen, LBrace, RBrace, Lbracket, Rbracket, Semi, Comma, Colon, Equal, EqualEqual, BangEqual, Lt, Gt, LtEqual, GtEqual, Plus, Minus, Star, Slash, Percent, Bang, AndAnd, OrOr, Dot`
+
+### Statement grammar
+
+```
+module        ::= statement* function*
+statement     ::= let_stmt | import_stmt | return_stmt | if_stmt | while_stmt | struct_decl | block_stmt
+                | assign_stmt | expr_stmt
+let_stmt      ::= 'let' identifier (':' type_name)? '=' expression ';'
+import_stmt   ::= 'import' string_literal ';'
+return_stmt   ::= 'return' expression? ';'
+if_stmt       ::= 'if' '(' expression ')' block_stmt ('else' block_stmt)?
+while_stmt    ::= 'while' '(' expression ')' block_stmt
+struct_decl   ::= 'struct' identifier '{' field (',' field)* '}' ';'
+field         ::= identifier ':' type_name
+block_stmt    ::= '{' statement* '}'
+assign_stmt   ::= identifier '=' expression ';'
+expr_stmt     ::= expression ';'
+function      ::= 'fn' identifier '(' parameter (',' parameter)* ')' (':' type_name)? block_stmt
+parameter     ::= identifier (':' type_name)?
+type_name     ::= identifier
+```
+
+### Expression grammar (precedence, low → high)
+
+```
+expression    ::= or_expr
+or_expr       ::= and_expr ('||' and_expr)*
+and_expr      ::= equality_expr ('&&' equality_expr)*
+equality_expr ::= comparison_expr (('==' | '!=') comparison_expr)*
+comparison_expr ::= term (('<' | '>' | '<=' | '>=') term)*
+term          ::= factor (('+' | '-') factor)*
+factor        ::= unary (('*' | '/' | '%') unary)*
+unary         ::= ('!' | '-') unary | call_expr
+call_expr     ::= primary (('(' argument_list? ')') | ('.' identifier) | ('[' expression ']'))*
+primary       ::= int_literal | float_literal | string_literal | 'true' | 'false' | 'nil'
+                | identifier | '(' expression ')' | '[' expression_list? ']'
+argument_list ::= expression (',' expression)*
+expression_list ::= expression (',' expression)*
+```
+
+### What is NOT in the current grammar (verified absent)
+
+- `for`, `do`, `loop`, `break`, `continue`
+- `enum`, `union`, `type` alias
+- `const`, `var`, `match`, `switch`
+- `await`, `async`, `yield`
+- Dictionary literal syntax (`{...}` as expressions)
+- `try`/`catch`/`throw`
+- Type annotations on anything other than `let` initializers, parameters, and function returns
+
+---
+
+## 2. Independent Syntax Decisions Required (proposed, not implemented)
+
+Per Section 3.1 of the master prompt, Vyx must define its own grammar. The following items need explicit Vyx-specific decisions:
+
+| Decision | Current state | Required |
+|----------|---------------|----------|
+| Block delimiters | `{}` | Confirm or replace with Vyx-specific |
+| Statement terminator | `;` | Confirm or replace |
+| Function declaration | `fn name(params): ret { }` | Confirm Vyx keyword choice |
+| Anonymous function | Not present | Design Vyx closure syntax |
+| Loop construct | `while (cond) { }` present; `for`/`do-while` absent | Design `for`/`do-while` Vyx-style |
+| Array literal | `[a, b, c]` present | Confirm Vyx collection literal syntax |
+| Import path | `import "path";` | Confirm Vyx module syntax |
+| Nil literal | `nil` | Confirm |
+| Boolean literals | `true`/`false` | Confirm |
+| Comparison operators | `== != < > <= >=` | Confirm Vyx-specific if diverging |
+| Logical operators | `&&` `||` | Confirm Vyx-specific if diverging |
+
+## 3. Constraints from the Master Prompt
+
+- **No Vix syntax:** Do not inherit Vix keywords, operators, or grammar.
+- **No blind Luau copy:** Do not adopt `if` without parentheses, `then`, `end`, `local`, `::`, `?`, etc. just because Luau has them.
+- **Independent identity:** Vyx must have its own grammar and design philosophy.
+- **Semantic purpose:** Avoid introducing syntax without a clear semantic purpose.
+
+## 4. Next Step
+
+Write `docs/language/LANGUAGE_SPEC.md` (type semantics, scope rules, function behavior, module system, error handling) before finalizing any token or construct in this grammar.

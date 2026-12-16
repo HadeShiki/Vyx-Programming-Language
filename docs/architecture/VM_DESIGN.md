@@ -1,0 +1,93 @@
+# VM Design
+
+**Status:** Documented current state (verified) + target design markers.  
+**Audience:** VM engineers, performance analysts.
+
+---
+
+## 1. VM Architecture (current, verified)
+
+### 1.1 Execution model
+
+- Register-based virtual machine with stack frames.
+- Each frame: `proto` (function being executed), `ip` (instruction pointer), `locals`, `regs`, `stack` (operand stack for calls), `returnReg`.
+- Values: `ir::Constant` = `variant<monostate,bool,int64,double,string,ArrayValue>`.
+- Dispatch: `switch` on `Op` opcode (not computed-goto).
+- Loop: `while (!frames.empty())`; pop frame when `ip >= code.size()`; `Halt` returns `true`.
+
+### 1.2 Bytecode format
+
+Each `Inst` = `{op (uint8), a (int32), b (int32), c (int32)}`. Each `Proto` = `{name, paramCount, localCount, regCount, constants (vector<Constant>), code (vector<Inst>)}`. `BytecodeModule` = `{functions, mainIndex}`.
+
+### 1.3 Opcodes (32)
+
+| Op | Operands | Semantics |
+|----|----------|-----------|
+| PushConst | a=dst, b=constIndex | Load constant into register |
+| PushReg | a=src | Push register onto operand stack |
+| LoadLocal | a=dst, b=slot | Load local variable into register |
+| StoreLocal | a=valueReg, b=slot | Store register into local variable |
+| Add/Sub/Mul/Div/Mod | a=dst, b=left, c=right | Arithmetic (int/float/string for +) |
+| Negate | a=dst, b=operand | Arithmetic negation |
+| Not | a=dst, b=operand | Logical negation |
+| Equal/NotEqual | a=dst, b=left, c=right | Equality (with array deep compare) |
+| Less/Greater/LessEqual/GreaterEqual | a=dst, b=left, c=right | Numeric comparison |
+| And/Or | a=dst, b=left, c=right | Short-circuit logical (truthiness-based) |
+| NewArray | a=dst, b=size | Allocate array of `nil` elements |
+| ArrayGet | a=dst, b=array, c=index | Read array element |
+| ArraySet | a=array, b=index, c=value | Write array element |
+| ArrayLen | a=dst, b=array | Array length |
+| GetField | a=dst, b=obj, c=field | Read struct field by index (struct = array of fields) |
+| SetField | a=obj, b=field, c=value | Write struct field by index |
+| Jump | a=target | Unconditional jump |
+| JumpIfFalse | a=cond, b=target | Conditional jump on falsy |
+| JumpIfTrue | a=cond, b=target | Conditional jump on truthy |
+| Call | a=dst, b=fnIndex, c=argc | Call function (args pre-pushed on stack) |
+| Print | a=value | Print via runtime |
+| Return | a=valueReg | Return to caller; pop frame |
+| Halt | — | Stop execution, return true |
+
+### 1.4 Runtime error format
+
+`runtime error in '<fn>' at ip=<N>: <message>` — function name and instruction pointer (ip-1, since ip is incremented before dispatch).
+
+### 1.5 Truthiness (current VM `isTruthy`)
+
+- `bool`: value itself
+- `monostate` (`nil`): false
+- `int64_t`: nonzero = true
+- `double`: nonzero = true
+- `string`: non-empty = true
+
+### 1.6 Gaps
+
+1. **No garbage collector** — values are variant copies; array elements are `shared_ptr` but no cycle collection.
+2. **No bytecode validation** — malformed `.vxx` or bad opcodes may crash.
+3. **No bytecode versioning** — only magic `VYX1`; no version field.
+4. **Switch-based dispatch** — not computed-goto; acceptable for MVP but slower.
+5. **No stack overflow protection** — unbounded frame recursion.
+6. **No debugger hooks / profiler API** — cannot inspect frame state from host.
+7. **No coroutine support** — frames are strictly stacked; no suspend/resume.
+
+---
+
+## 2. Target VM Design (proposed)
+
+Per the master prompt (Section 4.1), the VM should have:
+
+| Feature | Recommendation | Status |
+|---------|---------------|--------|
+| Compact bytecode | Current `Inst` is 16 bytes (4 fields × 4 bytes); could be tighter | Not optimized |
+| Efficient dispatch | Switch for MVP; consider computed-goto after profiling | Switch |
+| Register-based | Current design | Implemented |
+| Efficient calls | Frame push/pop with arg copying | Implemented |
+| Constant handling | Constant pool per function with dedup | Implemented |
+| GC integration | Tracing GC optional; decision pending | Not implemented |
+| Bytecode validation | Verify opcodes/operands before execution | Not implemented |
+| Bytecode versioning | Add version field to `.vxx` header | Not implemented |
+
+---
+
+## 3. Relationship to LLVM Backend
+
+The VM and LLVM backend must produce identical observable behavior (Section 3.3 consistency). Currently the LLVM backend is a stub and does not satisfy this. When the LLVM backend is implemented, the same conformance test programs must run on both backends.
