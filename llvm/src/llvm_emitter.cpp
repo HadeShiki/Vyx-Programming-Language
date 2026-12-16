@@ -1103,7 +1103,7 @@ private:
 
         case ir::Opcode::DictGet: {
             const std::string dict =
-                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Arr);
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Dict);
             const Ty keyType = typeOf(inst.src2);
             const std::string key = box(reg(inst.src2), keyType);
             const std::string tag = keyType == Ty::Int   ? "0"
@@ -1119,7 +1119,7 @@ private:
 
         case ir::Opcode::DictSet: {
             const std::string dict =
-                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Arr);
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Dict);
             const Ty keyType = typeOf(inst.src2);
             const std::string key = box(reg(inst.src2), keyType);
             const std::string tag = keyType == Ty::Int   ? "0"
@@ -1141,7 +1141,7 @@ private:
 
         case ir::Opcode::DictHas: {
             const std::string dict =
-                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Arr);
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Dict);
             const Ty keyType = typeOf(inst.src2);
             const std::string key = box(reg(inst.src2), keyType);
             const std::string tag = keyType == Ty::Int   ? "0"
@@ -1157,14 +1157,14 @@ private:
 
         case ir::Opcode::DictLen: {
             const std::string dict =
-                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Arr);
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Dict);
             out_ << "  " << dst << " = call i64 @vyxrt_dict_len(ptr " << dict << ")\n";
             break;
         }
 
         case ir::Opcode::DictKeys: {
             const std::string dict =
-                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Arr);
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Dict);
             out_ << "  " << dst << " = call ptr @vyxrt_dict_keys(ptr " << dict << ")\n";
             break;
         }
