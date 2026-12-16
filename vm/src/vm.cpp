@@ -421,18 +421,27 @@ bool Vm::runSession(const BytecodeModule& module,
         return frame.regs[static_cast<std::size_t>(index)];
     };
 
+    /* Unchecked register access: the compiler only emits valid register
+       indices, so skip the clamping bounds check in hot paths. */
+    auto regAtUnchecked = [](Frame& frame, int index) -> Value& {
+        return frame.regs[static_cast<std::size_t>(index)];
+    };
+
     handlers_.clear();
     currentError_.clear();
     exitCode_.reset();
     instructions_since_gc_ = 0;
     gc_threshold_ = kMinGcThreshold;
+    std::uint64_t bytes_at_last_gc = vyx_gc_allocated(gc_);
 
     try {
     while (!frames.empty()) {
         Frame& frame = frames.back();
         const Proto& proto = *frame.proto;
+        const Inst* code = proto.code.data();
+        const std::size_t codeSize = proto.code.size();
 
-        if (frame.ip >= proto.code.size()) {
+        if (frame.ip >= codeSize) {
             if (frames.size() == 1 && finalLocals) *finalLocals = frame.locals;
             frames.pop_back();
             while (!handlers_.empty() && handlers_.back().frameDepth > frames.size())
@@ -441,11 +450,14 @@ bool Vm::runSession(const BytecodeModule& module,
         }
 
         const std::size_t currentIp = frame.ip;
-        const Inst inst = proto.code[currentIp];
+        const Inst inst = code[currentIp];
         ++frame.ip;
         ++instructions_since_gc_;
 
-        if (instructions_since_gc_ >= gc_threshold_) collectGarbage(frames, module.functions);
+        if (vyx_gc_allocated(gc_) - bytes_at_last_gc >= gc_threshold_) {
+            collectGarbage(frames, module.functions);
+            bytes_at_last_gc = vyx_gc_allocated(gc_);
+        }
 
         try {
         auto runtimeError = [&](const char* msg) -> bool {
@@ -464,11 +476,11 @@ bool Vm::runSession(const BytecodeModule& module,
             if (inst.b < 0 || inst.b >= static_cast<int>(proto.constants.size())) {
                 return runtimeError("constant pool index out of range");
             }
-            regAt(frame, inst.a) = proto.constants[static_cast<std::size_t>(inst.b)];
+            regAtUnchecked(frame, inst.a) = proto.constants[static_cast<std::size_t>(inst.b)];
             break;
 
         case Op::PushReg:
-            frame.stack.push_back(regAt(frame, inst.a));
+            frame.stack.push_back(regAtUnchecked(frame, inst.a));
             break;
 
         case Op::LoadLocal: {
@@ -476,7 +488,7 @@ bool Vm::runSession(const BytecodeModule& module,
             if (inst.b >= 0 && inst.b < static_cast<int>(frame.locals.size())) {
                 value = frame.locals[static_cast<std::size_t>(inst.b)];
             }
-            regAt(frame, inst.a) = std::move(value);
+            regAtUnchecked(frame, inst.a) = std::move(value);
             break;
         }
 
@@ -486,7 +498,7 @@ bool Vm::runSession(const BytecodeModule& module,
                     frame.locals.resize(static_cast<std::size_t>(inst.b + 1),
                                         Value{std::monostate{}});
                 }
-                frame.locals[static_cast<std::size_t>(inst.b)] = regAt(frame, inst.a);
+                frame.locals[static_cast<std::size_t>(inst.b)] = regAtUnchecked(frame, inst.a);
             }
             break;
 
@@ -495,8 +507,8 @@ bool Vm::runSession(const BytecodeModule& module,
         case Op::Mul:
         case Op::Div:
         case Op::Mod: {
-            Value left = regAt(frame, inst.b);
-            Value right = regAt(frame, inst.c);
+            Value left = regAtUnchecked(frame, inst.b);
+            Value right = regAtUnchecked(frame, inst.c);
             Value result;
             if (inst.op == Op::Add && std::holds_alternative<std::string>(left) &&
                 std::holds_alternative<std::string>(right)) {
@@ -539,34 +551,34 @@ bool Vm::runSession(const BytecodeModule& module,
                         result = ia / ib;
                 }
             }
-            regAt(frame, inst.a) = std::move(result);
+            regAtUnchecked(frame, inst.a) = std::move(result);
             break;
         }
 
         case Op::Negate: {
-            const Value& value = regAt(frame, inst.b);
+            const Value& value = regAtUnchecked(frame, inst.b);
             if (std::holds_alternative<std::int64_t>(value)) {
-                regAt(frame, inst.a) =
+                regAtUnchecked(frame, inst.a) =
                     static_cast<std::int64_t>(0ULL - static_cast<std::uint64_t>(std::get<std::int64_t>(value)));
                 break;
             }
             if (std::holds_alternative<double>(value)) {
-                regAt(frame, inst.a) = -std::get<double>(value);
+                regAtUnchecked(frame, inst.a) = -std::get<double>(value);
                 break;
             }
             return runtimeError("cannot negate value");
         }
 
         case Op::Not:
-            regAt(frame, inst.a) = !isTruthy(regAt(frame, inst.b));
+            regAtUnchecked(frame, inst.a) = !isTruthy(regAtUnchecked(frame, inst.b));
             break;
 
         case Op::Equal:
-            regAt(frame, inst.a) = valuesEqual(gc_, regAt(frame, inst.b), regAt(frame, inst.c), 0);
+            regAtUnchecked(frame, inst.a) = valuesEqual(gc_, regAtUnchecked(frame, inst.b), regAtUnchecked(frame, inst.c), 0);
             break;
 
         case Op::NotEqual:
-            regAt(frame, inst.a) = !valuesEqual(gc_, regAt(frame, inst.b), regAt(frame, inst.c), 0);
+            regAtUnchecked(frame, inst.a) = !valuesEqual(gc_, regAtUnchecked(frame, inst.b), regAtUnchecked(frame, inst.c), 0);
             break;
 
         case Op::Less:
@@ -575,7 +587,7 @@ bool Vm::runSession(const BytecodeModule& module,
         case Op::GreaterEqual: {
             double a = 0;
             double b = 0;
-            if (!numeric(regAt(frame, inst.b), a) || !numeric(regAt(frame, inst.c), b)) {
+            if (!numeric(regAtUnchecked(frame, inst.b), a) || !numeric(regAtUnchecked(frame, inst.c), b)) {
                 return runtimeError("comparison needs numeric operands");
             }
             bool out = false;
@@ -583,37 +595,37 @@ bool Vm::runSession(const BytecodeModule& module,
             else if (inst.op == Op::Greater) out = a > b;
             else if (inst.op == Op::LessEqual) out = a <= b;
             else out = a >= b;
-            regAt(frame, inst.a) = out;
+            regAtUnchecked(frame, inst.a) = out;
             break;
         }
 
         case Op::And:
-            regAt(frame, inst.a) = isTruthy(regAt(frame, inst.b)) && isTruthy(regAt(frame, inst.c));
+            regAtUnchecked(frame, inst.a) = isTruthy(regAtUnchecked(frame, inst.b)) && isTruthy(regAtUnchecked(frame, inst.c));
             break;
 
         case Op::Or:
-            regAt(frame, inst.a) = isTruthy(regAt(frame, inst.b)) || isTruthy(regAt(frame, inst.c));
+            regAtUnchecked(frame, inst.a) = isTruthy(regAtUnchecked(frame, inst.b)) || isTruthy(regAtUnchecked(frame, inst.c));
             break;
 
         case Op::NewArray: {
             double size = 0;
-            if (!numeric(regAt(frame, inst.b), size) || size < 0) {
+            if (!numeric(regAtUnchecked(frame, inst.b), size) || size < 0) {
                 return runtimeError("invalid array size");
             }
             ir::ArrayValue array;
             array.elements.assign(static_cast<std::size_t>(size), ir::kNullHandle);
-            regAt(frame, inst.a) = std::move(array);
+            regAtUnchecked(frame, inst.a) = std::move(array);
             break;
         }
 
         case Op::ArrayGet: {
-            const Value& container = regAt(frame, inst.b);
+            const Value& container = regAtUnchecked(frame, inst.b);
             if (std::holds_alternative<ir::DictValue>(container)) {
-                const Value& key = regAt(frame, inst.c);
+                const Value& key = regAtUnchecked(frame, inst.c);
                 if (!dictKeyHashable(key)) return runtimeError("unhashable dictionary key");
                 const Value* found =
                     dictFindValue(gc_, std::get<ir::DictValue>(container), key);
-                regAt(frame, inst.a) = found ? *found : Value{std::monostate{}};
+                regAtUnchecked(frame, inst.a) = found ? *found : Value{std::monostate{}};
                 break;
             }
             if (!std::holds_alternative<ir::ArrayValue>(container)) {
@@ -621,28 +633,28 @@ bool Vm::runSession(const BytecodeModule& module,
             }
             const auto& array = std::get<ir::ArrayValue>(container);
             double raw = 0;
-            if (!numeric(regAt(frame, inst.c), raw)) return runtimeError("array index must be numeric");
+            if (!numeric(regAtUnchecked(frame, inst.c), raw)) return runtimeError("array index must be numeric");
             const std::int64_t index = static_cast<std::int64_t>(raw);
             if (index < 0 || index >= static_cast<std::int64_t>(array.elements.size())) {
                 return runtimeError("array index out of bounds");
             }
             const ir::GCHandle handle = array.elements[static_cast<std::size_t>(index)];
             if (handle == ir::kNullHandle) {
-                regAt(frame, inst.a) = Value{std::monostate{}};
+                regAtUnchecked(frame, inst.a) = Value{std::monostate{}};
             } else {
                 const Value* element = static_cast<const Value*>(vyx_gc_payload(gc_, handle));
                 if (!element) return runtimeError("array element has been collected");
-                regAt(frame, inst.a) = *element;
+                regAtUnchecked(frame, inst.a) = *element;
             }
             break;
         }
 
         case Op::ArraySet: {
-            Value& container = regAt(frame, inst.a);
+            Value& container = regAtUnchecked(frame, inst.a);
             if (std::holds_alternative<ir::DictValue>(container)) {
-                const Value& key = regAt(frame, inst.b);
+                const Value& key = regAtUnchecked(frame, inst.b);
                 if (!dictKeyHashable(key)) return runtimeError("unhashable dictionary key");
-                if (!dictStoreValue(gc_, container, key, regAt(frame, inst.c)))
+                if (!dictStoreValue(gc_, container, key, regAtUnchecked(frame, inst.c)))
                     return runtimeError("out of memory");
                 break;
             }
@@ -651,7 +663,7 @@ bool Vm::runSession(const BytecodeModule& module,
             }
             auto& array = std::get<ir::ArrayValue>(container);
             double raw = 0;
-            if (!numeric(regAt(frame, inst.b), raw)) return runtimeError("array index must be numeric");
+            if (!numeric(regAtUnchecked(frame, inst.b), raw)) return runtimeError("array index must be numeric");
             const std::int64_t index = static_cast<std::int64_t>(raw);
             if (index < 0 || index >= static_cast<std::int64_t>(array.elements.size())) {
                 return runtimeError("array index out of bounds");
@@ -659,43 +671,43 @@ bool Vm::runSession(const BytecodeModule& module,
             const VyxGCHandle handle = vyx_gc_alloc(gc_, VYX_GC_TYPE_CONSTANT, kConstantPayload);
             if (handle == VYX_GC_HANDLE_NULL) return runtimeError("out of memory");
             void* payload = vyx_gc_payload(gc_, handle);
-            new (payload) Value(regAt(frame, inst.c));
+            new (payload) Value(regAtUnchecked(frame, inst.c));
             array.elements[static_cast<std::size_t>(index)] = static_cast<ir::GCHandle>(handle);
             break;
         }
 
         case Op::ArrayLen: {
-            const Value& container = regAt(frame, inst.b);
+            const Value& container = regAtUnchecked(frame, inst.b);
             if (std::holds_alternative<std::string>(container)) {
-                regAt(frame, inst.a) = utf8Count(std::get<std::string>(container));
+                regAtUnchecked(frame, inst.a) = utf8Count(std::get<std::string>(container));
                 break;
             }
             if (!std::holds_alternative<ir::ArrayValue>(container)) {
                 return runtimeError("length of a non-array value");
             }
-            regAt(frame, inst.a) =
+            regAtUnchecked(frame, inst.a) =
                 static_cast<std::int64_t>(std::get<ir::ArrayValue>(container).elements.size());
             break;
         }
 
         case Op::ArraySlice: {
-            const Value& container = regAt(frame, inst.b);
+            const Value& container = regAtUnchecked(frame, inst.b);
             if (!std::holds_alternative<ir::ArrayValue>(container)) {
                 return runtimeError("slice of a non-array value");
             }
             double d = 0;
-            if (!numeric(regAt(frame, inst.c), d)) return runtimeError("slice length must be numeric");
+            if (!numeric(regAtUnchecked(frame, inst.c), d)) return runtimeError("slice length must be numeric");
             ir::ArrayValue sliced = std::get<ir::ArrayValue>(container);
             std::int64_t keep = static_cast<std::int64_t>(d);
             if (keep < 0) keep = 0;
             if (keep < static_cast<std::int64_t>(sliced.elements.size()))
                 sliced.elements.resize(static_cast<std::size_t>(keep));
-            regAt(frame, inst.a) = std::move(sliced);
+            regAtUnchecked(frame, inst.a) = std::move(sliced);
             break;
         }
 
         case Op::GetField: {
-            const Value& container = regAt(frame, inst.b);
+            const Value& container = regAtUnchecked(frame, inst.b);
             if (!std::holds_alternative<ir::ArrayValue>(container)) {
                 return runtimeError("field access on non-struct value");
             }
@@ -706,17 +718,17 @@ bool Vm::runSession(const BytecodeModule& module,
             }
             const ir::GCHandle handle = array.elements[static_cast<std::size_t>(index)];
             if (handle == ir::kNullHandle) {
-                regAt(frame, inst.a) = Value{std::monostate{}};
+                regAtUnchecked(frame, inst.a) = Value{std::monostate{}};
             } else {
                 const Value* field = static_cast<const Value*>(vyx_gc_payload(gc_, handle));
                 if (!field) return runtimeError("struct field has been collected");
-                regAt(frame, inst.a) = *field;
+                regAtUnchecked(frame, inst.a) = *field;
             }
             break;
         }
 
         case Op::SetField: {
-            Value& container = regAt(frame, inst.a);
+            Value& container = regAtUnchecked(frame, inst.a);
             if (!std::holds_alternative<ir::ArrayValue>(container)) {
                 return runtimeError("field assignment on non-struct value");
             }
@@ -728,7 +740,7 @@ bool Vm::runSession(const BytecodeModule& module,
             const VyxGCHandle handle = vyx_gc_alloc(gc_, VYX_GC_TYPE_CONSTANT, kConstantPayload);
             if (handle == VYX_GC_HANDLE_NULL) return runtimeError("out of memory");
             void* payload = vyx_gc_payload(gc_, handle);
-            new (payload) Value(regAt(frame, inst.c));
+            new (payload) Value(regAtUnchecked(frame, inst.c));
             array.elements[static_cast<std::size_t>(index)] = static_cast<ir::GCHandle>(handle);
             break;
         }
@@ -738,11 +750,11 @@ bool Vm::runSession(const BytecodeModule& module,
             break;
 
         case Op::JumpIfFalse:
-            if (!isTruthy(regAt(frame, inst.a))) frame.ip = static_cast<std::size_t>(std::max(0, inst.b));
+            if (!isTruthy(regAtUnchecked(frame, inst.a))) frame.ip = static_cast<std::size_t>(std::max(0, inst.b));
             break;
 
         case Op::JumpIfTrue:
-            if (isTruthy(regAt(frame, inst.a))) frame.ip = static_cast<std::size_t>(std::max(0, inst.b));
+            if (isTruthy(regAtUnchecked(frame, inst.a))) frame.ip = static_cast<std::size_t>(std::max(0, inst.b));
             break;
 
         case Op::Call: {
@@ -768,7 +780,7 @@ bool Vm::runSession(const BytecodeModule& module,
         }
 
         case Op::Print: {
-            const Value& value = regAt(frame, inst.a);
+            const Value& value = regAtUnchecked(frame, inst.a);
             if (std::holds_alternative<std::string>(value)) {
                 vyxrt_print_str(std::get<std::string>(value).c_str());
             } else if (std::holds_alternative<std::int64_t>(value)) {
@@ -788,60 +800,60 @@ bool Vm::runSession(const BytecodeModule& module,
 
         case Op::ReadLine: {
             char* line = vyxrt_read_line();
-            regAt(frame, inst.a) = ir::Constant(line ? std::string(line) : std::string());
+            regAtUnchecked(frame, inst.a) = ir::Constant(line ? std::string(line) : std::string());
             std::free(line);
             break;
         }
 
         case Op::ReadInt:
-            regAt(frame, inst.a) = static_cast<std::int64_t>(vyxrt_read_int());
+            regAtUnchecked(frame, inst.a) = static_cast<std::int64_t>(vyxrt_read_int());
             break;
 
         case Op::ReadDouble:
-            regAt(frame, inst.a) = vyxrt_read_double();
+            regAtUnchecked(frame, inst.a) = vyxrt_read_double();
             break;
 
         case Op::ReadFile: {
-            const Value& path = regAt(frame, inst.b);
+            const Value& path = regAtUnchecked(frame, inst.b);
             if (!std::holds_alternative<std::string>(path))
                 return runtimeError("readFile path must be a string");
             char* contents = vyxrt_read_file(std::get<std::string>(path).c_str());
-            regAt(frame, inst.a) =
+            regAtUnchecked(frame, inst.a) =
                 ir::Constant(contents ? std::string(contents) : std::string());
             std::free(contents);
             break;
         }
 
         case Op::WriteFile: {
-            const Value& path = regAt(frame, inst.b);
-            const Value& text = regAt(frame, inst.c);
+            const Value& path = regAtUnchecked(frame, inst.b);
+            const Value& text = regAtUnchecked(frame, inst.c);
             if (!std::holds_alternative<std::string>(path) ||
                 !std::holds_alternative<std::string>(text))
                 return runtimeError("writeFile arguments must be strings");
-            regAt(frame, inst.a) = vyxrt_write_file(std::get<std::string>(path).c_str(),
+            regAtUnchecked(frame, inst.a) = vyxrt_write_file(std::get<std::string>(path).c_str(),
                                                      std::get<std::string>(text).c_str()) != 0;
             break;
         }
 
         case Op::Move:
-            regAt(frame, inst.a) = regAt(frame, inst.b);
+            regAtUnchecked(frame, inst.a) = regAtUnchecked(frame, inst.b);
             break;
 
         case Op::StrLen: {
-            const Value& v = regAt(frame, inst.b);
+            const Value& v = regAtUnchecked(frame, inst.b);
             if (!std::holds_alternative<std::string>(v)) return runtimeError("strLen on non-string");
-            regAt(frame, inst.a) = utf8Count(std::get<std::string>(v));
+            regAtUnchecked(frame, inst.a) = utf8Count(std::get<std::string>(v));
             break;
         }
 
         case Op::StrCharAt: {
-            const Value& v = regAt(frame, inst.b);
+            const Value& v = regAtUnchecked(frame, inst.b);
             if (!std::holds_alternative<std::string>(v)) return runtimeError("strCharAt on non-string");
             double d = 0;
-            if (!numeric(regAt(frame, inst.c), d)) return runtimeError("strCharAt index must be numeric");
+            if (!numeric(regAtUnchecked(frame, inst.c), d)) return runtimeError("strCharAt index must be numeric");
             const std::string& s = std::get<std::string>(v);
             std::int64_t idx = static_cast<std::int64_t>(d);
-            regAt(frame, inst.a) =
+            regAtUnchecked(frame, inst.a) =
                 ir::Constant(utf8CharAt(s, idx));
             break;
         }
@@ -860,33 +872,33 @@ bool Vm::runSession(const BytecodeModule& module,
             const std::string& s = std::get<std::string>(sVal);
             std::int64_t start = static_cast<std::int64_t>(sd);
             std::int64_t len = static_cast<std::int64_t>(ld);
-            regAt(frame, inst.a) =
+            regAtUnchecked(frame, inst.a) =
                 ir::Constant(utf8Substr(s, start, len));
             break;
         }
 
         case Op::StrContains: {
-            const Value& a = regAt(frame, inst.b);
-            const Value& b = regAt(frame, inst.c);
+            const Value& a = regAtUnchecked(frame, inst.b);
+            const Value& b = regAtUnchecked(frame, inst.c);
             if (!std::holds_alternative<std::string>(a) || !std::holds_alternative<std::string>(b))
                 return runtimeError("strContains on non-string");
-            regAt(frame, inst.a) = std::get<std::string>(a).find(std::get<std::string>(b)) != std::string::npos;
+            regAtUnchecked(frame, inst.a) = std::get<std::string>(a).find(std::get<std::string>(b)) != std::string::npos;
             break;
         }
 
         case Op::StrIndexOf: {
-            const Value& a = regAt(frame, inst.b);
-            const Value& b = regAt(frame, inst.c);
+            const Value& a = regAtUnchecked(frame, inst.b);
+            const Value& b = regAtUnchecked(frame, inst.c);
             if (!std::holds_alternative<std::string>(a) || !std::holds_alternative<std::string>(b))
                 return runtimeError("strIndexOf on non-string");
-            regAt(frame, inst.a) =
+            regAtUnchecked(frame, inst.a) =
                 utf8IndexOf(std::get<std::string>(a), std::get<std::string>(b));
             break;
         }
 
         case Op::StrSplit: {
-            const Value& a = regAt(frame, inst.b);
-            const Value& b = regAt(frame, inst.c);
+            const Value& a = regAtUnchecked(frame, inst.b);
+            const Value& b = regAtUnchecked(frame, inst.c);
             if (!std::holds_alternative<std::string>(a) || !std::holds_alternative<std::string>(b))
                 return runtimeError("strSplit on non-string");
             const std::string& s = std::get<std::string>(a);
@@ -914,47 +926,47 @@ bool Vm::runSession(const BytecodeModule& module,
                 new (vyx_gc_payload(gc_, h)) ir::Constant(part);
                 arr.elements.push_back(static_cast<ir::GCHandle>(h));
             }
-            regAt(frame, inst.a) = std::move(arr);
+            regAtUnchecked(frame, inst.a) = std::move(arr);
             break;
         }
 
         case Op::DictNew:
-            regAt(frame, inst.a) = ir::DictValue{};
+            regAtUnchecked(frame, inst.a) = ir::DictValue{};
             break;
 
         case Op::DictGet: {
-            const Value& dictVal = regAt(frame, inst.b);
-            const Value& key = regAt(frame, inst.c);
+            const Value& dictVal = regAtUnchecked(frame, inst.b);
+            const Value& key = regAtUnchecked(frame, inst.c);
             if (!std::holds_alternative<ir::DictValue>(dictVal))
                 return runtimeError("dictGet on non-dict value");
             if (!dictKeyHashable(key)) return runtimeError("unhashable dictionary key");
             const Value* found = dictFindValue(gc_, std::get<ir::DictValue>(dictVal), key);
-            regAt(frame, inst.a) = found ? *found : Value{std::monostate{}};
+            regAtUnchecked(frame, inst.a) = found ? *found : Value{std::monostate{}};
             break;
         }
 
         case Op::DictHas: {
-            const Value& dictVal = regAt(frame, inst.b);
-            const Value& key = regAt(frame, inst.c);
+            const Value& dictVal = regAtUnchecked(frame, inst.b);
+            const Value& key = regAtUnchecked(frame, inst.c);
             if (!std::holds_alternative<ir::DictValue>(dictVal))
                 return runtimeError("dictHas on non-dict value");
             if (!dictKeyHashable(key)) return runtimeError("unhashable dictionary key");
-            regAt(frame, inst.a) =
+            regAtUnchecked(frame, inst.a) =
                 dictFindValue(gc_, std::get<ir::DictValue>(dictVal), key) != nullptr;
             break;
         }
 
         case Op::DictLen: {
-            const Value& dictVal = regAt(frame, inst.b);
+            const Value& dictVal = regAtUnchecked(frame, inst.b);
             if (!std::holds_alternative<ir::DictValue>(dictVal))
                 return runtimeError("dictLen on non-dict value");
-            regAt(frame, inst.a) =
+            regAtUnchecked(frame, inst.a) =
                 static_cast<std::int64_t>(std::get<ir::DictValue>(dictVal).entries.size());
             break;
         }
 
         case Op::DictKeys: {
-            const Value& dictVal = regAt(frame, inst.b);
+            const Value& dictVal = regAtUnchecked(frame, inst.b);
             if (!std::holds_alternative<ir::DictValue>(dictVal))
                 return runtimeError("dictKeys on non-dict value");
             ir::ArrayValue arr;
@@ -962,20 +974,20 @@ bool Vm::runSession(const BytecodeModule& module,
                 (void)vh;
                 arr.elements.push_back(kh);
             }
-            regAt(frame, inst.a) = std::move(arr);
+            regAtUnchecked(frame, inst.a) = std::move(arr);
             break;
         }
 
         case Op::DictSet: {
-            Value& dictVal = regAt(frame, inst.a);
-            const Value& key = regAt(frame, inst.b);
+            Value& dictVal = regAtUnchecked(frame, inst.a);
+            const Value& key = regAtUnchecked(frame, inst.b);
             if (!std::holds_alternative<ir::DictValue>(dictVal))
                 return runtimeError("dictSet on non-dict value");
             if (!dictKeyHashable(key)) return runtimeError("unhashable dictionary key");
             VyxGCHandle valueHandle =
                 vyx_gc_alloc(gc_, VYX_GC_TYPE_CONSTANT, sizeof(ir::Constant));
             if (valueHandle == VYX_GC_HANDLE_NULL) return runtimeError("out of memory");
-            new (vyx_gc_payload(gc_, valueHandle)) Value(regAt(frame, inst.c));
+            new (vyx_gc_payload(gc_, valueHandle)) Value(regAtUnchecked(frame, inst.c));
             auto& dict = std::get<ir::DictValue>(dictVal);
             bool replaced = false;
             for (auto& [kh, vh] : dict.entries) {
@@ -1008,17 +1020,17 @@ bool Vm::runSession(const BytecodeModule& module,
             break;
 
         case Op::LoadError:
-            regAt(frame, inst.a) = ir::Constant(currentError_);
+            regAtUnchecked(frame, inst.a) = ir::Constant(currentError_);
             break;
 
         case Op::ExitCall: {
             double d = 0;
-            if (!numeric(regAt(frame, inst.a), d)) return runtimeError("exit code must be numeric");
+            if (!numeric(regAtUnchecked(frame, inst.a), d)) return runtimeError("exit code must be numeric");
             throw VmExit{static_cast<int>(d)};
         }
 
         case Op::Return: {
-            Value result = inst.a >= 0 ? regAt(frame, inst.a) : Value{std::monostate{}};
+            Value result = inst.a >= 0 ? regAtUnchecked(frame, inst.a) : Value{std::monostate{}};
             const int dst = frame.returnReg;
             if (frames.size() == 1 && finalLocals) *finalLocals = frame.locals;
             frames.pop_back();
