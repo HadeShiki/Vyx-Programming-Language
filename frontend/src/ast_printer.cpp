@@ -323,6 +323,13 @@ void fmtStmt(std::ostringstream& out, const ast::BaseStmt& stmt, int depth) {
         out << ");\n";
         return;
     }
+    if (const auto* forIn = dynamic_cast<const ast::ForInStmt*>(&stmt)) {
+        out << "for " << forIn->varName << " in ";
+        fmtExpr(out, *forIn->iterable, 0, false);
+        out << ' ';
+        fmtBlock(out, *forIn->body, depth);
+        return;
+    }
     if (const auto* forStmt = dynamic_cast<const ast::ForStmt*>(&stmt)) {
         out << "for (";
         auto partStmt = [&](const std::unique_ptr<ast::BaseStmt>& part) {

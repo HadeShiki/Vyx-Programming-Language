@@ -121,6 +121,17 @@ struct ForStmt : BaseStmt {
     std::unique_ptr<BlockStmt> body;
 };
 
+struct ForInStmt : BaseStmt {
+    std::string varName;
+    SourceLocation varLocation;
+    std::unique_ptr<BaseExpr> iterable;
+    std::unique_ptr<BlockStmt> body;
+    int indexSlot = -1;
+    int valueSlot = -1;
+    int iterKind = 0;
+    std::string elemType;
+};
+
 struct BreakStmt : BaseStmt {};
 
 struct ContinueStmt : BaseStmt {};

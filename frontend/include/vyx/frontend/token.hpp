@@ -30,6 +30,7 @@ enum class TokenKind {
     Enum,
     Try,
     Catch,
+    In,
     LParen,
     RParen,
     LBrace,

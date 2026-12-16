@@ -27,6 +27,7 @@ const char* tokenKindName(TokenKind kind) {
     case TokenKind::Enum: return "enum";
     case TokenKind::Try: return "try";
     case TokenKind::Catch: return "catch";
+    case TokenKind::In: return "in";
     case TokenKind::LParen: return "(";
     case TokenKind::RParen: return ")";
     case TokenKind::LBrace: return "{";

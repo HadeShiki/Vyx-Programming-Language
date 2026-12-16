@@ -711,6 +711,98 @@ struct FunctionLowerer {
             loopStack.pop_back();
             return;
         }
+        if (const auto* forIn = dynamic_cast<const ast::ForInStmt*>(&stmt)) {
+            int iterReg = lowerExpr(*forIn->iterable);
+            if (forIn->iterKind == 2) {
+                int keysReg = fresh();
+                ir::Inst keys;
+                keys.opcode = ir::Opcode::DictKeys;
+                keys.dst = keysReg;
+                keys.src1 = iterReg;
+                emit(keys);
+                iterReg = keysReg;
+            }
+            int lenReg = fresh();
+            {
+                ir::Inst inst;
+                inst.opcode =
+                    forIn->iterKind == 1 ? ir::Opcode::StrLen : ir::Opcode::ArrayLen;
+                inst.dst = lenReg;
+                inst.src1 = iterReg;
+                emit(inst);
+            }
+            auto constReg = [&](std::int64_t v) {
+                int r = fresh();
+                ir::Inst inst;
+                inst.opcode = ir::Opcode::Constant;
+                inst.dst = r;
+                inst.constant = v;
+                emit(inst);
+                return r;
+            };
+            auto loadSlot = [&](int slot) {
+                int r = fresh();
+                ir::Inst inst;
+                inst.opcode = ir::Opcode::Load;
+                inst.dst = r;
+                inst.src1 = slot;
+                emit(inst);
+                return r;
+            };
+            auto storeSlot = [&](int slot, int valueReg) {
+                ir::Inst inst;
+                inst.opcode = ir::Opcode::Store;
+                inst.src1 = valueReg;
+                inst.src2 = slot;
+                emit(inst);
+            };
+            storeSlot(forIn->indexSlot, constReg(0));
+            int loopStart = static_cast<int>(fn.code.size());
+            int indexReg = loadSlot(forIn->indexSlot);
+            int condReg = fresh();
+            {
+                ir::Inst inst;
+                inst.opcode = ir::Opcode::Less;
+                inst.dst = condReg;
+                inst.src1 = indexReg;
+                inst.src2 = lenReg;
+                emit(inst);
+            }
+            ir::Inst jump;
+            jump.opcode = ir::Opcode::JumpIfFalse;
+            jump.src1 = condReg;
+            int exitJump = emit(jump);
+            int elemReg = fresh();
+            {
+                ir::Inst inst;
+                inst.opcode =
+                    forIn->iterKind == 1 ? ir::Opcode::StrCharAt : ir::Opcode::ArrayGet;
+                inst.dst = elemReg;
+                inst.src1 = iterReg;
+                inst.src2 = indexReg;
+                inst.elemType = forIn->elemType;
+                emit(inst);
+            }
+            storeSlot(forIn->valueSlot, elemReg);
+            lowerBlock(*forIn->body);
+            int nextReg = fresh();
+            {
+                ir::Inst inst;
+                inst.opcode = ir::Opcode::Add;
+                inst.dst = nextReg;
+                inst.src1 = indexReg;
+                inst.src2 = constReg(1);
+                emit(inst);
+            }
+            storeSlot(forIn->indexSlot, nextReg);
+            ir::Inst back;
+            back.opcode = ir::Opcode::Jump;
+            back.imm = loopStart;
+            emit(back);
+            fn.code[static_cast<std::size_t>(exitJump)].imm =
+                static_cast<int>(fn.code.size());
+            return;
+        }
         if (const auto* forStmt = dynamic_cast<const ast::ForStmt*>(&stmt)) {
             loopStack.push_back(LoopContext{});
             if (forStmt->init) lowerStmt(*forStmt->init);

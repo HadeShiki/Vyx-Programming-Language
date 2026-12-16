@@ -219,6 +219,44 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
         }
         return;
     }
+    if (auto* forIn = dynamic_cast<ast::ForInStmt*>(&stmt)) {
+        Type iterType = typeOf(*forIn->iterable, table);
+        Type elemType{TypeKind::Unknown, "auto"};
+        if (iterType.kind == TypeKind::Dict) {
+            forIn->iterKind = 2;
+            elemType = Type{TypeKind::String, "string"};
+        } else if (iterType.kind == TypeKind::String) {
+            forIn->iterKind = 1;
+            elemType = Type{TypeKind::String, "string"};
+        } else if (iterType.kind == TypeKind::Array || iterType.kind == TypeKind::Unknown) {
+            forIn->iterKind = 0;
+            if (iterType.kind == TypeKind::Array && iterType.name != "array" &&
+                !iterType.name.empty()) {
+                if (structs_.find(iterType.name) != structs_.end())
+                    elemType = Type{TypeKind::Struct, iterType.name};
+                else if (enums_.find(iterType.name) != enums_.end())
+                    elemType = Type{TypeKind::Enum, iterType.name};
+                else
+                    elemType = typeFromName(iterType.name);
+            }
+        } else {
+            diagnostics_.error(forIn->iterable->location,
+                               "for-in expects an array, string or dict, got " +
+                                   typeName(iterType));
+        }
+        forIn->elemType = elemType.name;
+        table.pushScope();
+        forIn->valueSlot = table.declare(forIn->varName, elemType, forIn->varLocation);
+        forIn->indexSlot = table.declare(
+            "$hidden" + std::to_string(table.nextSlot()),
+            Type{TypeKind::Int, "i64"}, forIn->location);
+        if (forIn->body) {
+            for (auto& inner : forIn->body->statements)
+                analyzeStmt(*inner, table, inFunction, true);
+        }
+        table.popScope();
+        return;
+    }
     if (auto* forStmt = dynamic_cast<ast::ForStmt*>(&stmt)) {
         if (forStmt->init) analyzeStmt(*forStmt->init, table, inFunction, false);
         if (forStmt->condition) {

@@ -218,6 +218,18 @@ std::unique_ptr<ast::BaseStmt> Parser::parseDoWhile() {
 
 std::unique_ptr<ast::BaseStmt> Parser::parseFor() {
     Token keyword = advance();
+    if (check(TokenKind::Identifier) && current_ + 1 < tokens_.size() &&
+        tokens_[current_ + 1].kind == TokenKind::In) {
+        Token varTok = advance();
+        advance();
+        auto stmt = std::make_unique<ast::ForInStmt>();
+        stmt->location = keyword.location;
+        stmt->varName = std::string(varTok.lexeme);
+        stmt->varLocation = varTok.location;
+        stmt->iterable = parseExpression();
+        stmt->body = parseBody();
+        return stmt;
+    }
     auto stmt = std::make_unique<ast::ForStmt>();
     stmt->location = keyword.location;
     matchOrError(TokenKind::LParen, "expected '(' after 'for'");
