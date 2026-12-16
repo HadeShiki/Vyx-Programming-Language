@@ -215,7 +215,10 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
             double dsize = 0;
             if (!numeric(regAt(frame, inst.b), dsize) || dsize < 0) return runtimeError("invalid array size");
             ir::ArrayValue arr;
-            arr.elements.resize(static_cast<std::size_t>(dsize), std::make_shared<ir::Constant>(std::monostate{}));
+            arr.elements.reserve(static_cast<std::size_t>(dsize));
+            for (int i = 0; i < static_cast<int>(dsize); ++i) {
+                arr.elements.push_back(std::make_shared<ir::Constant>(std::monostate{}));
+            }
             regAt(frame, inst.a) = std::move(arr);
             break;
         }
@@ -248,8 +251,24 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
             regAt(frame, inst.a) = static_cast<std::int64_t>(arr.elements.size());
             break;
         }
-        case Op::GetField: return runtimeError("struct field access not yet implemented");
-        case Op::SetField: return runtimeError("struct field assignment not yet implemented");
+        case Op::GetField: {
+            const auto& v = regAt(frame, inst.b);
+            if (!std::holds_alternative<ir::ArrayValue>(v)) return runtimeError("field access on non-struct value");
+            const auto& arr = std::get<ir::ArrayValue>(v);
+            std::int64_t idx = inst.c;
+            if (idx < 0 || idx >= static_cast<std::int64_t>(arr.elements.size())) return runtimeError("struct field index out of bounds");
+            regAt(frame, inst.a) = *arr.elements[static_cast<std::size_t>(idx)];
+            break;
+        }
+        case Op::SetField: {
+            auto& v = regAt(frame, inst.a);
+            if (!std::holds_alternative<ir::ArrayValue>(v)) return runtimeError("field assignment on non-struct value");
+            auto& arr = std::get<ir::ArrayValue>(v);
+            std::int64_t idx = inst.b;
+            if (idx < 0 || idx >= static_cast<std::int64_t>(arr.elements.size())) return runtimeError("struct field index out of bounds");
+            *arr.elements[static_cast<std::size_t>(idx)] = regAt(frame, inst.c);
+            break;
+        }
         case Op::Jump:
             frame.ip = static_cast<std::size_t>(std::max(0, inst.a));
             break;
