@@ -17,7 +17,7 @@ float_literal ::= digit+ '.' digit+
 string_literal ::= '"' (char | escape)* '"'
 escape       ::= '\n' | '\t' | '\r' | '\"' | '\\'
 comment      ::= '//' ([^\n])* | '/*' ([^*] | '*[^/])* '*/'
-keyword      ::= 'let' | 'fn' | 'import' | 'return' | 'if' | 'else' | 'while' | 'do' | 'enum' | 'struct' | 'true' | 'false' | 'nil'
+keyword      ::= 'let' | 'const' | 'fn' | 'import' | 'return' | 'if' | 'else' | 'while' | 'do' | 'enum' | 'struct' | 'true' | 'false' | 'nil'
 ```
 
 ### Tokens
@@ -30,7 +30,7 @@ keyword      ::= 'let' | 'fn' | 'import' | 'return' | 'if' | 'else' | 'while' | 
 module        ::= statement* function*
 statement     ::= let_stmt | import_stmt | return_stmt | if_stmt | while_stmt | do_while_stmt | for_stmt | enum_decl | struct_decl | block_stmt
                 | assign_stmt | expr_stmt | break_stmt | continue_stmt
-let_stmt      ::= 'let' identifier (':' type_name)? '=' expression ';'
+let_stmt      ::= ('let' | 'const') identifier (':' type_name)? '=' expression ';'
 import_stmt   ::= 'import' string_literal ';'
 return_stmt   ::= 'return' expression? ';'
 if_stmt       ::= 'if' '(' expression ')' block_stmt ('else' block_stmt)?

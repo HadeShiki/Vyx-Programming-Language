@@ -84,6 +84,7 @@ struct LetStmt : BaseStmt {
     std::optional<std::string> annotation;
     std::unique_ptr<BaseExpr> initializer;
     int slot = -1;
+    bool isConst = false;
 };
 
 struct AssignStmt : BaseStmt {

@@ -13,6 +13,7 @@ enum class TokenKind {
     FloatLiteral,
     StringLiteral,
     Let,
+    Const,
     Fn,
     Import,
     Return,

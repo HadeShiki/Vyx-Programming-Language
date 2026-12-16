@@ -88,6 +88,7 @@ Token Lexer::scanIdentifier(int start) {
     std::string_view word = text_.substr(static_cast<std::size_t>(start), static_cast<std::size_t>(position_ - start));
     static const std::unordered_map<std::string_view, TokenKind> keywords = {
         {"let", TokenKind::Let},
+        {"const", TokenKind::Const},
         {"fn", TokenKind::Fn},
         {"import", TokenKind::Import},
         {"return", TokenKind::Return},

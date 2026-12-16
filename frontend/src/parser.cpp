@@ -149,13 +149,14 @@ std::unique_ptr<ast::BlockStmt> Parser::parseBodyImpl() {
     return block;
 }
 
-std::unique_ptr<ast::BaseStmt> Parser::parseLet() {
+std::unique_ptr<ast::BaseStmt> Parser::parseLet(bool isConst) {
     Token keyword = advance();
     Token nameTok = matchOrError(TokenKind::Identifier, "expected a variable name after 'let'");
     auto stmt = std::make_unique<ast::LetStmt>();
     stmt->location = keyword.location;
     stmt->name = std::string(nameTok.lexeme);
     stmt->nameLocation = nameTok.location;
+    stmt->isConst = isConst;
     if (match(TokenKind::Colon)) {
         stmt->annotation = parseTypeName();
     }
@@ -329,7 +330,8 @@ std::unique_ptr<ast::BaseStmt> Parser::parseEnum() {
 }
 
 std::unique_ptr<ast::BaseStmt> Parser::parseStatement() {
-    if (check(TokenKind::Let)) return parseLet();
+    if (check(TokenKind::Let)) return parseLet(false);
+    if (check(TokenKind::Const)) return parseLet(true);
     if (check(TokenKind::Import)) return parseImport();
     if (check(TokenKind::Return)) return parseReturn();
     if (check(TokenKind::If)) return parseIf();

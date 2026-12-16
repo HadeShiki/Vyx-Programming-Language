@@ -14,6 +14,7 @@ struct Symbol {
     std::string name;
     Type type;
     int slot = -1;
+    bool isConst = false;
     SourceLocation location;
 };
 
@@ -21,7 +22,7 @@ class SymbolTable {
 public:
     void pushScope();
     void popScope();
-    int declare(const std::string& name, Type type, SourceLocation location);
+    int declare(const std::string& name, Type type, SourceLocation location, bool isConst = false);
     bool updateType(const std::string& name, const Type& type);
     std::optional<Symbol> lookup(const std::string& name) const;
     /* Returns the scope depth at which `name` is found (0 = current scope,

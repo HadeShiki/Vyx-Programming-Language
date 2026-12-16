@@ -140,7 +140,7 @@ bool SemanticAnalyzer::analyze(ast::Module& module) {
         for (ast::Parameter& parameter : fn.parameters) {
             Type paramType = declaredType(parameter.annotation, parameter.location);
             parameter.annotation = typeName(paramType) == "auto" ? std::nullopt : std::optional<std::string>(typeName(paramType));
-            table.declare(parameter.name, paramType, parameter.location);
+            table.declare(parameter.name, paramType, parameter.location, false);
         }
         if (fn.body) analyzeBlock(*fn.body, table, true, false);
         fn.maxSlots = table.maxSlots();
@@ -176,7 +176,7 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
         if (auto existing = table.lookup(letStmt->name); existing && existing->location.line == letStmt->nameLocation.line) {
             diagnostics_.warning(letStmt->nameLocation, "variable '" + letStmt->name + "' shadows an earlier declaration");
         }
-        letStmt->slot = table.declare(letStmt->name, varType, letStmt->nameLocation);
+        letStmt->slot = table.declare(letStmt->name, varType, letStmt->nameLocation, letStmt->isConst);
         return;
     }
     if (auto* assign = dynamic_cast<ast::AssignStmt*>(&stmt)) {
@@ -184,6 +184,11 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
         auto symbol = table.lookup(assign->name);
         if (!symbol) {
             diagnostics_.error(assign->nameLocation, "undefined variable '" + assign->name + "'");
+            assign->resolvedSlot = -1;
+            return;
+        }
+        if (symbol->isConst) {
+            diagnostics_.error(assign->nameLocation, "cannot assign to const variable '" + assign->name + "'");
             assign->resolvedSlot = -1;
             return;
         }
@@ -255,7 +260,7 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
         if (tryStmt->catchBody) {
             table.pushScope();
             tryStmt->errorSlot = table.declare(
-                "error", Type{TypeKind::String, "string"}, tryStmt->location);
+                "error", Type{TypeKind::String, "string"}, tryStmt->location, false);
             for (auto& inner : tryStmt->catchBody->statements)
                 analyzeStmt(*inner, table, inFunction, inLoop);
             table.popScope();
@@ -299,10 +304,10 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
         }
         forIn->elemType = elemType.name;
         table.pushScope();
-        forIn->valueSlot = table.declare(forIn->varName, elemType, forIn->varLocation);
+        forIn->valueSlot = table.declare(forIn->varName, elemType, forIn->varLocation, false);
         forIn->indexSlot = table.declare(
             "$hidden" + std::to_string(table.nextSlot()),
-            Type{TypeKind::Int, "i64"}, forIn->location);
+            Type{TypeKind::Int, "i64"}, forIn->location, false);
         if (forIn->body) {
             for (auto& inner : forIn->body->statements)
                 analyzeStmt(*inner, table, inFunction, true);
@@ -447,7 +452,7 @@ Type SemanticAnalyzer::analyzeFnExpr(ast::FnExpr& fn, SymbolTable& table) {
     table.pushScope();
     for (ast::Parameter& parameter : fn.parameters) {
         Type paramType = declaredType(parameter.annotation, parameter.location);
-        table.declare(parameter.name, paramType, parameter.location);
+        table.declare(parameter.name, paramType, parameter.location, false);
     }
     if (fn.body) analyzeBlock(*fn.body, table, true, false);
     table.popScope();
@@ -586,11 +591,11 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
             }
             call->auxIndexSlot = table.declare(
                 "$hidden" + std::to_string(table.nextSlot()),
-                Type{TypeKind::Int, "i64"}, call->location);
+                Type{TypeKind::Int, "i64"}, call->location, false);
             if (call->callee == "filter" || call->callee == "reduce") {
                 call->auxAccSlot = table.declare(
                     "$hidden" + std::to_string(table.nextSlot()),
-                    Type{TypeKind::Int, "i64"}, call->location);
+                    Type{TypeKind::Int, "i64"}, call->location, false);
             }
             if (call->callee == "reduce") {
                 (void)typeOf(*call->arguments[2], table);

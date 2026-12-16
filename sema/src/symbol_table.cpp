@@ -15,11 +15,11 @@ bool SymbolTable::visibleInCurrentScope(const std::string& name) const {
     return scopes_.back().find(name) != scopes_.back().end();
 }
 
-int SymbolTable::declare(const std::string& name, Type type, SourceLocation location) {
+int SymbolTable::declare(const std::string& name, Type type, SourceLocation location, bool isConst) {
     if (scopes_.empty()) pushScope();
     int slot = nextSlot_++;
     if (slot + 1 > maxSlots_) maxSlots_ = slot + 1;
-    scopes_.back()[name] = Symbol{name, type, slot, location};
+    scopes_.back()[name] = Symbol{name, type, slot, isConst, location};
     return slot;
 }
 

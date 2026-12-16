@@ -27,7 +27,7 @@ private:
     void errorAt(const Token& token, const std::string& message);
 
     std::unique_ptr<ast::BaseStmt> parseStatement();
-    std::unique_ptr<ast::BaseStmt> parseLet();
+    std::unique_ptr<ast::BaseStmt> parseLet(bool isConst = false);
     std::unique_ptr<ast::BaseStmt> parseImport();
     std::unique_ptr<ast::BaseStmt> parseReturn();
     std::unique_ptr<ast::BaseStmt> parseIf();
