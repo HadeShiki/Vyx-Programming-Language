@@ -157,6 +157,29 @@ struct FieldAccessExpr : BaseExpr {
     std::string resolvedElemType;
 };
 
+/* Static description of one variable captured by a function expression from
+   its enclosing scope.  `isLocal` true means the capture targets a local
+   register of the enclosing frame; false means it targets another upvalue
+   of the enclosing closure. */
+struct Capture {
+    int index = 0;
+    bool isLocal = true;
+    int regOrSlot = 0;
+};
+
+struct Parameter;
+
+/* Function expression (anonymous function).  Can capture variables from
+   enclosing scopes; the compiler rewrites those as upvalues and emits
+   Closure/GetUpvalue/SetUpvalue/CloseUpvalue/CallClosure opcodes. */
+struct FnExpr : BaseExpr {
+    std::vector<Parameter> parameters;
+    std::string returnAnnotation;
+    std::unique_ptr<BlockStmt> body;
+    std::vector<Capture> upvalues;   /* filled by sema analysis */
+    int resolvedFunction = -1;            /* index into module.functions */
+};
+
 struct EnumVariant {
     std::string name;
     int index = -1;

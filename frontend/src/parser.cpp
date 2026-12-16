@@ -702,6 +702,31 @@ std::unique_ptr<ast::BaseExpr> Parser::parsePrimary() {
         matchOrError(TokenKind::Rbracket, "expected ']' after array elements");
         return expr;
     }
+    case TokenKind::Fn: {
+        advance();
+        auto fn = std::make_unique<ast::FnExpr>();
+        fn->location = token.location;
+        matchOrError(TokenKind::LParen, "expected '(' after 'fn'");
+        if (!check(TokenKind::RParen)) {
+            while (true) {
+                Token paramName = matchOrError(TokenKind::Identifier, "expected a parameter name");
+                ast::Parameter parameter;
+                parameter.name = std::string(paramName.lexeme);
+                parameter.location = paramName.location;
+                if (match(TokenKind::Colon)) {
+                    parameter.annotation = parseTypeName();
+                }
+                fn->parameters.push_back(std::move(parameter));
+                if (!match(TokenKind::Comma)) break;
+            }
+        }
+        matchOrError(TokenKind::RParen, "expected ')' after parameters");
+        if (match(TokenKind::Colon)) {
+            fn->returnAnnotation = parseTypeName();
+        }
+        fn->body = parseBlock();
+        return fn;
+    }
     default:
         errorAt(token, "expected an expression");
         advance();
