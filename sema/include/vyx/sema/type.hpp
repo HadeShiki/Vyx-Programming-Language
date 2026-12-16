@@ -2,6 +2,8 @@
 
 #include <string>
 #include <string_view>
+#include <unordered_set>
+#include <vector>
 
 namespace vyx {
 
@@ -13,19 +15,31 @@ enum class TypeKind {
     Float,
     String,
     Void,
-    Function
+    Function,
+    Struct
 };
 
 struct Type {
     TypeKind kind = TypeKind::Unknown;
     std::string name;
 
-    bool operator==(const Type& other) const { return kind == other.kind; }
-    bool operator!=(const Type& other) const { return kind != other.kind; }
+    bool operator==(const Type& other) const { return kind == other.kind && name == other.name; }
+    bool operator!=(const Type& other) const { return !(*this == other); }
+};
+
+struct StructField {
+    std::string name;
+    Type type;
+    int index = -1;
+};
+
+struct StructType {
+    std::string name;
+    std::vector<StructField> fields;
 };
 
 Type typeFromName(std::string_view name);
-bool isKnownTypeName(std::string_view name);
+bool isKnownTypeName(std::string_view name, const std::unordered_set<std::string>& knownStructs = {});
 std::string typeName(TypeKind kind);
 std::string typeName(const Type& type);
 bool isNumeric(TypeKind kind);
