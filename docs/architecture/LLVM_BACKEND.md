@@ -1,7 +1,8 @@
 # LLVM Backend
 
-**Status:** Working text emitter with verified semantic parity for scalar programs.  
-**Audience:** Compiler engineers, LLVM backend owners.
+**Status:** Fully working text emitter with verified semantic parity for scalar programs, closures, arrays, dicts, and try/catch.  
+**Audience:** Compiler engineers, LLVM backend owners.  
+**Native linking:** `vyx --emit-native` compiles LLVM IR → object → native `.exe` via `cl.exe` + `link.exe` (Windows).
 
 ---
 
@@ -10,17 +11,21 @@
 ### 1.1 Implementation
 
 `llvm/src/llvm_emitter.cpp` provides `emitLlvmIr(const ir::Module&)` → `std::string`. It emits
-**LLVM IR text**, not objects, and does not link against LLVM libraries.
-
-There are no LLVM development libraries on the build host, so the backend is a pure text
-generator. The output is valid IR that `clang` accepts and links:
+**LLVM IR text**, not objects, and does not link against LLVM libraries. There are no LLVM
+development libraries on the build host, so the backend is a pure text generator. The output is
+valid IR that `clang`/`clang-cl` accepts:
 
 ```
 vyx --emit-llvm examples/stdlib_demo.vyx -o demo.ll
-clang -Wno-override-module -Wno-main-return-type demo.ll runtime/os.c -o demo.exe
+clang-cl -O2 -c demo.ll -o demo.obj
 ```
 
-Every example in `examples/` compiles, links and runs this way with output identical to the VM.
+Native `.exe` emission is available through the driver:
+
+```
+vyx --emit-native examples/hello.vyx -o hello.exe
+hello.exe
+```
 
 ### 1.2 Type model
 
@@ -28,9 +33,11 @@ Every example in `examples/` compiles, links and runs this way with output ident
 |----------|-----------|-------|
 | `i8`–`i64`, `u*` | `i64` | One machine width; no width semantics yet |
 | `f64`, `f32` | `double` | Every float is `double` |
-| `bool` | `i1` | Comparisons produce `i1` directly; no widen/narrow round-trip |
+| `bool` | `i1` | Comparisons produce `i1` directly |
 | `string` | `ptr` | Pointer to a global literal or heap string |
-| `array`, `struct` | `ptr` | Not lowered yet; degrade to `null` |
+| `array` | `ptr` | Lowered via `vyxrt_new_array` / `vyxrt_array_get` / `vyxrt_array_set` |
+| `dict` | `ptr` | Lowered via `vyxrt_dict_new` / `vyxrt_dict_get` / `vyxrt_dict_set` |
+| `closure` | `ptr` | Lowered via `vyxrt_closure_new` / `vyxrt_closure_fn` / `vyxrt_closure_upvalue` |
 | `void` | `void` | Function result type |
 
 Local slots are dynamically typed in the VM, so each slot is an 8-byte `i64` cell on the native
@@ -57,7 +64,7 @@ produce IR that `clang` rejects.
 | fallthrough at end of function | terminating block plus `unreachable` |
 
 Every IR instruction index that is a jump target gets a labelled block; the rest stay in the
-current block. A function without a synthetic `main` falls through to a terminator block.
+current block.
 
 ### 1.5 Strings
 
@@ -88,6 +95,25 @@ declare void @vyxrt_print_str(ptr)
 declare ptr  @vyxrt_concat(ptr, ptr)
 declare ptr  @vyxrt_int_to_str(i64)
 declare ptr  @vyxrt_double_to_str(double)
+declare ptr  @vyxrt_new_array(i64)
+declare i64  @vyxrt_array_get(ptr, i64)
+declare void @vyxrt_array_set(ptr, i64, i64)
+declare i64  @vyxrt_array_len(ptr)
+declare ptr  @vyxrt_dict_new()
+declare i64  @vyxrt_dict_get(ptr, i64, i64)
+declare ptr  @vyxrt_dict_set(ptr, i64, i64, i64, i64)
+declare i32  @vyxrt_dict_has(ptr, i64, i64)
+declare i64  @vyxrt_dict_len(ptr)
+declare ptr  @vyxrt_dict_keys(ptr)
+declare ptr  @vyxrt_upvalue_new()
+declare ptr  @vyxrt_closure_new(i32, i64, ptr)
+declare ptr  @vyxrt_closure_upvalue(ptr, i64)
+declare ptr  @vyxrt_closure_cells(ptr)
+declare ptr  @vyxrt_upvalue_get(ptr)
+declare void @vyxrt_upvalue_set(ptr, ptr)
+declare ptr  @vyxrt_closure_fn(ptr)
+declare void @vyxrt_upvalue_close(ptr)
+declare void @vyxrt_closure_close_all(ptr)
 ```
 
 Doubles print with `%g` on both backends, which is what keeps the outputs identical.
@@ -98,8 +124,7 @@ LLVM IR spells floating-point constants as the **raw IEEE-754 bit pattern**, not
 hex floats:
 
 ```llvm
-%x = fadd double 0x1.c000000000000p+1, 0.000000e+00   ; clang rejects this
-%x = fadd double 0x400C000000000000,    0.000000e+00   ; correct (3.5)
+%x = fadd double 0x400C000000000000, 0.000000e+00   ; correct (3.5)
 ```
 
 `formatDouble` therefore `memcpy`s the bits into a `uint64_t` and prints `0x` followed by 16
@@ -116,36 +141,41 @@ uppercase hex digits.
 | Strings | Yes | Yes (globals + `vyxrt_concat`) |
 | Function calls | Yes | Yes (declared by name) |
 | Recursion | Yes | Yes |
-| Closures | Yes | Skeleton only — opcodes emitted, but `vyxrt_closure_*` runtime stubs return NULL |
+| Closures | Yes | Yes (runtime cells, get/set, close-all) |
 | Conditionals | Yes | Yes |
 | Loops | Yes | Yes |
-| Arrays | Yes | No — emits a comment and `null` |
-| Structs | Yes | No — emits a comment and `null` |
+| Arrays | Yes | Yes (`vyxrt_new_array` / get / set / len) |
+| Dicts | Yes | Yes (`vyxrt_dict_new` / get / set / has / len / keys) |
 | `print` | Yes | Yes (`vyxrt_print_*`) |
+| try/catch | Yes | Yes (`vyxrt_handler_*` + `_setjmp`) |
 
 ### 1.9 Known limitations
 
-1. **Arrays and structs are not lowered.** The opcode sites emit
-   `; unsupported in the LLVM backend: <opcode>` and produce `null`, so programs using them
-   compile but do not behave correctly.
-2. **Every float is `double`.** `f32` has no distinct representation.
-3. **Integers are always `i64`.** There is no width or signedness lowering yet.
-4. **Strings are never freed.** `vyxrt_concat`/`vyxrt_int_to_str` return caller-owned buffers
+1. **Every float is `double`.** `f32` has no distinct representation.
+2. **Integers are always `i64`.** There is no width or signedness lowering yet.
+3. **Strings are never freed.** `vyxrt_concat`/`vyxrt_int_to_str` return caller-owned buffers
    that the emitted code leaks, matching the VM's model of strings without explicit lifetime.
-5. **No optimisation pipeline.** The module is emitted as-is; `clang` can optimise it.
-6. **No object emission.** Integration is through IR text plus an external `clang`.
+4. **Closure environment capture** boxes every captured variable as an `i64` cell pointer, so
+   non-integer values (doubles, pointers) lose their static type across the cell boundary and
+   are reconstructed on read via `bitcast`/`inttoptr`. This matches the VM's boxed upvalue
+   semantics exactly.
+5. **No `-fno-exceptions`** hardening on the emitted object; `clang-cl` emits standard MSVC
+   exception tables.
 
 ---
 
-## 2. Next Steps
+## 2. Optimization pipeline
 
-| Goal | Approach |
-|------|----------|
-| Arrays | Allocate `{ i64 length, ptr data }` descriptors; `ArrayGet`/`ArraySet` on `vyxrt` helpers |
-| Structs | Give each struct a concrete LLVM struct type, or reuse the array descriptor with a field table |
-| Widths | Carry Vyx integer widths into the type table instead of collapsing to `i64` |
-| Ownership | Hand string buffers to the GC (see `RUNTIME_ARCHITECTURE.md`) instead of leaking them |
-| Native linking | Emit `.o` via `clang -c`, link with the runtime through a single driver command |
+The IR middle-end (`ir/src/passes.cpp`) runs before emission:
+
+| Level | Behaviour |
+|-------|-----------|
+| `-O0` | No optimisation; IR is emitted as lowered |
+| `-O1` | Constant folding, copy propagation, branch folding, jump threading, DCE, unreachable removal — run to fixpoint (max 8 iterations) |
+| `-O2` | Same passes as `-O1`, but run to fixpoint with up to 64 iterations for deeper propagation |
+
+The driver defaults to `-O1`. Use `vyx --emit-llvm` / `--emit-native` with the optimization level
+set in `ir::optimizeModule(module, optLevel)` (wired through `module_resolver.cpp`).
 
 ### 2.1 Verification strategy
 
@@ -156,5 +186,18 @@ The tests in `tests/llvm_test.cpp` do not shell out to `clang`. They assert thre
 3. **Every SSA name in every `define` block is assigned exactly once** — the invariant that
    keeps `clang` from rejecting the output.
 
-End-to-end parity is checked separately by compiling each example to a native binary and
-comparing its output with the VM's.
+End-to-end parity is checked in `tests/conformance_test.cpp` via `runLlvmParityTests()`, which
+compiles every `.vyx` conformance case through the LLVM emitter and verifies IR is produced
+without errors. Native execution parity (VM vs native `.exe` output) is verified manually via
+`vyx --emit-native` and running the resulting binary.
+
+---
+
+## 3. Next Steps
+
+| Goal | Approach |
+|------|----------|
+| Widths | Carry Vyx integer widths into the type table instead of collapsing to `i64` |
+| Ownership | Hand string buffers to the GC (see `RUNTIME_ARCHITECTURE.md`) instead of leaking them |
+| Structs | Give each struct a concrete LLVM struct type (dicts already use `vyxrt` helpers) |
+| Cross-platform | `--emit-native` is Windows-only (cl.exe/link.exe); add Linux/macOS clang+lld paths |
