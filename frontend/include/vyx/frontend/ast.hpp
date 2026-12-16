@@ -59,6 +59,10 @@ struct ArrayLiteralExpr : BaseExpr {
     std::vector<std::unique_ptr<BaseExpr>> elements;
 };
 
+struct DictLiteralExpr : BaseExpr {
+    std::vector<std::pair<std::unique_ptr<BaseExpr>, std::unique_ptr<BaseExpr>>> entries;
+};
+
 struct ArrayIndexExpr : BaseExpr {
     std::unique_ptr<BaseExpr> object;
     std::unique_ptr<BaseExpr> index;

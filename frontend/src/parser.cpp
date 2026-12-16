@@ -702,6 +702,22 @@ std::unique_ptr<ast::BaseExpr> Parser::parsePrimary() {
         matchOrError(TokenKind::Rbracket, "expected ']' after array elements");
         return expr;
     }
+    case TokenKind::LBrace: {
+        advance();
+        auto expr = std::make_unique<ast::DictLiteralExpr>();
+        expr->location = token.location;
+        if (!check(TokenKind::RBrace)) {
+            while (true) {
+                auto key = parseExpression();
+                matchOrError(TokenKind::Colon, "expected ':' after dict key");
+                auto value = parseExpression();
+                expr->entries.push_back({std::move(key), std::move(value)});
+                if (!match(TokenKind::Comma)) break;
+            }
+        }
+        matchOrError(TokenKind::RBrace, "expected '}' after dict entries");
+        return expr;
+    }
     case TokenKind::Fn: {
         advance();
         auto fn = std::make_unique<ast::FnExpr>();

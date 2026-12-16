@@ -507,6 +507,24 @@ struct FunctionLowerer {
             }
             return dst;
         }
+        if (const auto* dictLit = dynamic_cast<const ast::DictLiteralExpr*>(&expr)) {
+            int dst = fresh();
+            ir::Inst newInst;
+            newInst.opcode = ir::Opcode::DictNew;
+            newInst.dst = dst;
+            emit(newInst);
+            for (auto& [key, value] : dictLit->entries) {
+                int keyReg = lowerExpr(*key);
+                int valueReg = lowerExpr(*value);
+                ir::Inst setInst;
+                setInst.opcode = ir::Opcode::DictSet;
+                setInst.src1 = dst;
+                setInst.src2 = keyReg;
+                setInst.dst = valueReg;
+                emit(setInst);
+            }
+            return dst;
+        }
         if (const auto* indexExpr = dynamic_cast<const ast::ArrayIndexExpr*>(&expr)) {
             int objectReg = lowerExpr(*indexExpr->object);
             int indexReg = lowerExpr(*indexExpr->index);

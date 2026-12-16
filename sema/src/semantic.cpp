@@ -791,6 +791,27 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
                         ? "array"
                         : elementType.name};
     }
+    if (auto* dictLit = dynamic_cast<ast::DictLiteralExpr*>(&expr)) {
+        Type keyType{TypeKind::Unknown, "auto"};
+        Type valueType{TypeKind::Unknown, "auto"};
+        for (auto& [key, value] : dictLit->entries) {
+            Type k = typeOf(*key, table);
+            Type v = typeOf(*value, table);
+            if (keyType.kind == TypeKind::Unknown) {
+                keyType = k;
+            } else if (k.kind != TypeKind::Unknown && k.kind != keyType.kind) {
+                diagnostics_.error(dictLit->location, "dict keys must all have the same type");
+                return Type{TypeKind::Unknown, "auto"};
+            }
+            if (valueType.kind == TypeKind::Unknown) {
+                valueType = v;
+            } else if (v.kind != TypeKind::Unknown && v.kind != valueType.kind) {
+                diagnostics_.error(dictLit->location, "dict values must all have the same type");
+                return Type{TypeKind::Unknown, "auto"};
+            }
+        }
+        return Type{TypeKind::Dict, "dict"};
+    }
     if (auto* indexExpr = dynamic_cast<ast::ArrayIndexExpr*>(&expr)) {
         Type objType = typeOf(*indexExpr->object, table);
         if (objType.kind == TypeKind::Dict) {

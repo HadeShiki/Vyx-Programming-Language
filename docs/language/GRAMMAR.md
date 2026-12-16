@@ -65,7 +65,9 @@ unary         ::= ('!' | '-') unary | call_expr
 call_expr     ::= primary (('(' argument_list? ')') | ('.' identifier) | ('[' expression ']'))*
 primary       ::= int_literal | float_literal | string_literal | 'true' | 'false' | 'nil'
                 | identifier | '(' expression ')' | '[' expression_list? ']'
+                | '{' dict_entry (',' dict_entry)* '}'
                 | 'fn' '(' parameter (',' parameter)* ')' block_stmt
+dict_entry    ::= expression ':' expression
 argument_list ::= expression (',' expression)*
 expression_list ::= expression (',' expression)*
 ```
@@ -76,7 +78,6 @@ expression_list ::= expression (',' expression)*
 - `union`, `type` alias
 - `const`, `var`, `match`
 - `await`, `async`, `yield`
-- Dictionary literal syntax (`{...}` as expressions)
 - `try`/`catch`/`throw`
 - Type annotations on anything other than `let` initializers, parameters, and function returns
 

@@ -1,0 +1,8 @@
+let d = {"a": 1, "b": 2, "c": 3};
+print(d["a"]);
+print(d["b"]);
+d["c"] = 30;
+print(len(d));
+print(d["c"]);
+let e = {};
+print(len(e));
