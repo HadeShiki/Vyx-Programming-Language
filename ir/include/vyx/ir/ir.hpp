@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <utility>
 #include <variant>
@@ -17,6 +18,39 @@ struct Constant;
 using GCHandle = uint32_t;
 static constexpr GCHandle kNullHandle = 0;
 
+/* Upvalue cell: a shared, heap-allocated box that lets a closure read and
+   write a variable captured from an enclosing scope.  While the creating
+   frame is alive, `ref` points into that frame's register array; when the
+   frame returns, the cell is closed and `ref` is redirected to
+   `closedValue`.  Multiple closures can share the same cell via
+   shared_ptr, so the cell outlives any single frame. */
+struct UpvalueCell {
+    Constant* ref = nullptr;        /* points into a frame's register array (open) or null (closed) */
+    bool closed = false;
+    Constant* closedValue = nullptr;/* heap-allocated copy of the value when closed */
+    ~UpvalueCell();
+};
+
+using UpvalueCellPtr = std::shared_ptr<UpvalueCell>;
+
+/* First-class closure value: a function index plus the upvalue cells it
+   closes over.  Stored in a register like any other value. */
+struct ClosureValue {
+    int fnIndex = -1;
+    std::vector<UpvalueCellPtr> upvalues;
+    bool operator==(const ClosureValue&) const = default;
+};
+
+/* Static description of one upvalue captured by a function from its
+   enclosing scope.  `isLocal` true means the capture targets a local
+   register of the enclosing frame; false means it targets another
+   upvalue of the enclosing closure. */
+struct Upvalue {
+    int index = 0;          /* upvalue slot index within the enclosing closure */
+    bool isLocal = true;    /* true: capture a local register; false: capture an upvalue from the parent closure */
+    int regOrSlot = 0;      /* register index (isLocal) or parent upvalue index (!isLocal) */
+};
+
 struct ArrayValue {
     std::vector<GCHandle> elements;  /* GC handles to element Constants */
     bool operator==(const ArrayValue&) const = default;
@@ -27,8 +61,8 @@ struct DictValue {
     bool operator==(const DictValue&) const = default;
 };
 
-struct Constant : std::variant<std::monostate, bool, std::int64_t, double, std::string, ArrayValue, DictValue> {
-    using Base = std::variant<std::monostate, bool, std::int64_t, double, std::string, ArrayValue, DictValue>;
+struct Constant : std::variant<std::monostate, bool, std::int64_t, double, std::string, ClosureValue, ArrayValue, DictValue> {
+    using Base = std::variant<std::monostate, bool, std::int64_t, double, std::string, ClosureValue, ArrayValue, DictValue>;
     using Base::Base;
     using Base::operator=;
     Constant(const Constant&) = default;
@@ -97,7 +131,12 @@ enum class Opcode {
     ReadFile,
     WriteFile,
     Move,
-    Return
+    Return,
+    Closure,
+    GetUpvalue,
+    SetUpvalue,
+    CloseUpvalue,
+    CallClosure
 };
 
 struct Inst {
@@ -116,6 +155,7 @@ struct Function {
     std::string name;
     int paramCount = 0;
     int localCount = 0;
+    std::vector<Upvalue> upvalues;  /* upvalues this function captures from enclosing scopes */
     std::vector<Inst> code;
 };
 

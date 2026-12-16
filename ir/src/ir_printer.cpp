@@ -5,6 +5,10 @@
 
 namespace vyx::ir {
 
+UpvalueCell::~UpvalueCell() {
+    delete closedValue;
+}
+
 const char* opcodeName(Opcode opcode) {
     switch (opcode) {
     case Opcode::Constant: return "const";
@@ -60,6 +64,11 @@ const char* opcodeName(Opcode opcode) {
     case Opcode::WriteFile: return "writefile";
     case Opcode::Move: return "move";
     case Opcode::Return: return "ret";
+    case Opcode::Closure: return "closure";
+    case Opcode::GetUpvalue: return "getupvalue";
+    case Opcode::SetUpvalue: return "setupvalue";
+    case Opcode::CloseUpvalue: return "closeupvalue";
+    case Opcode::CallClosure: return "callclosure";
     }
     return "?";
 }

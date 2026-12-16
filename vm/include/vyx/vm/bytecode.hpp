@@ -63,7 +63,12 @@ enum class Op : std::uint8_t {
     LoadError = 52,
     ExitCall = 53,
     ReadFile = 54,
-    WriteFile = 55
+    WriteFile = 55,
+    Closure = 60,
+    GetUpvalue = 61,
+    SetUpvalue = 62,
+    CloseUpvalue = 63,
+    CallClosure = 64
 };
 
 struct Inst {
@@ -78,6 +83,7 @@ struct Proto {
     std::int32_t paramCount = 0;
     std::int32_t localCount = 0;
     std::int32_t regCount = 0;
+    std::vector<ir::Upvalue> upvalues;   /* upvalues this proto captures from its enclosing closure */
     std::vector<ir::Constant> constants;
     std::vector<Inst> code;
 };

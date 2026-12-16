@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -23,6 +24,9 @@ struct Frame {
     std::vector<ir::Constant> regs;
     std::vector<ir::Constant> stack;
     int returnReg = -1;
+    /* Upvalue cells owned by this frame's closure.  shared_ptr lets the
+       cells outlive the frame when a closure escapes. */
+    std::vector<ir::UpvalueCellPtr> upvalues;
 };
 
 namespace {
@@ -47,6 +51,7 @@ bool isTruthy(const Value& value) {
     if (std::holds_alternative<double>(value)) return std::get<double>(value) != 0.0;
     if (std::holds_alternative<ir::ArrayValue>(value)) return true;
     if (std::holds_alternative<ir::DictValue>(value)) return true;
+    if (std::holds_alternative<ir::ClosureValue>(value)) return true;
     return !std::get<std::string>(value).empty();
 }
 
@@ -175,6 +180,13 @@ void appendValue(VyxGC* gc, const Value& value, std::string& out, int depth) {
             else appendValue(gc, *element, out, depth + 1);
         }
         out.push_back('}');
+    } else if (std::holds_alternative<ir::ClosureValue>(value)) {
+        const auto& cv = std::get<ir::ClosureValue>(value);
+        out.append("<closure fn=");
+        appendInt(out, cv.fnIndex);
+        out.append(" upvalues=");
+        appendInt(out, static_cast<std::int64_t>(cv.upvalues.size()));
+        out.push_back('>');
     } else {
         const auto& arr = std::get<ir::ArrayValue>(value);
         if (depth >= kMaxFormatDepth) {
@@ -203,6 +215,14 @@ void pushReachable(const Value& value, std::vector<ir::GCHandle>& work) {
         for (const auto& [kh, vh] : std::get<ir::DictValue>(value).entries) {
             if (kh != ir::kNullHandle) work.push_back(kh);
             if (vh != ir::kNullHandle) work.push_back(vh);
+        }
+        return;
+    }
+    if (std::holds_alternative<ir::ClosureValue>(value)) {
+        const auto& cv = std::get<ir::ClosureValue>(value);
+        for (const auto& cell : cv.upvalues) {
+            if (cell->closed && cell->closedValue) pushReachable(*cell->closedValue, work);
+            if (!cell->closed && cell->ref) pushReachable(*cell->ref, work);
         }
         return;
     }
@@ -284,7 +304,8 @@ std::int64_t utf8IndexOf(const std::string& s, const std::string& needle) {
 
 bool dictKeyHashable(const Value& key) {
     return !std::holds_alternative<ir::ArrayValue>(key) &&
-           !std::holds_alternative<ir::DictValue>(key);
+           !std::holds_alternative<ir::DictValue>(key) &&
+           !std::holds_alternative<ir::ClosureValue>(key);
 }
 
 bool dictStoreValue(VyxGC* gc, Value& dictVal, const Value& key, const Value& value) {
@@ -338,6 +359,12 @@ void Vm::collectGarbage(std::vector<Frame>& frames,
         for (const Value& value : frame.locals) pushReachable(value, mark_stack_);
         for (const Value& value : frame.regs) pushReachable(value, mark_stack_);
         for (const Value& value : frame.stack) pushReachable(value, mark_stack_);
+        /* Upvalue cells may hold closedValue copies that are not in any
+           register; mark them so their inner GC handles stay alive. */
+        for (const ir::UpvalueCellPtr& cell : frame.upvalues) {
+            if (cell->closed && cell->closedValue) pushReachable(*cell->closedValue, mark_stack_);
+            if (!cell->closed && cell->ref) pushReachable(*cell->ref, mark_stack_);
+        }
     }
     for (const Proto& proto : functions) {
         for (const Value& value : proto.constants) pushReachable(value, mark_stack_);
@@ -386,7 +413,8 @@ bool Vm::runSession(const BytecodeModule& module,
     std::vector<Frame> frames;
     frames.reserve(16);
 
-    auto pushFrame = [&](int fnIndex, std::vector<Value> args, int returnReg) -> bool {
+    auto pushFrame = [&](int fnIndex, std::vector<Value> args, int returnReg,
+                         std::vector<ir::UpvalueCellPtr> upvalues = {}) -> bool {
         if (fnIndex < 0 || fnIndex >= static_cast<int>(module.functions.size())) return false;
         const Proto& proto = module.functions[static_cast<std::size_t>(fnIndex)];
         Frame frame;
@@ -400,6 +428,7 @@ bool Vm::runSession(const BytecodeModule& module,
             frame.locals[i] = std::move(args[i]);
         }
         frame.returnReg = returnReg;
+        frame.upvalues = std::move(upvalues);
         frames.push_back(std::move(frame));
         return true;
     };
@@ -835,6 +864,104 @@ bool Vm::runSession(const BytecodeModule& module,
             break;
         }
 
+        case Op::Closure: {
+            const int fnIndex = inst.b;
+            if (fnIndex < 0 || fnIndex >= static_cast<int>(module.functions.size())) {
+                return runtimeError("invalid closure target");
+            }
+            const Proto& proto = module.functions[static_cast<std::size_t>(fnIndex)];
+            ir::ClosureValue cv;
+            cv.fnIndex = fnIndex;
+            cv.upvalues.reserve(proto.upvalues.size());
+            for (const ir::Upvalue& desc : proto.upvalues) {
+                ir::UpvalueCellPtr cell = std::make_shared<ir::UpvalueCell>();
+                if (desc.isLocal) {
+                    cell->ref = &frame.regs[static_cast<std::size_t>(desc.regOrSlot)];
+                } else {
+                    if (static_cast<std::size_t>(desc.regOrSlot) < frame.upvalues.size()) {
+                        cell = frame.upvalues[static_cast<std::size_t>(desc.regOrSlot)];
+                    } else {
+                        return runtimeError("invalid upvalue reference");
+                    }
+                }
+                cv.upvalues.push_back(cell);
+                frame.upvalues.push_back(cell);
+            }
+            regAtUnchecked(frame, inst.a) = ir::Constant(std::move(cv));
+            break;
+        }
+
+        case Op::GetUpvalue: {
+            const std::size_t idx = static_cast<std::size_t>(inst.b);
+            if (idx >= frame.upvalues.size()) {
+                return runtimeError("upvalue index out of range");
+            }
+            const ir::UpvalueCellPtr& cell = frame.upvalues[idx];
+            if (cell->closed) {
+                regAtUnchecked(frame, inst.a) =
+                    cell->closedValue ? *cell->closedValue : Value{std::monostate{}};
+            } else if (cell->ref) {
+                regAtUnchecked(frame, inst.a) = *cell->ref;
+            } else {
+                regAtUnchecked(frame, inst.a) = Value{std::monostate{}};
+            }
+            break;
+        }
+
+        case Op::SetUpvalue: {
+            const std::size_t idx = static_cast<std::size_t>(inst.a);
+            if (idx >= frame.upvalues.size()) {
+                return runtimeError("upvalue index out of range");
+            }
+            const ir::UpvalueCellPtr& cell = frame.upvalues[idx];
+            const Value& val = regAtUnchecked(frame, inst.b);
+            if (cell->closed) {
+                if (cell->closedValue) *cell->closedValue = val;
+                else cell->closedValue = new Value(val);
+            } else if (cell->ref) {
+                *cell->ref = val;
+            }
+            break;
+        }
+
+        case Op::CloseUpvalue: {
+            for (ir::UpvalueCellPtr& cell : frame.upvalues) {
+                if (!cell->closed && cell->ref) {
+                    cell->closedValue = new Value(*cell->ref);
+                    cell->closed = true;
+                    cell->ref = nullptr;
+                }
+            }
+            break;
+        }
+
+        case Op::CallClosure: {
+            const Value& closureVal = regAtUnchecked(frame, inst.b);
+            if (!std::holds_alternative<ir::ClosureValue>(closureVal)) {
+                return runtimeError("call on non-closure value");
+            }
+            const ir::ClosureValue& cv = std::get<ir::ClosureValue>(closureVal);
+            const int fnIndex = cv.fnIndex;
+            if (fnIndex < 0 || fnIndex >= static_cast<int>(module.functions.size())) {
+                return runtimeError("invalid closure function");
+            }
+            const int argc = inst.c;
+            if (argc < 0 || frame.stack.size() < static_cast<std::size_t>(argc)) {
+                return runtimeError("stack underflow in call");
+            }
+            if (frames.size() >= 8192) {
+                return runtimeError("call stack overflow");
+            }
+            std::vector<Value> args;
+            args.reserve(static_cast<std::size_t>(argc));
+            const std::size_t base = frame.stack.size() - static_cast<std::size_t>(argc);
+            for (int i = 0; i < argc; ++i) args.push_back(std::move(frame.stack[base + static_cast<std::size_t>(i)]));
+            frame.stack.resize(base);
+            const int dst = inst.a;
+            if (!pushFrame(fnIndex, std::move(args), dst, cv.upvalues)) return runtimeError("invalid closure call");
+            break;
+        }
+
         case Op::Move:
             regAtUnchecked(frame, inst.a) = regAtUnchecked(frame, inst.b);
             break;
@@ -1030,6 +1157,15 @@ bool Vm::runSession(const BytecodeModule& module,
         }
 
         case Op::Return: {
+            /* Close upvalues that point into this frame's registers so
+               closures that escape keep seeing the captured values. */
+            for (ir::UpvalueCellPtr& cell : frame.upvalues) {
+                if (!cell->closed && cell->ref) {
+                    cell->closedValue = new Value(*cell->ref);
+                    cell->closed = true;
+                    cell->ref = nullptr;
+                }
+            }
             Value result = inst.a >= 0 ? regAtUnchecked(frame, inst.a) : Value{std::monostate{}};
             const int dst = frame.returnReg;
             if (frames.size() == 1 && finalLocals) *finalLocals = frame.locals;
