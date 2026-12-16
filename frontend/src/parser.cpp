@@ -323,6 +323,41 @@ std::unique_ptr<ast::BaseStmt> Parser::parseStatement() {
         match(TokenKind::Semi);
         return stmt;
     }
+    if (check(TokenKind::Identifier)) {
+        auto target = parseExpression();
+        const SourceLocation targetLocation = target->location;
+        if (match(TokenKind::Equal)) {
+            auto value = parseExpression();
+            match(TokenKind::Semi);
+            if (auto* index = dynamic_cast<ast::ArrayIndexExpr*>(target.get())) {
+                auto stmt = std::make_unique<ast::ArrayAssignStmt>();
+                stmt->location = targetLocation;
+                stmt->object = std::move(index->object);
+                stmt->index = std::move(index->index);
+                stmt->value = std::move(value);
+                return stmt;
+            }
+            if (auto* field = dynamic_cast<ast::FieldAccessExpr*>(target.get())) {
+                auto stmt = std::make_unique<ast::FieldAssignStmt>();
+                stmt->location = targetLocation;
+                stmt->object = std::move(field->object);
+                stmt->field = field->field;
+                stmt->fieldLocation = field->fieldLocation;
+                stmt->value = std::move(value);
+                return stmt;
+            }
+            diagnostics_.error(targetLocation, "invalid assignment target");
+            auto stmt = std::make_unique<ast::ExprStmt>();
+            stmt->location = targetLocation;
+            stmt->expression = std::move(value);
+            return stmt;
+        }
+        auto stmt = std::make_unique<ast::ExprStmt>();
+        stmt->location = targetLocation;
+        stmt->expression = std::move(target);
+        match(TokenKind::Semi);
+        return stmt;
+    }
     auto stmt = std::make_unique<ast::ExprStmt>();
     stmt->location = peek().location;
     stmt->expression = parseExpression();
@@ -433,26 +468,28 @@ std::unique_ptr<ast::BaseExpr> Parser::parseUnary() {
 std::unique_ptr<ast::BaseExpr> Parser::parseCall() {
     auto expr = parsePrimary();
 
-    // Handle field access: obj.field (chainable)
-    while (match(TokenKind::Dot)) {
-        Token fieldToken = advance();
-        auto access = std::make_unique<ast::FieldAccessExpr>();
-        access->location = fieldToken.location;
-        access->object = std::move(expr);
-        access->field = std::string(fieldToken.lexeme);
-        access->fieldLocation = fieldToken.location;
-        expr = std::move(access);
-    }
-
-    // Handle array index access: obj[index] (chainable)
-    while (match(TokenKind::Lbracket)) {
-        Token bracketToken = previous();
-        auto indexExpr = std::make_unique<ast::ArrayIndexExpr>();
-        indexExpr->location = bracketToken.location;
-        indexExpr->object = std::move(expr);
-        indexExpr->index = parseExpression();
-        matchOrError(TokenKind::Rbracket, "expected ']' after array index");
-        expr = std::move(indexExpr);
+    for (;;) {
+        if (match(TokenKind::Dot)) {
+            Token fieldToken = advance();
+            auto access = std::make_unique<ast::FieldAccessExpr>();
+            access->location = fieldToken.location;
+            access->object = std::move(expr);
+            access->field = std::string(fieldToken.lexeme);
+            access->fieldLocation = fieldToken.location;
+            expr = std::move(access);
+            continue;
+        }
+        if (match(TokenKind::Lbracket)) {
+            Token bracketToken = previous();
+            auto indexExpr = std::make_unique<ast::ArrayIndexExpr>();
+            indexExpr->location = bracketToken.location;
+            indexExpr->object = std::move(expr);
+            indexExpr->index = parseExpression();
+            matchOrError(TokenKind::Rbracket, "expected ']' after array index");
+            expr = std::move(indexExpr);
+            continue;
+        }
+        break;
     }
 
     // Handle function call: identifier(args)

@@ -765,38 +765,49 @@ private:
         }
 
         case ir::Opcode::ArrayGet: {
+            const std::string arr =
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Arr);
             const std::string cell = fresh();
-            out_ << "  " << cell << " = call i64 @vyxrt_array_get(ptr " << reg(inst.src1)
+            out_ << "  " << cell << " = call i64 @vyxrt_array_get(ptr " << arr
                  << ", i64 " << reg(inst.src2) << ")\n";
             unboxInto(dst, cell, dstType);
             break;
         }
 
         case ir::Opcode::ArraySet: {
+            const std::string arr =
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Arr);
             const std::string cell = box(reg(inst.dst), typeOf(inst.dst));
-            out_ << "  call void @vyxrt_array_set(ptr " << reg(inst.src1)
+            out_ << "  call void @vyxrt_array_set(ptr " << arr
                  << ", i64 " << reg(inst.src2) << ", i64 " << cell << ")\n";
             break;
         }
 
         case ir::Opcode::GetField: {
+            const std::string arr =
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Arr);
             const std::string cell = fresh();
-            out_ << "  " << cell << " = call i64 @vyxrt_array_get(ptr " << reg(inst.src1)
+            out_ << "  " << cell << " = call i64 @vyxrt_array_get(ptr " << arr
                  << ", i64 " << inst.imm << ")\n";
             unboxInto(dst, cell, dstType);
             break;
         }
 
         case ir::Opcode::SetField: {
+            const std::string arr =
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Arr);
             const std::string cell = box(reg(inst.dst), typeOf(inst.dst));
-            out_ << "  call void @vyxrt_array_set(ptr " << reg(inst.src1)
+            out_ << "  call void @vyxrt_array_set(ptr " << arr
                  << ", i64 " << inst.imm << ", i64 " << cell << ")\n";
             break;
         }
 
-        case ir::Opcode::ArrayLen:
-            out_ << "  " << dst << " = call i64 @vyxrt_array_len(ptr " << reg(inst.src1) << ")\n";
+        case ir::Opcode::ArrayLen: {
+            const std::string arr =
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Arr);
+            out_ << "  " << dst << " = call i64 @vyxrt_array_len(ptr " << arr << ")\n";
             break;
+        }
 
         case ir::Opcode::Jump:
             out_ << "  br label %" << blockLabel(static_cast<std::size_t>(std::max(0, inst.imm)))

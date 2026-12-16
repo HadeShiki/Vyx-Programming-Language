@@ -245,6 +245,18 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
         }
         return;
     }
+    if (auto* arrayAssign = dynamic_cast<ast::ArrayAssignStmt*>(&stmt)) {
+        Type objType = typeOf(*arrayAssign->object, table);
+        if (objType.kind != TypeKind::Unknown && objType.kind != TypeKind::Array) {
+            diagnostics_.error(arrayAssign->location, "index assignment on non-array value");
+        }
+        Type idxType = typeOf(*arrayAssign->index, table);
+        if (!isNumeric(idxType.kind) && idxType.kind != TypeKind::Unknown) {
+            diagnostics_.error(arrayAssign->index->location, "array index must be numeric");
+        }
+        (void)typeOf(*arrayAssign->value, table);
+        return;
+    }
     if (auto* brk = dynamic_cast<ast::BreakStmt*>(&stmt)) {
         if (!inLoop) diagnostics_.error(brk->location, "'break' outside a loop");
         return;

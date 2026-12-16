@@ -145,6 +145,12 @@ struct FieldAssignStmt : BaseStmt {
     int resolvedFieldIndex = -1;
 };
 
+struct ArrayAssignStmt : BaseStmt {
+    std::unique_ptr<BaseExpr> object;
+    std::unique_ptr<BaseExpr> index;
+    std::unique_ptr<BaseExpr> value;
+};
+
 struct ImportStmt : BaseStmt {
     std::string path;
     SourceLocation pathLocation;

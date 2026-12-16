@@ -176,6 +176,41 @@ struct FunctionLowerer {
         return dst;
     }
 
+    void storeBack(const ast::BaseExpr& target, int valueReg) {
+        if (const auto* ident = dynamic_cast<const ast::IdentifierExpr*>(&target)) {
+            if (ident->resolvedSlot >= 0) {
+                ir::Inst store;
+                store.opcode = ir::Opcode::Store;
+                store.src1 = valueReg;
+                store.src2 = ident->resolvedSlot;
+                emit(store);
+            }
+            return;
+        }
+        if (const auto* field = dynamic_cast<const ast::FieldAccessExpr*>(&target)) {
+            int parentReg = lowerExpr(*field->object);
+            ir::Inst inst;
+            inst.opcode = ir::Opcode::SetField;
+            inst.src1 = parentReg;
+            inst.imm = field->resolvedFieldIndex;
+            inst.dst = valueReg;
+            emit(inst);
+            storeBack(*field->object, parentReg);
+            return;
+        }
+        if (const auto* index = dynamic_cast<const ast::ArrayIndexExpr*>(&target)) {
+            int parentReg = lowerExpr(*index->object);
+            int idxReg = lowerExpr(*index->index);
+            ir::Inst inst;
+            inst.opcode = ir::Opcode::ArraySet;
+            inst.src1 = parentReg;
+            inst.src2 = idxReg;
+            inst.dst = valueReg;
+            emit(inst);
+            storeBack(*index->object, parentReg);
+        }
+    }
+
     void lowerStmt(const ast::BaseStmt& stmt) {
         if (const auto* letStmt = dynamic_cast<const ast::LetStmt*>(&stmt)) {
             int value;
@@ -226,17 +261,20 @@ struct FunctionLowerer {
             inst.imm = fieldAssign->resolvedFieldIndex;
             inst.dst = valueReg;
             emit(inst);
-            /* A plain identifier lowers to a Load, i.e. a copy of the local's
-               value. Write the mutated struct back so the assignment sticks. */
-            if (const auto* ident = dynamic_cast<const ast::IdentifierExpr*>(fieldAssign->object.get())) {
-                if (ident->resolvedSlot >= 0) {
-                    ir::Inst store;
-                    store.opcode = ir::Opcode::Store;
-                    store.src1 = objectReg;
-                    store.src2 = ident->resolvedSlot;
-                    emit(store);
-                }
-            }
+            storeBack(*fieldAssign->object, objectReg);
+            return;
+        }
+        if (const auto* arrayAssign = dynamic_cast<const ast::ArrayAssignStmt*>(&stmt)) {
+            int objectReg = lowerExpr(*arrayAssign->object);
+            int indexReg = lowerExpr(*arrayAssign->index);
+            int valueReg = lowerExpr(*arrayAssign->value);
+            ir::Inst inst;
+            inst.opcode = ir::Opcode::ArraySet;
+            inst.src1 = objectReg;
+            inst.src2 = indexReg;
+            inst.dst = valueReg;
+            emit(inst);
+            storeBack(*arrayAssign->object, objectReg);
             return;
         }
         if (const auto* structDecl = dynamic_cast<const ast::StructDecl*>(&stmt)) {
