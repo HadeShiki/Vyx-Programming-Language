@@ -70,6 +70,19 @@ void testVmForLoop() {
     assert(vm.run(bytecode, error));
 }
 
+void testVmStruct() {
+    vyx::SourceBuffer source("test.vyx", "");
+    vyx::DiagnosticEngine diagnostics(&source);
+    auto module = parseSource("struct Point { x: i32, y: i32; }\nlet p: Point;\np.x = 10;\np.y = 20;\nprint(p.x);\nprint(p.y);", source, diagnostics);
+    vyx::SemanticAnalyzer analyzer(diagnostics);
+    assert(analyzer.analyze(module));
+    auto irModule = vyx::lowerToIr(module);
+    auto bytecode = vyx::emitBytecode(irModule);
+    vyx::vm::Vm vm;
+    std::string error;
+    assert(vm.run(bytecode, error));
+}
+
 void testBundleRoundTrip() {
     vyx::SourceBuffer source("test.vyx", "");
     vyx::DiagnosticEngine diagnostics(&source);
@@ -101,6 +114,7 @@ int main() {
     testVmRun();
     testVmWhileLoop();
     testVmForLoop();
+    testVmStruct();
     testBundleRoundTrip();
     std::cout << "all tests passed\n";
     return 0;

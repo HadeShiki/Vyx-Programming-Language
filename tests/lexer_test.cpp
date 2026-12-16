@@ -72,6 +72,19 @@ void testLoopKeywords() {
     assert(!diagnostics.hasErrors());
 }
 
+void testStructKeyword() {
+    vyx::SourceBuffer source("t.vyx", "struct Point;");
+    vyx::DiagnosticEngine diagnostics(&source);
+    vyx::Lexer lexer(source, diagnostics);
+    auto tokens = lexer.scanAll();
+    assert(tokens[0].kind == vyx::TokenKind::Struct);
+    assert(tokens[1].kind == vyx::TokenKind::Identifier);
+    assert(tokens[1].lexeme == "Point");
+    assert(tokens[2].kind == vyx::TokenKind::Semi);
+    assert(tokens[3].kind == vyx::TokenKind::End);
+    assert(!diagnostics.hasErrors());
+}
+
 void testComments() {
     vyx::SourceBuffer source("t.vyx", "let x = 1; // line comment\nlet y = 2; /* block */;");
     vyx::DiagnosticEngine diagnostics(&source);
@@ -90,5 +103,6 @@ void runLexerTests() {
     testStringLiteral();
     testOperators();
     testLoopKeywords();
+    testStructKeyword();
     testComments();
 }

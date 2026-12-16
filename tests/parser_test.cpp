@@ -65,6 +65,28 @@ void testBreakContinue() {
     assert(dynamic_cast<vyx::ast::ContinueStmt*>(whileStmt->body->statements[1].get()) != nullptr);
 }
 
+void testStructDecl() {
+    auto module = parseSource("struct Point { x: i32, y: i32; };");
+    assert(module.statements.size() == 1);
+    auto* structDecl = dynamic_cast<vyx::ast::StructDecl*>(module.statements[0].get());
+    assert(structDecl != nullptr);
+    assert(structDecl->name == "Point");
+    assert(structDecl->fields.size() == 2);
+    assert(structDecl->fields[0].name == "x");
+    assert(structDecl->fields[1].name == "y");
+}
+
+void testFieldAccess() {
+    auto module = parseSource("let p: Point; p.x = 10; print(p.x);");
+    assert(module.statements.size() == 3);
+    auto* fieldAssign = dynamic_cast<vyx::ast::FieldAssignStmt*>(module.statements[1].get());
+    assert(fieldAssign != nullptr);
+    assert(fieldAssign->field == "x");
+    auto* fieldAccess = dynamic_cast<vyx::ast::FieldAccessExpr*>(module.statements[2].get());
+    assert(fieldAccess != nullptr);
+    assert(fieldAccess->field == "x");
+}
+
 }
 
 void runParserTests() {
@@ -74,4 +96,6 @@ void runParserTests() {
     testWhile();
     testFor();
     testBreakContinue();
+    testStructDecl();
+    testFieldAccess();
 }
