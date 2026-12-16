@@ -41,6 +41,11 @@ const char* tokenKindName(TokenKind kind) {
     case TokenKind::Gt: return ">";
     case TokenKind::LtEqual: return "<=";
     case TokenKind::GtEqual: return ">=";
+    case TokenKind::PlusEqual: return "+=";
+    case TokenKind::MinusEqual: return "-=";
+    case TokenKind::StarEqual: return "*=";
+    case TokenKind::SlashEqual: return "/=";
+    case TokenKind::PercentEqual: return "%=";
     case TokenKind::Plus: return "+";
     case TokenKind::Minus: return "-";
     case TokenKind::Star: return "*";

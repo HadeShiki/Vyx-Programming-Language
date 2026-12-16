@@ -324,11 +324,42 @@ std::unique_ptr<ast::BaseStmt> Parser::parseStatement() {
         return stmt;
     }
     if (check(TokenKind::Identifier)) {
+        const std::size_t targetStart = current_;
         auto target = parseExpression();
         const SourceLocation targetLocation = target->location;
-        if (match(TokenKind::Equal)) {
-            auto value = parseExpression();
+        const char* compoundOp = nullptr;
+        switch (peek().kind) {
+        case TokenKind::PlusEqual: compoundOp = "+"; break;
+        case TokenKind::MinusEqual: compoundOp = "-"; break;
+        case TokenKind::StarEqual: compoundOp = "*"; break;
+        case TokenKind::SlashEqual: compoundOp = "/"; break;
+        case TokenKind::PercentEqual: compoundOp = "%"; break;
+        default: break;
+        }
+        if (match(TokenKind::Equal) || compoundOp) {
+            std::unique_ptr<ast::BaseExpr> value;
+            if (compoundOp) {
+                current_ = targetStart;
+                auto readTarget = parseExpression();
+                advance();
+                auto combined = std::make_unique<ast::BinaryExpr>();
+                combined->location = targetLocation;
+                combined->op = compoundOp;
+                combined->left = std::move(readTarget);
+                combined->right = parseExpression();
+                value = std::move(combined);
+            } else {
+                value = parseExpression();
+            }
             match(TokenKind::Semi);
+            if (auto* ident = dynamic_cast<ast::IdentifierExpr*>(target.get())) {
+                auto stmt = std::make_unique<ast::AssignStmt>();
+                stmt->location = targetLocation;
+                stmt->name = ident->name;
+                stmt->nameLocation = ident->location;
+                stmt->value = std::move(value);
+                return stmt;
+            }
             if (auto* index = dynamic_cast<ast::ArrayIndexExpr*>(target.get())) {
                 auto stmt = std::make_unique<ast::ArrayAssignStmt>();
                 stmt->location = targetLocation;

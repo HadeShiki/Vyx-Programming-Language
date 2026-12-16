@@ -141,12 +141,12 @@ std::vector<Token> Lexer::scanAll() {
         case ';': tokens.push_back(makeToken(TokenKind::Semi, start)); break;
         case ',': tokens.push_back(makeToken(TokenKind::Comma, start)); break;
         case ':': tokens.push_back(makeToken(TokenKind::Colon, start)); break;
-        case '+': tokens.push_back(makeToken(TokenKind::Plus, start)); break;
-        case '-': tokens.push_back(makeToken(TokenKind::Minus, start)); break;
-        case '*': tokens.push_back(makeToken(TokenKind::Star, start)); break;
-        case '%': tokens.push_back(makeToken(TokenKind::Percent, start)); break;
+        case '+': tokens.push_back(makeToken(match('=') ? TokenKind::PlusEqual : TokenKind::Plus, start)); break;
+        case '-': tokens.push_back(makeToken(match('=') ? TokenKind::MinusEqual : TokenKind::Minus, start)); break;
+        case '*': tokens.push_back(makeToken(match('=') ? TokenKind::StarEqual : TokenKind::Star, start)); break;
+        case '%': tokens.push_back(makeToken(match('=') ? TokenKind::PercentEqual : TokenKind::Percent, start)); break;
         case '.': tokens.push_back(makeToken(TokenKind::Dot, start)); break;
-        case '/': tokens.push_back(makeToken(TokenKind::Slash, start)); break;
+        case '/': tokens.push_back(makeToken(match('=') ? TokenKind::SlashEqual : TokenKind::Slash, start)); break;
         case '=': tokens.push_back(makeToken(match('=') ? TokenKind::EqualEqual : TokenKind::Equal, start)); break;
         case '!': tokens.push_back(makeToken(match('=') ? TokenKind::BangEqual : TokenKind::Bang, start)); break;
         case '<': tokens.push_back(makeToken(match('=') ? TokenKind::LtEqual : TokenKind::Lt, start)); break;
