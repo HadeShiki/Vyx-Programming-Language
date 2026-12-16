@@ -156,6 +156,11 @@ ModuleTypes inferTypes(const ir::Module& module) {
                         inferred = entry.slots[static_cast<std::size_t>(inst.src1)];
                     }
                     break;
+                case ir::Opcode::Move:
+                    if (inst.src1 >= 0 && inst.src1 < static_cast<int>(entry.regs.size())) {
+                        inferred = entry.regs[static_cast<std::size_t>(inst.src1)];
+                    }
+                    break;
                 case ir::Opcode::Add:
                 case ir::Opcode::Sub:
                 case ir::Opcode::Mul:
@@ -186,6 +191,9 @@ ModuleTypes inferTypes(const ir::Module& module) {
                     break;
                 case ir::Opcode::ArrayLen:
                     inferred = Ty::Int;
+                    break;
+                case ir::Opcode::ArraySlice:
+                    inferred = Ty::Arr;
                     break;
                 case ir::Opcode::ReadLine:
                     inferred = Ty::Str;
@@ -832,6 +840,16 @@ private:
             break;
         }
 
+        case ir::Opcode::ArraySlice: {
+            const std::string arr =
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Arr);
+            const std::string len =
+                convertInto(fresh(), reg(inst.src2), typeOf(inst.src2), Ty::Int);
+            out_ << "  " << dst << " = call ptr @vyxrt_array_slice(ptr " << arr
+                 << ", i64 " << len << ")\n";
+            break;
+        }
+
         case ir::Opcode::Jump:
             out_ << "  br label %" << blockLabel(static_cast<std::size_t>(std::max(0, inst.imm)))
                  << "\n";
@@ -897,6 +915,10 @@ private:
 
         case ir::Opcode::ReadDouble:
             out_ << "  " << dst << " = call double @vyxrt_read_double()\n";
+            break;
+
+        case ir::Opcode::Move:
+            convertInto(dst, reg(inst.src1), typeOf(inst.src1), dstType);
             break;
 
         case ir::Opcode::StrLen: {
@@ -1027,6 +1049,7 @@ std::string emitLlvmIr(const ir::Module& module) {
     out << "declare i64 @vyxrt_array_get(ptr, i64)\n";
     out << "declare void @vyxrt_array_set(ptr, i64, i64)\n";
     out << "declare i64 @vyxrt_array_len(ptr)\n";
+    out << "declare ptr @vyxrt_array_slice(ptr, i64)\n";
     out << "declare ptr @vyxrt_array_format(ptr)\n";
     out << "declare ptr @vyxrt_read_line()\n";
     out << "declare i64 @vyxrt_read_int()\n";

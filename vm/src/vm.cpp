@@ -477,6 +477,22 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
             break;
         }
 
+        case Op::ArraySlice: {
+            const Value& container = regAt(frame, inst.b);
+            if (!std::holds_alternative<ir::ArrayValue>(container)) {
+                return runtimeError("slice of a non-array value");
+            }
+            double d = 0;
+            if (!numeric(regAt(frame, inst.c), d)) return runtimeError("slice length must be numeric");
+            ir::ArrayValue sliced = std::get<ir::ArrayValue>(container);
+            std::int64_t keep = static_cast<std::int64_t>(d);
+            if (keep < 0) keep = 0;
+            if (keep < static_cast<std::int64_t>(sliced.elements.size()))
+                sliced.elements.resize(static_cast<std::size_t>(keep));
+            regAt(frame, inst.a) = std::move(sliced);
+            break;
+        }
+
         case Op::GetField: {
             const Value& container = regAt(frame, inst.b);
             if (!std::holds_alternative<ir::ArrayValue>(container)) {
@@ -578,6 +594,10 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
 
         case Op::ReadDouble:
             regAt(frame, inst.a) = vyxrt_read_double();
+            break;
+
+        case Op::Move:
+            regAt(frame, inst.a) = regAt(frame, inst.b);
             break;
 
         case Op::StrLen: {

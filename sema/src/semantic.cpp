@@ -335,6 +335,54 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
         return Type{TypeKind::Unknown, "auto"};
     }
     if (auto* call = dynamic_cast<ast::CallExpr*>(&expr)) {
+        if (call->callee == "map" || call->callee == "filter" || call->callee == "reduce") {
+            const std::size_t expected = call->callee == "reduce" ? 3 : 2;
+            if (call->arguments.size() != expected) {
+                diagnostics_.error(call->location,
+                                   "'" + call->callee + "' expects " +
+                                       std::to_string(expected) + " argument(s)");
+                call->resolvedFunction = -1;
+                return Type{TypeKind::Unknown, "auto"};
+            }
+            Type arrType = typeOf(*call->arguments[0], table);
+            if (arrType.kind != TypeKind::Unknown && arrType.kind != TypeKind::Array) {
+                diagnostics_.error(call->arguments[0]->location,
+                                   "'" + call->callee + "' expects an array as first argument");
+            }
+            auto* fnIdent = dynamic_cast<ast::IdentifierExpr*>(call->arguments[1].get());
+            if (!fnIdent) {
+                diagnostics_.error(call->arguments[1]->location,
+                                   "'" + call->callee + "' expects a function name as second argument");
+                call->resolvedFunction = -1;
+                return Type{TypeKind::Unknown, "auto"};
+            }
+            auto fnFound = functions_.find(fnIdent->name);
+            if (fnFound != functions_.end()) {
+                call->resolvedFunction = fnFound->second;
+            } else {
+                auto extFound = externalFunctions_.find(fnIdent->name);
+                if (extFound == externalFunctions_.end()) {
+                    diagnostics_.error(call->arguments[1]->location,
+                                       "undefined function '" + fnIdent->name + "'");
+                    call->resolvedFunction = -1;
+                    return Type{TypeKind::Unknown, "auto"};
+                }
+                call->resolvedFunction = extFound->second;
+            }
+            call->auxIndexSlot = table.declare(
+                "$hidden" + std::to_string(table.nextSlot()),
+                Type{TypeKind::Int, "i64"}, call->location);
+            if (call->callee == "filter" || call->callee == "reduce") {
+                call->auxAccSlot = table.declare(
+                    "$hidden" + std::to_string(table.nextSlot()),
+                    Type{TypeKind::Int, "i64"}, call->location);
+            }
+            if (call->callee == "reduce") {
+                (void)typeOf(*call->arguments[2], table);
+                return Type{TypeKind::Unknown, "auto"};
+            }
+            return Type{TypeKind::Array, "array"};
+        }
         for (auto& arg : call->arguments) (void)typeOf(*arg, table);
         if (call->callee == "print") {
             if (call->arguments.size() != 1) {
@@ -370,6 +418,23 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
             if (call->callee == "strContains") return Type{TypeKind::Bool, "bool"};
             if (call->callee == "strIndexOf") return Type{TypeKind::Int, "i64"};
             return Type{TypeKind::Array, "array"};
+        }
+        if (call->callee == "len") {
+            if (call->arguments.size() != 1) {
+                diagnostics_.error(call->location, "len expects exactly one argument");
+                call->resolvedFunction = -2;
+                return Type{TypeKind::Int, "i64"};
+            }
+            Type argType = typeOf(*call->arguments[0], table);
+            if (argType.kind == TypeKind::String) {
+                call->resolvedFunction = -3;
+            } else if (argType.kind == TypeKind::Array || argType.kind == TypeKind::Unknown) {
+                call->resolvedFunction = -2;
+            } else {
+                diagnostics_.error(call->arguments[0]->location, "len expects an array or string");
+                call->resolvedFunction = -2;
+            }
+            return Type{TypeKind::Int, "i64"};
         }
         auto found = functions_.find(call->callee);
         if (found == functions_.end()) {

@@ -80,6 +80,194 @@ struct FunctionLowerer {
             return dst;
         }
         if (const auto* call = dynamic_cast<const ast::CallExpr*>(&expr)) {
+            if ((call->callee == "map" || call->callee == "filter" ||
+                 call->callee == "reduce") &&
+                call->resolvedFunction >= 0 && call->arguments.size() >= 2 &&
+                call->auxIndexSlot >= 0) {
+                const auto* fnIdent =
+                    dynamic_cast<const ast::IdentifierExpr*>(call->arguments[1].get());
+                const std::string fnName = fnIdent ? fnIdent->name : call->callee;
+                const int fnIndex = call->resolvedFunction;
+                int arrReg = lowerExpr(*call->arguments[0]);
+                int lenReg = fresh();
+                {
+                    ir::Inst inst;
+                    inst.opcode = ir::Opcode::ArrayLen;
+                    inst.dst = lenReg;
+                    inst.src1 = arrReg;
+                    emit(inst);
+                }
+                auto constReg = [&](std::int64_t v) {
+                    int r = fresh();
+                    ir::Inst inst;
+                    inst.opcode = ir::Opcode::Constant;
+                    inst.dst = r;
+                    inst.constant = v;
+                    emit(inst);
+                    return r;
+                };
+                auto loadSlot = [&](int slot) {
+                    int r = fresh();
+                    ir::Inst inst;
+                    inst.opcode = ir::Opcode::Load;
+                    inst.dst = r;
+                    inst.src1 = slot;
+                    emit(inst);
+                    return r;
+                };
+                auto storeSlot = [&](int slot, int valueReg) {
+                    ir::Inst inst;
+                    inst.opcode = ir::Opcode::Store;
+                    inst.src1 = valueReg;
+                    inst.src2 = slot;
+                    emit(inst);
+                };
+                auto bumpSlot = [&](int slot) {
+                    int current = loadSlot(slot);
+                    int one = constReg(1);
+                    int next = fresh();
+                    ir::Inst inst;
+                    inst.opcode = ir::Opcode::Add;
+                    inst.dst = next;
+                    inst.src1 = current;
+                    inst.src2 = one;
+                    emit(inst);
+                    storeSlot(slot, next);
+                };
+                auto callFn = [&](std::vector<int> fnArgs) {
+                    int dst = fresh();
+                    ir::Inst inst;
+                    inst.opcode = ir::Opcode::Call;
+                    inst.dst = dst;
+                    inst.imm = fnIndex;
+                    inst.name = fnName;
+                    inst.args = fnArgs;
+                    inst.src2 = static_cast<int>(fnArgs.size());
+                    emit(inst);
+                    return dst;
+                };
+                auto patchToEnd = [&](int jumpIdx) {
+                    fn.code[static_cast<std::size_t>(jumpIdx)].imm =
+                        static_cast<int>(fn.code.size());
+                };
+
+                storeSlot(call->auxIndexSlot, constReg(0));
+
+                if (call->callee == "reduce") {
+                    storeSlot(call->auxAccSlot, lowerExpr(*call->arguments[2]));
+                    int loopStart = static_cast<int>(fn.code.size());
+                    int indexReg = loadSlot(call->auxIndexSlot);
+                    int condReg = fresh();
+                    {
+                        ir::Inst inst;
+                        inst.opcode = ir::Opcode::Less;
+                        inst.dst = condReg;
+                        inst.src1 = indexReg;
+                        inst.src2 = lenReg;
+                        emit(inst);
+                    }
+                    ir::Inst jump;
+                    jump.opcode = ir::Opcode::JumpIfFalse;
+                    jump.src1 = condReg;
+                    int exitJump = emit(jump);
+                    int elemReg = fresh();
+                    {
+                        ir::Inst inst;
+                        inst.opcode = ir::Opcode::ArrayGet;
+                        inst.dst = elemReg;
+                        inst.src1 = arrReg;
+                        inst.src2 = indexReg;
+                        emit(inst);
+                    }
+                    int accReg = loadSlot(call->auxAccSlot);
+                    int nextAcc = callFn({accReg, elemReg});
+                    storeSlot(call->auxAccSlot, nextAcc);
+                    bumpSlot(call->auxIndexSlot);
+                    ir::Inst back;
+                    back.opcode = ir::Opcode::Jump;
+                    back.imm = loopStart;
+                    emit(back);
+                    patchToEnd(exitJump);
+                    return loadSlot(call->auxAccSlot);
+                }
+
+                int resultReg = fresh();
+                {
+                    ir::Inst inst;
+                    inst.opcode = ir::Opcode::NewArray;
+                    inst.dst = resultReg;
+                    inst.src1 = lenReg;
+                    emit(inst);
+                }
+                if (call->callee == "filter") storeSlot(call->auxAccSlot, constReg(0));
+                int loopStart = static_cast<int>(fn.code.size());
+                int indexReg = loadSlot(call->auxIndexSlot);
+                int condReg = fresh();
+                {
+                    ir::Inst inst;
+                    inst.opcode = ir::Opcode::Less;
+                    inst.dst = condReg;
+                    inst.src1 = indexReg;
+                    inst.src2 = lenReg;
+                    emit(inst);
+                }
+                ir::Inst exitJumpInst;
+                exitJumpInst.opcode = ir::Opcode::JumpIfFalse;
+                exitJumpInst.src1 = condReg;
+                int exitJump = emit(exitJumpInst);
+                int elemReg = fresh();
+                {
+                    ir::Inst inst;
+                    inst.opcode = ir::Opcode::ArrayGet;
+                    inst.dst = elemReg;
+                    inst.src1 = arrReg;
+                    inst.src2 = indexReg;
+                    emit(inst);
+                }
+                if (call->callee == "map") {
+                    int mappedReg = callFn({elemReg});
+                    ir::Inst inst;
+                    inst.opcode = ir::Opcode::ArraySet;
+                    inst.src1 = resultReg;
+                    inst.src2 = indexReg;
+                    inst.dst = mappedReg;
+                    emit(inst);
+                } else {
+                    int keepReg = callFn({elemReg});
+                    ir::Inst jump;
+                    jump.opcode = ir::Opcode::JumpIfFalse;
+                    jump.src1 = keepReg;
+                    int skipJump = emit(jump);
+                    int countReg = loadSlot(call->auxAccSlot);
+                    ir::Inst inst;
+                    inst.opcode = ir::Opcode::ArraySet;
+                    inst.src1 = resultReg;
+                    inst.src2 = countReg;
+                    inst.dst = elemReg;
+                    emit(inst);
+                    bumpSlot(call->auxAccSlot);
+                    patchToEnd(skipJump);
+                }
+                bumpSlot(call->auxIndexSlot);
+                ir::Inst back;
+                back.opcode = ir::Opcode::Jump;
+                back.imm = loopStart;
+                emit(back);
+                patchToEnd(exitJump);
+
+                if (call->callee == "filter") {
+                    int countReg = loadSlot(call->auxAccSlot);
+                    int sliceReg = fresh();
+                    ir::Inst inst;
+                    inst.opcode = ir::Opcode::ArraySlice;
+                    inst.dst = sliceReg;
+                    inst.src1 = resultReg;
+                    inst.src2 = countReg;
+                    emit(inst);
+                    return sliceReg;
+                }
+                return resultReg;
+            }
             std::vector<int> args;
             for (const auto& arg : call->arguments) args.push_back(lowerExpr(*arg));
             if (call->callee == "print" && call->resolvedFunction < 0) {
@@ -123,6 +311,16 @@ struct FunctionLowerer {
                 else if (call->callee == "strContains") inst.opcode = ir::Opcode::StrContains;
                 else if (call->callee == "strIndexOf") inst.opcode = ir::Opcode::StrIndexOf;
                 else inst.opcode = ir::Opcode::StrSplit;
+                emit(inst);
+                return dst;
+            }
+            if (call->callee == "len" && call->resolvedFunction < 0) {
+                int dst = fresh();
+                ir::Inst inst;
+                inst.opcode = call->resolvedFunction == -3 ? ir::Opcode::StrLen
+                                                           : ir::Opcode::ArrayLen;
+                inst.dst = dst;
+                inst.src1 = args.empty() ? -1 : args[0];
                 emit(inst);
                 return dst;
             }

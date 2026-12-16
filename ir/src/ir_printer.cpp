@@ -29,6 +29,7 @@ const char* opcodeName(Opcode opcode) {
     case Opcode::ArrayGet: return "arrayget";
     case Opcode::ArraySet: return "arrayset";
     case Opcode::ArrayLen: return "arraylen";
+    case Opcode::ArraySlice: return "arrayslice";
     case Opcode::GetField: return "getfield";
     case Opcode::SetField: return "setfield";
     case Opcode::Jump: return "jmp";
@@ -45,6 +46,7 @@ const char* opcodeName(Opcode opcode) {
     case Opcode::StrContains: return "strcontains";
     case Opcode::StrIndexOf: return "strindexof";
     case Opcode::StrSplit: return "strsplit";
+    case Opcode::Move: return "move";
     case Opcode::Return: return "ret";
     }
     return "?";

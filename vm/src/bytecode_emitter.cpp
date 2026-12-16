@@ -86,6 +86,7 @@ vm::Proto emitFunction(const ir::Function& fn) {
         case ir::Opcode::ArrayGet: emit(vm::Op::ArrayGet, inst.dst, inst.src1, inst.src2); break;
         case ir::Opcode::ArraySet: emit(vm::Op::ArraySet, inst.src1, inst.src2, inst.dst); break;
         case ir::Opcode::ArrayLen: emit(vm::Op::ArrayLen, inst.dst, inst.src1); break;
+        case ir::Opcode::ArraySlice: emit(vm::Op::ArraySlice, inst.dst, inst.src1, inst.src2); break;
         case ir::Opcode::GetField: emit(vm::Op::GetField, inst.dst, inst.src1, inst.imm); break;
         case ir::Opcode::SetField: emit(vm::Op::SetField, inst.src1, inst.imm, inst.dst); break;
         case ir::Opcode::Jump: {
@@ -117,6 +118,7 @@ vm::Proto emitFunction(const ir::Function& fn) {
         case ir::Opcode::StrContains: emit(vm::Op::StrContains, inst.dst, inst.src1, inst.src2); break;
         case ir::Opcode::StrIndexOf: emit(vm::Op::StrIndexOf, inst.dst, inst.src1, inst.src2); break;
         case ir::Opcode::StrSplit: emit(vm::Op::StrSplit, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::Move: emit(vm::Op::Move, inst.dst, inst.src1); break;
         case ir::Opcode::ReadLine: emit(vm::Op::ReadLine, inst.dst); break;
         case ir::Opcode::ReadInt: emit(vm::Op::ReadInt, inst.dst); break;
         case ir::Opcode::ReadDouble: emit(vm::Op::ReadDouble, inst.dst); break;

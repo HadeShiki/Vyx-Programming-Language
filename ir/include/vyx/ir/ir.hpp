@@ -61,6 +61,7 @@ enum class Opcode {
     ArrayGet,
     ArraySet,
     ArrayLen,
+    ArraySlice,
     GetField,
     SetField,
     Jump,
@@ -77,6 +78,7 @@ enum class Opcode {
     StrContains,
     StrIndexOf,
     StrSplit,
+    Move,
     Return
 };
 

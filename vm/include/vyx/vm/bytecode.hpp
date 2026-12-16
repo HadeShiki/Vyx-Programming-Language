@@ -49,7 +49,9 @@ enum class Op : std::uint8_t {
     StrSubstr = 38,
     StrContains = 39,
     StrIndexOf = 40,
-    StrSplit = 41
+    StrSplit = 41,
+    ArraySlice = 42,
+    Move = 43
 };
 
 struct Inst {

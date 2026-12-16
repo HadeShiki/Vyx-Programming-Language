@@ -40,6 +40,8 @@ struct CallExpr : BaseExpr {
     std::string callee;
     std::vector<std::unique_ptr<BaseExpr>> arguments;
     int resolvedFunction = -1;
+    int auxIndexSlot = -1;
+    int auxAccSlot = -1;
 };
 
 struct ArrayLiteralExpr : BaseExpr {

@@ -25,6 +25,7 @@ bool isPure(Opcode op) {
     switch (op) {
     case Opcode::Constant:
     case Opcode::Load:
+    case Opcode::Move:
     case Opcode::Add:
     case Opcode::Sub:
     case Opcode::Mul:
@@ -43,6 +44,7 @@ bool isPure(Opcode op) {
     case Opcode::NewArray:
     case Opcode::ArrayGet:
     case Opcode::ArrayLen:
+    case Opcode::ArraySlice:
     case Opcode::GetField:
         return true;
     default:
@@ -127,12 +129,14 @@ void forEachReadOperand(InstT& inst, Fn&& fn) {
     case Opcode::Or:
     case Opcode::ArrayGet:
     case Opcode::ArrayLen:
+    case Opcode::ArraySlice:
         fn(inst.src1);
         fn(inst.src2);
         break;
 
     case Opcode::Negate:
     case Opcode::Not:
+    case Opcode::Move:
     case Opcode::NewArray:
     case Opcode::GetField:
     case Opcode::JumpIfFalse:
@@ -399,6 +403,12 @@ void rebuild(Function& fn, const std::vector<char>& keep) {
 bool foldConstants(Function& fn, PassStats& stats) {
     const int maxIndex = maxRegisterIndex(fn);
     std::vector<Known> known(static_cast<std::size_t>(maxIndex));
+    std::vector<int> defCount(static_cast<std::size_t>(maxIndex), 0);
+    for (const Inst& inst : fn.code) {
+        if (writesDst(inst.opcode) && inst.dst >= 0 && inst.dst < maxIndex) {
+            ++defCount[static_cast<std::size_t>(inst.dst)];
+        }
+    }
     bool changed = false;
 
     for (std::size_t i = 0; i < fn.code.size(); ++i) {
@@ -407,7 +417,8 @@ bool foldConstants(Function& fn, PassStats& stats) {
         const int dst = inst.dst;
 
         if (inst.opcode == Opcode::Constant) {
-            if (writes && dst >= 0 && dst < maxIndex) {
+            if (writes && dst >= 0 && dst < maxIndex &&
+                defCount[static_cast<std::size_t>(dst)] == 1) {
                 known[static_cast<std::size_t>(dst)] = Known{true, inst.constant, static_cast<int>(i)};
             }
             continue;
@@ -438,7 +449,8 @@ bool foldConstants(Function& fn, PassStats& stats) {
                 inst.opcode = Opcode::Constant;
                 inst.dst = dst;
                 inst.constant = std::move(folded);
-                if (writes && dst >= 0 && dst < maxIndex) {
+                if (writes && dst >= 0 && dst < maxIndex &&
+                    defCount[static_cast<std::size_t>(dst)] == 1) {
                     known[static_cast<std::size_t>(dst)] = Known{true, inst.constant, static_cast<int>(i)};
                 }
                 ++stats.constantsFolded;
