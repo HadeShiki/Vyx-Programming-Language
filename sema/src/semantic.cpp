@@ -32,6 +32,37 @@ void SemanticAnalyzer::checkAssignable(const Type& from, const Type& to, SourceL
     }
 }
 
+Type SemanticAnalyzer::resolveNamedType(const std::string& name) {
+    if (structs_.find(name) != structs_.end()) return Type{TypeKind::Struct, name};
+    if (enums_.find(name) != enums_.end()) return Type{TypeKind::Enum, name};
+    return typeFromName(name);
+}
+
+namespace {
+
+std::string encodeDictPart(const Type& type) {
+    switch (type.kind) {
+    case TypeKind::Int: return "i64";
+    case TypeKind::Float: return "f64";
+    case TypeKind::Bool: return "bool";
+    case TypeKind::String: return "string";
+    case TypeKind::Struct:
+    case TypeKind::Enum: return type.name;
+    case TypeKind::Array: return "array";
+    case TypeKind::Dict: return "dict";
+    default: return "";
+    }
+}
+
+std::pair<std::string, std::string> dictTypeParts(const Type& dictType) {
+    if (dictType.kind != TypeKind::Dict || dictType.name == "dict") return {"", ""};
+    const std::size_t colon = dictType.name.find(':');
+    if (colon == std::string::npos) return {"", dictType.name};
+    return {dictType.name.substr(0, colon), dictType.name.substr(colon + 1)};
+}
+
+}  // namespace
+
 int SemanticAnalyzer::resolveFieldIndex(const std::string& structName, const std::string& fieldName, SourceLocation location) {
     auto it = structs_.find(structName);
     if (it == structs_.end()) {
@@ -224,7 +255,9 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
         Type elemType{TypeKind::Unknown, "auto"};
         if (iterType.kind == TypeKind::Dict) {
             forIn->iterKind = 2;
-            elemType = Type{TypeKind::String, "string"};
+            const std::string keyPart = dictTypeParts(iterType).first;
+            elemType = keyPart.empty() ? Type{TypeKind::String, "string"}
+                                       : resolveNamedType(keyPart);
         } else if (iterType.kind == TypeKind::String) {
             forIn->iterKind = 1;
             elemType = Type{TypeKind::String, "string"};
@@ -304,7 +337,26 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
                 keyType.kind == TypeKind::Struct) {
                 diagnostics_.error(arrayAssign->index->location, "dictionary key must be a scalar value");
             }
-            (void)typeOf(*arrayAssign->value, table);
+            Type valueType = typeOf(*arrayAssign->value, table);
+            if (auto* ident =
+                    dynamic_cast<ast::IdentifierExpr*>(arrayAssign->object.get())) {
+                auto [curKey, curVal] = dictTypeParts(objType);
+                const std::string newKey = encodeDictPart(keyType);
+                const std::string newVal = encodeDictPart(valueType);
+                const bool conflict =
+                    (!curKey.empty() && !newKey.empty() && curKey != newKey) ||
+                    (!curVal.empty() && !newVal.empty() && curVal != newVal);
+                if (conflict) {
+                    table.updateType(ident->name, Type{TypeKind::Dict, "dict"});
+                } else {
+                    if (curKey.empty()) curKey = newKey;
+                    if (curVal.empty()) curVal = newVal;
+                    if (!curKey.empty() || !curVal.empty()) {
+                        table.updateType(ident->name,
+                                         Type{TypeKind::Dict, curKey + ":" + curVal});
+                    }
+                }
+            }
             return;
         }
         if (objType.kind != TypeKind::Unknown && objType.kind != TypeKind::Array) {
@@ -553,9 +605,22 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
             }
             call->resolvedFunction = -1;
             if (call->callee == "dict") return Type{TypeKind::Dict, "dict"};
-            if (call->callee == "dictGet") return Type{TypeKind::Unknown, "auto"};
+            if (call->callee == "dictGet") {
+                if (!call->arguments.empty()) {
+                    Type dictArg = typeOf(*call->arguments[0], table);
+                    const std::string valuePart = dictTypeParts(dictArg).second;
+                    call->resolvedElemType = valuePart;
+                    if (!valuePart.empty()) return resolveNamedType(valuePart);
+                }
+                return Type{TypeKind::Unknown, "auto"};
+            }
             if (call->callee == "dictHas") return Type{TypeKind::Bool, "bool"};
             if (call->callee == "dictLen") return Type{TypeKind::Int, "i64"};
+            if (!call->arguments.empty()) {
+                Type dictArg = typeOf(*call->arguments[0], table);
+                const std::string keyPart = dictTypeParts(dictArg).first;
+                if (!keyPart.empty()) return Type{TypeKind::Array, keyPart};
+            }
             return Type{TypeKind::Array, "array"};
         }
         auto found = functions_.find(call->callee);
@@ -636,6 +701,11 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
             if (keyType.kind == TypeKind::Array || keyType.kind == TypeKind::Dict ||
                 keyType.kind == TypeKind::Struct) {
                 diagnostics_.error(indexExpr->index->location, "dictionary key must be a scalar value");
+            }
+            const std::string valuePart = dictTypeParts(objType).second;
+            if (!valuePart.empty()) {
+                indexExpr->resolvedElemType = valuePart;
+                return resolveNamedType(valuePart);
             }
             return Type{TypeKind::Unknown, "auto"};
         }

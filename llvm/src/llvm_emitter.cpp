@@ -219,7 +219,8 @@ ModuleTypes inferTypes(const ir::Module& module) {
                     inferred = Ty::Arr;
                     break;
                 case ir::Opcode::DictGet:
-                    inferred = Ty::Unknown;
+                    inferred = inst.elemType.empty() ? Ty::Unknown
+                                                     : tyFromTypeName(inst.elemType);
                     break;
                 case ir::Opcode::DictHas:
                     inferred = Ty::Bool;

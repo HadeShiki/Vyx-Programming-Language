@@ -23,6 +23,17 @@ int SymbolTable::declare(const std::string& name, Type type, SourceLocation loca
     return slot;
 }
 
+bool SymbolTable::updateType(const std::string& name, const Type& type) {
+    for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it) {
+        auto found = it->find(name);
+        if (found != it->end()) {
+            found->second.type = type;
+            return true;
+        }
+    }
+    return false;
+}
+
 std::optional<Symbol> SymbolTable::lookup(const std::string& name) const {
     for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it) {
         auto found = it->find(name);

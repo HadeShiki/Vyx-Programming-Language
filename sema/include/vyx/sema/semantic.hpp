@@ -23,6 +23,7 @@ private:
     Type declaredType(const std::optional<std::string>& annotation, SourceLocation location);
     void checkAssignable(const Type& from, const Type& to, SourceLocation location, const std::string& what);
     int resolveFieldIndex(const std::string& structName, const std::string& fieldName, SourceLocation location);
+    Type resolveNamedType(const std::string& name);
     int resolveVariantIndex(const std::string& enumName, const std::string& variantName, SourceLocation location);
 
     DiagnosticEngine& diagnostics_;

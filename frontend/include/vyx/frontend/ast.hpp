@@ -48,6 +48,7 @@ struct CallExpr : BaseExpr {
     int resolvedFunction = -1;
     int auxIndexSlot = -1;
     int auxAccSlot = -1;
+    std::string resolvedElemType;
 };
 
 struct ArrayLiteralExpr : BaseExpr {

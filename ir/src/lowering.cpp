@@ -409,6 +409,7 @@ struct FunctionLowerer {
                 else if (call->callee == "dictHas") inst.opcode = ir::Opcode::DictHas;
                 else if (call->callee == "dictLen") inst.opcode = ir::Opcode::DictLen;
                 else inst.opcode = ir::Opcode::DictKeys;
+                inst.elemType = call->resolvedElemType;
                 emit(inst);
                 return dst;
             }

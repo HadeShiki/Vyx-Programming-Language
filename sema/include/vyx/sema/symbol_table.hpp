@@ -22,6 +22,7 @@ public:
     void pushScope();
     void popScope();
     int declare(const std::string& name, Type type, SourceLocation location);
+    bool updateType(const std::string& name, const Type& type);
     std::optional<Symbol> lookup(const std::string& name) const;
     int nextSlot() const { return nextSlot_; }
     int maxSlots() const { return maxSlots_; }
