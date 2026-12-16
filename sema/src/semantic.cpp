@@ -187,7 +187,27 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
             assign->resolvedSlot = -1;
             return;
         }
-        assign->resolvedSlot = symbol->slot;
+        int depth = table.lookupDepth(assign->name).value_or(0);
+        if (depth > 1 && !fnStack_.empty()) {
+            /* Assigning to a variable captured by the enclosing closure:
+               write through the upvalue cell instead of a local slot. */
+            auto* closureFn = fnStack_.back();
+            int uvIndex = -1;
+            for (std::size_t i = 0; i < closureFn->upvalues.size(); ++i) {
+                if (closureFn->upvalues[i].name == assign->name) {
+                    uvIndex = static_cast<int>(i);
+                    break;
+                }
+            }
+            if (uvIndex < 0) {
+                captureUpvalue(*closureFn, assign->name, depth, symbol->type, assign->nameLocation, &*symbol);
+                uvIndex = static_cast<int>(closureFn->upvalues.size()) - 1;
+            }
+            assign->resolvedSlot = -1;
+            assign->resolvedUpvalueIndex = uvIndex;
+        } else {
+            assign->resolvedSlot = symbol->slot;
+        }
         checkAssignable(valueType, symbol->type, assign->location, "variable '" + assign->name + "'");
         return;
     }
@@ -388,7 +408,8 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
 }
 
 void SemanticAnalyzer::captureUpvalue(ast::FnExpr& fn, const std::string& name,
-                                      int depth, const Type& type, SourceLocation location) {
+                                      int depth, const Type& type, SourceLocation location,
+                                      const Symbol* symbol) {
     for (auto& uv : fn.upvalues) {
         if (uv.name == name) return; /* already captured */
     }
@@ -396,8 +417,27 @@ void SemanticAnalyzer::captureUpvalue(ast::FnExpr& fn, const std::string& name,
     uv.name = name;
     uv.type = type;
     uv.index = static_cast<int>(fn.upvalues.size());
-    uv.isLocal = (depth == 1);
-    uv.regOrSlot = depth - 1; /* 0 = direct parent, >1 = nested upvalue chain */
+    /* If an enclosing closure already captured this name, chain through its
+       upvalue cell; otherwise capture the enclosing frame's local register. */
+    bool isLocal = true;
+    int regOrSlot = 0;
+    for (auto it = fnStack_.rbegin(); it != fnStack_.rend(); ++it) {
+        if (*it == &fn) continue; /* current closure is on top of the stack */
+        for (std::size_t i = 0; i < (*it)->upvalues.size(); ++i) {
+            if ((*it)->upvalues[i].name == name) {
+                isLocal = false;
+                regOrSlot = static_cast<int>(i);
+                break;
+            }
+        }
+        if (!isLocal) break;
+    }
+    if (isLocal && symbol) {
+        uv.regOrSlot = symbol->slot; /* register of the enclosing frame */
+    } else {
+        uv.regOrSlot = regOrSlot;
+    }
+    uv.isLocal = isLocal;
     fn.upvalues.push_back(uv);
     closures_.push_back(&fn);
 }
@@ -420,7 +460,9 @@ Type SemanticAnalyzer::analyzeFnExpr(ast::FnExpr& fn, SymbolTable& table) {
     decl.returnAnnotation = fn.returnAnnotation;
     decl.body = std::move(fn.body);
     decl.index = static_cast<int>(currentModule_->functions.size());
+    decl.maxSlots = table.maxSlots();
     fn.resolvedFunction = decl.index;
+    decl.upvalues = fn.upvalues;
     currentModule_->functions.push_back(std::move(decl));
     closures_.push_back(&fn);
     return Type{TypeKind::Unknown, "auto"};
@@ -442,8 +484,8 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
             return Type{TypeKind::Unknown, "auto"};
         }
         int depth = table.lookupDepth(ident->name).value_or(0);
-        if (depth > 0 && !fnStack_.empty()) {
-            captureUpvalue(*fnStack_.back(), ident->name, depth, symbol->type, ident->location);
+        if (depth > 1 && !fnStack_.empty()) {
+            captureUpvalue(*fnStack_.back(), ident->name, depth, symbol->type, ident->location, &*symbol);
             ident->resolvedSlot = -1;
             ident->resolvedUpvalueIndex = static_cast<int>(fnStack_.back()->upvalues.size()) - 1;
         } else {

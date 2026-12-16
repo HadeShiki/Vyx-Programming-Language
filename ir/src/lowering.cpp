@@ -601,9 +601,15 @@ struct FunctionLowerer {
         if (const auto* assign = dynamic_cast<const ast::AssignStmt*>(&stmt)) {
             int value = lowerExpr(*assign->value);
             ir::Inst inst;
-            inst.opcode = ir::Opcode::Store;
-            inst.src1 = value;
-            inst.src2 = assign->resolvedSlot;
+            if (assign->resolvedUpvalueIndex >= 0) {
+                inst.opcode = ir::Opcode::SetUpvalue;
+                inst.src1 = assign->resolvedUpvalueIndex;
+                inst.src2 = value;
+            } else {
+                inst.opcode = ir::Opcode::Store;
+                inst.src1 = value;
+                inst.src2 = assign->resolvedSlot;
+            }
             emit(inst);
             return;
         }
@@ -672,16 +678,16 @@ struct FunctionLowerer {
             (void)enumDecl;
             return;
         }
-        if (const auto* exprStmt = dynamic_cast<const ast::ExprStmt*>(&stmt)) {
-            (void)lowerExpr(*exprStmt->expression);
-            return;
-        }
         if (const auto* ret = dynamic_cast<const ast::ReturnStmt*>(&stmt)) {
             int value = ret->value ? lowerExpr(*ret->value) : -1;
             ir::Inst inst;
             inst.opcode = ir::Opcode::Return;
             inst.src1 = value;
             emit(inst);
+            return;
+        }
+        if (const auto* exprStmt = dynamic_cast<const ast::ExprStmt*>(&stmt)) {
+            (void)lowerExpr(*exprStmt->expression);
             return;
         }
         if (const auto* ifStmt = dynamic_cast<const ast::IfStmt*>(&stmt)) {
@@ -884,8 +890,16 @@ struct FunctionLowerer {
         }
     }
 
-    void lowerBlock(const ast::BlockStmt& block) {
-        for (const auto& stmt : block.statements) lowerStmt(*stmt);
+    int lowerBlock(const ast::BlockStmt& block) {
+        int lastValue = -1;
+        for (const auto& stmt : block.statements) {
+            if (const auto* es = dynamic_cast<const ast::ExprStmt*>(stmt.get())) {
+                lastValue = lowerExpr(*es->expression);
+            } else {
+                lowerStmt(*stmt);
+            }
+        }
+        return lastValue;
     }
 };
 
@@ -908,16 +922,25 @@ ir::Module lowerToIr(const ast::Module& module) {
         lowerer.fn.name = decl.name;
         lowerer.fn.paramCount = static_cast<int>(decl.parameters.size());
         lowerer.fn.localCount = decl.maxSlots > 0 ? decl.maxSlots : lowerer.fn.paramCount;
-        if (decl.body) lowerer.lowerBlock(*decl.body);
-        int nilReg = lowerer.fresh();
-        ir::Inst nilInst;
-        nilInst.opcode = ir::Opcode::Constant;
-        nilInst.dst = nilReg;
-        lowerer.emit(nilInst);
-        ir::Inst ret;
-        ret.opcode = ir::Opcode::Return;
-        ret.src1 = nilReg;
-        lowerer.emit(ret);
+        if (decl.body) {
+            int lastValue = lowerer.lowerBlock(*decl.body);
+            int nilReg = lowerer.fresh();
+            ir::Inst nilInst;
+            nilInst.opcode = ir::Opcode::Constant;
+            nilInst.dst = nilReg;
+            lowerer.emit(nilInst);
+            ir::Inst ret;
+            ret.opcode = ir::Opcode::Return;
+            ret.src1 = lastValue >= 0 ? lastValue : nilReg;
+            lowerer.emit(ret);
+            for (const ast::Capture& uv : decl.upvalues) {
+                ir::Upvalue u;
+                u.index = uv.index;
+                u.isLocal = uv.isLocal;
+                u.regOrSlot = uv.regOrSlot;
+                lowerer.fn.upvalues.push_back(u);
+            }
+        }
         irModule.functions.push_back(std::move(lowerer.fn));
     }
 

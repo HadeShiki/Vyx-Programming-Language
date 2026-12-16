@@ -876,7 +876,10 @@ bool Vm::runSession(const BytecodeModule& module,
             for (const ir::Upvalue& desc : proto.upvalues) {
                 ir::UpvalueCellPtr cell = std::make_shared<ir::UpvalueCell>();
                 if (desc.isLocal) {
-                    cell->ref = &frame.regs[static_cast<std::size_t>(desc.regOrSlot)];
+                    if (static_cast<std::size_t>(desc.regOrSlot) >= frame.locals.size()) {
+                        return runtimeError("invalid upvalue reference");
+                    }
+                    cell->ref = &frame.locals[static_cast<std::size_t>(desc.regOrSlot)];
                 } else {
                     if (static_cast<std::size_t>(desc.regOrSlot) < frame.upvalues.size()) {
                         cell = frame.upvalues[static_cast<std::size_t>(desc.regOrSlot)];

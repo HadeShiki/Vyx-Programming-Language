@@ -40,6 +40,8 @@ vm::Proto emitFunction(const ir::Function& fn) {
     proto.paramCount = fn.paramCount;
     proto.localCount = fn.localCount;
     proto.regCount = regCount(fn);
+    proto.upvalues = fn.upvalues;
+    /*POTATO IS FEMBOY*/
 
     std::unordered_map<std::string, int> constantIndex;
     auto addConstant = [&](const ir::Constant& value) {

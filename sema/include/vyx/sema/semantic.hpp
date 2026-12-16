@@ -22,7 +22,7 @@ private:
     void analyzeBlock(ast::BlockStmt& block, SymbolTable& table, bool inFunction, bool inLoop);
     Type analyzeFnExpr(ast::FnExpr& fn, SymbolTable& table);
     void captureUpvalue(ast::FnExpr& fn, const std::string& name, int depth,
-                        const Type& type, SourceLocation location);
+                        const Type& type, SourceLocation location, const Symbol* symbol);
     Type declaredType(const std::optional<std::string>& annotation, SourceLocation location);
     void checkAssignable(const Type& from, const Type& to, SourceLocation location, const std::string& what);
     int resolveFieldIndex(const std::string& structName, const std::string& fieldName, SourceLocation location);

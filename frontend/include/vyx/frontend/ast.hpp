@@ -87,6 +87,7 @@ struct AssignStmt : BaseStmt {
     SourceLocation nameLocation;
     std::unique_ptr<BaseExpr> value;
     int resolvedSlot = -1;
+    int resolvedUpvalueIndex = -1; /* >=0 when assigning to an upvalue capture */
 };
 
 struct ExprStmt : BaseStmt {
@@ -234,6 +235,7 @@ struct FunctionDecl {
     std::unique_ptr<BlockStmt> body;
     int index = -1;
     int maxSlots = 0;
+    std::vector<ast::Capture> upvalues; /* upvalues captured by this function expression */
 };
 
 struct Module {
