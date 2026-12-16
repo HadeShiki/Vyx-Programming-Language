@@ -34,9 +34,22 @@ namespace {
  * module valid under the LLVM verifier.
  * ------------------------------------------------------------------------- */
 
-enum class Ty : std::uint8_t { Unknown, Int, Double, Bool, Str, Arr, Void };
+enum class Ty : std::uint8_t { Unknown, Int, Double, Bool, Str, Arr, Dict, Void };
 
-bool isPointer(Ty type) { return type == Ty::Str || type == Ty::Arr; }
+bool isPointer(Ty type) { return type == Ty::Str || type == Ty::Arr || type == Ty::Dict; }
+
+Ty tyFromTypeName(const std::string& name) {
+    if (name == "bool") return Ty::Bool;
+    if (name == "string" || name == "str") return Ty::Str;
+    if (name == "dict") return Ty::Dict;
+    if (name == "f32" || name == "f64" || name == "float" || name == "double") return Ty::Double;
+    if (name == "i8" || name == "i16" || name == "i32" || name == "i64" || name == "u8" ||
+        name == "u16" || name == "u32" || name == "u64" || name == "int" || name == "isize" ||
+        name == "usize")
+        return Ty::Int;
+    if (!name.empty() && name != "array" && name != "auto") return Ty::Arr;
+    return Ty::Unknown;
+}
 
 Ty normalize(Ty type) { return type == Ty::Unknown ? Ty::Int : type; }
 
@@ -45,7 +58,8 @@ const char* llvmType(Ty type) {
     case Ty::Double: return "double";
     case Ty::Bool: return "i1";
     case Ty::Str:
-    case Ty::Arr: return "ptr";
+    case Ty::Arr:
+    case Ty::Dict: return "ptr";
     case Ty::Void: return "void";
     default: return "i64";
     }
@@ -187,7 +201,8 @@ ModuleTypes inferTypes(const ir::Module& module) {
                     break;
                 case ir::Opcode::ArrayGet:
                 case ir::Opcode::GetField:
-                    inferred = Ty::Unknown;
+                    inferred = inst.elemType.empty() ? Ty::Unknown
+                                                     : tyFromTypeName(inst.elemType);
                     break;
                 case ir::Opcode::ArrayLen:
                     inferred = Ty::Int;
@@ -197,6 +212,8 @@ ModuleTypes inferTypes(const ir::Module& module) {
                     break;
                 case ir::Opcode::DictNew:
                 case ir::Opcode::DictSet:
+                    inferred = Ty::Dict;
+                    break;
                 case ir::Opcode::DictKeys:
                     inferred = Ty::Arr;
                     break;
@@ -437,6 +454,7 @@ private:
             break;
         case Ty::Str:
         case Ty::Arr:
+        case Ty::Dict:
             out_ << "  " << dst << " = getelementptr inbounds i8, ptr " << src << ", i64 0\n";
             break;
         default:
@@ -515,7 +533,8 @@ private:
             return cell;
         }
         case Ty::Str:
-        case Ty::Arr: {
+        case Ty::Arr:
+        case Ty::Dict: {
             const std::string cell = fresh();
             out_ << "  " << cell << " = ptrtoint ptr " << value << " to i64\n";
             return cell;
@@ -536,6 +555,7 @@ private:
             return dst;
         case Ty::Str:
         case Ty::Arr:
+        case Ty::Dict:
             out_ << "  " << dst << " = inttoptr i64 " << cell << " to ptr\n";
             return dst;
         default:
@@ -729,6 +749,18 @@ private:
                                : inst.opcode == ir::Opcode::Sub ? "sub"
                                : inst.opcode == ir::Opcode::Mul ? "mul"
                                : inst.opcode == ir::Opcode::Div ? "sdiv" : "srem";
+                if (inst.opcode == ir::Opcode::Div || inst.opcode == ir::Opcode::Mod) {
+                    const std::string idTag = fresh();
+                    const std::string id = idTag.size() > 2 ? idTag.substr(2) : idTag;
+                    const std::string zero = fresh();
+                    out_ << "  " << zero << " = icmp eq i64 " << rhs << ", 0\n";
+                    out_ << "  br i1 " << zero << ", label %divzero." << id
+                         << ", label %divok." << id << "\n";
+                    out_ << "divzero." << id << ":\n";
+                    out_ << "  call void @vyxrt_fatal_div_zero() noreturn\n";
+                    out_ << "  unreachable\n";
+                    out_ << "divok." << id << ":\n";
+                }
                 out_ << "  " << dst << " = " << op << " i64 " << lhs << ", " << rhs << "\n";
             }
             break;
@@ -851,6 +883,12 @@ private:
         }
 
         case ir::Opcode::ArrayLen: {
+            if (typeOf(inst.src1) == Ty::Str) {
+                const std::string s =
+                    convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Str);
+                out_ << "  " << dst << " = call i64 @vyxrt_str_len(ptr " << s << ")\n";
+                break;
+            }
             const std::string arr =
                 convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Arr);
             out_ << "  " << dst << " = call i64 @vyxrt_array_len(ptr " << arr << ")\n";
@@ -963,10 +1001,16 @@ private:
                                     : keyType == Ty::Double ? "1"
                                     : keyType == Ty::Bool   ? "2"
                                                             : "3";
-            const std::string value = box(reg(inst.dst), typeOf(inst.dst));
+            const Ty valueType = typeOf(inst.dst);
+            const std::string value = box(reg(inst.dst), valueType);
+            const std::string valueTag = valueType == Ty::Int   ? "0"
+                                        : valueType == Ty::Double ? "1"
+                                        : valueType == Ty::Bool   ? "2"
+                                                                : "3";
             const std::string updated = fresh();
             out_ << "  " << updated << " = call ptr @vyxrt_dict_set(ptr " << dict
-                 << ", i64 " << tag << ", i64 " << key << ", i64 " << value << ")\n";
+                 << ", i64 " << tag << ", i64 " << key << ", i64 " << valueTag
+                 << ", i64 " << value << ")\n";
             break;
         }
 
@@ -1080,6 +1124,10 @@ private:
             const Ty type = typeOf(inst.src1);
             if (type == Ty::Double) {
                 out_ << "  call void @vyxrt_print_double(double " << reg(inst.src1) << ")\n";
+            } else if (type == Ty::Dict) {
+                const std::string str = fresh();
+                out_ << "  " << str << " = call ptr @vyxrt_dict_format(ptr " << reg(inst.src1) << ")\n";
+                out_ << "  call void @vyxrt_print_str(ptr " << str << ")\n";
             } else if (type == Ty::Arr) {
                 const std::string str = fresh();
                 out_ << "  " << str << " = call ptr @vyxrt_array_format(ptr " << reg(inst.src1) << ")\n";
@@ -1156,10 +1204,12 @@ std::string emitLlvmIr(const ir::Module& module) {
     out << "declare ptr @vyxrt_str_split(ptr, ptr)\n";
     out << "declare ptr @vyxrt_dict_new()\n";
     out << "declare i64 @vyxrt_dict_get(ptr, i64, i64)\n";
-    out << "declare ptr @vyxrt_dict_set(ptr, i64, i64, i64)\n";
+    out << "declare ptr @vyxrt_dict_set(ptr, i64, i64, i64, i64)\n";
     out << "declare i32 @vyxrt_dict_has(ptr, i64, i64)\n";
     out << "declare i64 @vyxrt_dict_len(ptr)\n";
-    out << "declare ptr @vyxrt_dict_keys(ptr)\n\n";
+    out << "declare ptr @vyxrt_dict_keys(ptr)\n";
+    out << "declare ptr @vyxrt_dict_format(ptr)\n";
+    out << "declare void @vyxrt_fatal_div_zero() noreturn\n\n";
 
     for (std::size_t i = 0; i < strings.size(); ++i) {
         const std::string& text = *strings[i];

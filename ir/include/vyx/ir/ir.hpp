@@ -105,6 +105,7 @@ struct Inst {
     int imm = 0;
     Constant constant;
     std::string name;
+    std::string elemType;
     std::vector<int> args;
 };
 

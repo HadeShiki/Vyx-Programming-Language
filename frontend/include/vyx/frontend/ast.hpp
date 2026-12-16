@@ -52,6 +52,7 @@ struct ArrayIndexExpr : BaseExpr {
     std::unique_ptr<BaseExpr> object;
     std::unique_ptr<BaseExpr> index;
     bool isDict = false;
+    std::string resolvedElemType;
 };
 
 struct BaseStmt {
@@ -134,6 +135,7 @@ struct FieldAccessExpr : BaseExpr {
     SourceLocation fieldLocation;
     int resolvedFieldIndex = -1;
     bool isEnumAccess = false;
+    std::string resolvedElemType;
 };
 
 struct EnumVariant {

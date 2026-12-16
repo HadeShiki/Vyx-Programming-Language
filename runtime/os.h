@@ -20,6 +20,8 @@ char* vyxrt_str_substr(const char* text, long long start, long long length);
 int vyxrt_str_contains(const char* text, const char* needle);
 long long vyxrt_str_index_of(const char* text, const char* needle);
 
+void vyxrt_fatal_div_zero(void);
+
 /* String building. The returned buffer is heap allocated and owned by the
    caller; the LLVM backend never frees it, matching the VM's model where
    strings have no explicit lifetime. */

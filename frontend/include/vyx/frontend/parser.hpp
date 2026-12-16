@@ -32,6 +32,7 @@ private:
     std::unique_ptr<ast::BaseStmt> parseReturn();
     std::unique_ptr<ast::BaseStmt> parseIf();
     std::unique_ptr<ast::BaseStmt> parseWhile();
+    std::unique_ptr<ast::BaseStmt> parseTry();
     std::unique_ptr<ast::BaseStmt> parseDoWhile();
     std::unique_ptr<ast::BaseStmt> parseFor();
     std::unique_ptr<ast::BaseStmt> parseBreak();
@@ -39,6 +40,7 @@ private:
     std::unique_ptr<ast::BaseStmt> parseEnum();
     std::unique_ptr<ast::BaseStmt> parseStruct();
     std::unique_ptr<ast::BlockStmt> parseBlock();
+    std::unique_ptr<ast::BlockStmt> parseBody();
     std::unique_ptr<ast::BaseExpr> parseExpression();
     std::unique_ptr<ast::BaseExpr> parseOr();
     std::unique_ptr<ast::BaseExpr> parseAnd();

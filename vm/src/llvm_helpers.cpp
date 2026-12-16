@@ -129,7 +129,7 @@ bool dictKeyMatches(std::int64_t entryTag, std::int64_t entryKey, std::int64_t t
 std::int64_t* dictFindEntry(std::int64_t* entries, std::int64_t tag, std::int64_t key) {
     std::int64_t count = entries[-2];
     for (std::int64_t i = 0; i < count; ++i) {
-        std::int64_t* entry = entries + i * 3;
+        std::int64_t* entry = entries + i * 4;
         if (dictKeyMatches(entry[0], entry[1], tag, key)) return entry;
     }
     return nullptr;
@@ -139,7 +139,7 @@ std::int64_t* dictFindEntry(std::int64_t* entries, std::int64_t tag, std::int64_
 
 void* vyxrt_dict_new(void) {
     const std::int64_t capacity = 8;
-    std::size_t bytes = (2 + static_cast<std::size_t>(capacity) * 3) * sizeof(std::int64_t);
+    std::size_t bytes = (2 + static_cast<std::size_t>(capacity) * 4) * sizeof(std::int64_t);
     void* raw = std::calloc(1, bytes);
     if (!raw) return nullptr;
     std::int64_t* p = static_cast<std::int64_t*>(raw);
@@ -150,7 +150,7 @@ void* vyxrt_dict_new(void) {
 
 std::int64_t vyxrt_dict_get(void* dict, std::int64_t tag, std::int64_t key) {
     std::int64_t* entry = dictFindEntry(static_cast<std::int64_t*>(dict), tag, key);
-    return entry ? entry[2] : 0;
+    return entry ? entry[3] : 0;
 }
 
 std::int32_t vyxrt_dict_has(void* dict, std::int64_t tag, std::int64_t key) {
@@ -161,26 +161,29 @@ std::int64_t vyxrt_dict_len(void* dict) {
     return static_cast<std::int64_t*>(dict)[-2];
 }
 
-void* vyxrt_dict_set(void* dict, std::int64_t tag, std::int64_t key, std::int64_t value) {
+void* vyxrt_dict_set(void* dict, std::int64_t tag, std::int64_t key, std::int64_t valueTag,
+                     std::int64_t value) {
     std::int64_t* entries = static_cast<std::int64_t*>(dict);
     std::int64_t* existing = dictFindEntry(entries, tag, key);
     if (existing) {
-        existing[2] = value;
+        existing[2] = valueTag;
+        existing[3] = value;
         return dict;
     }
     std::int64_t count = entries[-2];
     std::int64_t capacity = entries[-1];
     if (count >= capacity) {
         std::int64_t newCapacity = capacity > 0 ? capacity * 2 : 8;
-        std::size_t bytes = (2 + static_cast<std::size_t>(newCapacity) * 3) * sizeof(std::int64_t);
+        std::size_t bytes = (2 + static_cast<std::size_t>(newCapacity) * 4) * sizeof(std::int64_t);
         void* raw = std::realloc(entries - 2, bytes);
         if (!raw) return dict;
         entries = static_cast<std::int64_t*>(raw) + 2;
         entries[-1] = newCapacity;
     }
-    entries[count * 3 + 0] = tag;
-    entries[count * 3 + 1] = key;
-    entries[count * 3 + 2] = value;
+    entries[count * 4 + 0] = tag;
+    entries[count * 4 + 1] = key;
+    entries[count * 4 + 2] = valueTag;
+    entries[count * 4 + 3] = value;
     entries[-2] = count + 1;
     return entries;
 }
@@ -193,8 +196,40 @@ void* vyxrt_dict_keys(void* dict) {
     if (!raw) return nullptr;
     std::int64_t* p = static_cast<std::int64_t*>(raw);
     p[0] = count;
-    for (std::int64_t i = 0; i < count; ++i) p[1 + i] = entries[i * 3 + 1];
+    for (std::int64_t i = 0; i < count; ++i) p[1 + i] = entries[i * 4 + 1];
     return p + 1;
+}
+
+const char* vyxrt_dict_format(void* dict) {
+    static thread_local std::string out;
+    out.clear();
+    out.push_back('{');
+    std::int64_t* entries = static_cast<std::int64_t*>(dict);
+    std::int64_t count = entries[-2];
+    auto appendCell = [&](std::int64_t tag, std::int64_t cell) {
+        if (tag == 3) {
+            const char* s = reinterpret_cast<const char*>(cell);
+            out += s ? s : "nil";
+        } else if (tag == 1) {
+            double value = 0;
+            std::memcpy(&value, &cell, sizeof(value));
+            char buffer[64];
+            std::snprintf(buffer, sizeof(buffer), "%g", value);
+            out += buffer;
+        } else if (tag == 2) {
+            out += cell ? "true" : "false";
+        } else {
+            out += std::to_string(cell);
+        }
+    };
+    for (std::int64_t i = 0; i < count; ++i) {
+        if (i) out += ", ";
+        appendCell(entries[i * 4 + 0], entries[i * 4 + 1]);
+        out += ": ";
+        appendCell(entries[i * 4 + 2], entries[i * 4 + 3]);
+    }
+    out.push_back('}');
+    return out.c_str();
 }
 
 }  // extern "C"

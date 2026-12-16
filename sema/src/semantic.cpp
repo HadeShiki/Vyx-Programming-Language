@@ -439,7 +439,7 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
                 return Type{TypeKind::String, "string"};
             if (call->callee == "strContains") return Type{TypeKind::Bool, "bool"};
             if (call->callee == "strIndexOf") return Type{TypeKind::Int, "i64"};
-            return Type{TypeKind::Array, "array"};
+            return Type{TypeKind::Array, "string"};
         }
         if (call->callee == "len") {
             if (call->arguments.size() != 1) {
@@ -531,6 +531,7 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
         if (fieldIdx < 0) return Type{TypeKind::Unknown, "auto"};
         auto it = structs_.find(objType.name);
         if (it != structs_.end() && fieldIdx < static_cast<int>(it->second.fields.size())) {
+            fieldAccess->resolvedElemType = it->second.fields[fieldIdx].type.name;
             return it->second.fields[fieldIdx].type;
         }
         return Type{TypeKind::Unknown, "auto"};
@@ -546,7 +547,8 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
                 return Type{TypeKind::Unknown, "auto"};
             }
         }
-        return Type{TypeKind::Array, "array"};
+        return Type{TypeKind::Array,
+                    elementType.kind == TypeKind::Unknown ? "array" : elementType.name};
     }
     if (auto* indexExpr = dynamic_cast<ast::ArrayIndexExpr*>(&expr)) {
         Type objType = typeOf(*indexExpr->object, table);
@@ -566,6 +568,14 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
         Type idxType = typeOf(*indexExpr->index, table);
         if (!isNumeric(idxType.kind) && idxType.kind != TypeKind::Unknown) {
             diagnostics_.error(indexExpr->index->location, "array index must be numeric");
+        }
+        if (objType.kind == TypeKind::Array && objType.name != "array" && !objType.name.empty()) {
+            indexExpr->resolvedElemType = objType.name;
+            if (structs_.find(objType.name) != structs_.end())
+                return Type{TypeKind::Struct, objType.name};
+            if (enums_.find(objType.name) != enums_.end())
+                return Type{TypeKind::Enum, objType.name};
+            return typeFromName(objType.name);
         }
         return Type{TypeKind::Unknown, "auto"};
     }

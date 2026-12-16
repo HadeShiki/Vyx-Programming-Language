@@ -144,3 +144,8 @@ long long vyxrt_str_index_of(const char* text, const char* needle) {
     const char* found = strstr(text, needle);
     return found ? (long long)(found - text) : -1;
 }
+
+void vyxrt_fatal_div_zero(void) {
+    fprintf(stderr, "runtime error: division by zero\n");
+    exit(1);
+}

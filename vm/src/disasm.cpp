@@ -45,6 +45,26 @@ const char* opName(Op op) {
     case Op::Print: return "print";
     case Op::Return: return "ret";
     case Op::Halt: return "halt";
+    case Op::ReadLine: return "readline";
+    case Op::ReadInt: return "readint";
+    case Op::ReadDouble: return "readdouble";
+    case Op::StrLen: return "strlen";
+    case Op::StrCharAt: return "strcharat";
+    case Op::StrSubstr: return "strsubstr";
+    case Op::StrContains: return "strcontains";
+    case Op::StrIndexOf: return "strindexof";
+    case Op::StrSplit: return "strsplit";
+    case Op::ArraySlice: return "aslice";
+    case Op::Move: return "move";
+    case Op::DictNew: return "dictnew";
+    case Op::DictGet: return "dictget";
+    case Op::DictSet: return "dictset";
+    case Op::DictHas: return "dicthas";
+    case Op::DictLen: return "dictlen";
+    case Op::DictKeys: return "dictkeys";
+    case Op::PushHandler: return "pushhandler";
+    case Op::PopHandler: return "pophandler";
+    case Op::LoadError: return "loaderror";
     }
     return "?";
 }
@@ -274,7 +294,7 @@ std::string statistics(const BytecodeModule& module) {
     Tally total;
     std::vector<std::pair<std::string, std::size_t>> histogram;
     histogram.reserve(32);
-    for (int op = 1; op <= 32; ++op) histogram.emplace_back(opName(static_cast<Op>(op)), 0);
+    for (int op = 1; op <= 52; ++op) histogram.emplace_back(opName(static_cast<Op>(op)), 0);
 
     for (const Proto& proto : module.functions) {
         total.instructions += proto.code.size();

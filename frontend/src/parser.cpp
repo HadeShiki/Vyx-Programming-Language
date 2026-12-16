@@ -121,6 +121,14 @@ std::unique_ptr<ast::BlockStmt> Parser::parseBlock() {
     return block;
 }
 
+std::unique_ptr<ast::BlockStmt> Parser::parseBody() {
+    if (check(TokenKind::LBrace)) return parseBlock();
+    auto block = std::make_unique<ast::BlockStmt>();
+    block->location = peek().location;
+    if (auto stmt = parseStatement()) block->statements.push_back(std::move(stmt));
+    return block;
+}
+
 std::unique_ptr<ast::BaseStmt> Parser::parseLet() {
     Token keyword = advance();
     Token nameTok = matchOrError(TokenKind::Identifier, "expected a variable name after 'let'");
@@ -167,9 +175,9 @@ std::unique_ptr<ast::BaseStmt> Parser::parseIf() {
     matchOrError(TokenKind::LParen, "expected '(' after 'if'");
     stmt->condition = parseExpression();
     matchOrError(TokenKind::RParen, "expected ')' after if condition");
-    stmt->thenBranch = parseBlock();
+    stmt->thenBranch = parseBody();
     if (match(TokenKind::Else)) {
-        stmt->elseBranch = parseBlock();
+        stmt->elseBranch = parseBody();
     }
     return stmt;
 }
@@ -181,7 +189,7 @@ std::unique_ptr<ast::BaseStmt> Parser::parseWhile() {
     matchOrError(TokenKind::LParen, "expected '(' after 'while'");
     stmt->condition = parseExpression();
     matchOrError(TokenKind::RParen, "expected ')' after while condition");
-    stmt->body = parseBlock();
+    stmt->body = parseBody();
     return stmt;
 }
 
@@ -199,7 +207,7 @@ std::unique_ptr<ast::BaseStmt> Parser::parseDoWhile() {
     Token keyword = advance();
     auto stmt = std::make_unique<ast::DoWhileStmt>();
     stmt->location = keyword.location;
-    stmt->body = parseBlock();
+    stmt->body = parseBody();
     matchOrError(TokenKind::While, "expected 'while' after do-while body");
     matchOrError(TokenKind::LParen, "expected '(' after 'while'");
     stmt->condition = parseExpression();
@@ -227,7 +235,7 @@ std::unique_ptr<ast::BaseStmt> Parser::parseFor() {
         stmt->update = parseStatement();
     }
     matchOrError(TokenKind::RParen, "expected ')' after for clauses");
-    stmt->body = parseBlock();
+    stmt->body = parseBody();
     return stmt;
 }
 

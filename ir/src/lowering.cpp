@@ -369,6 +369,7 @@ struct FunctionLowerer {
             int dst = fresh();
             ir::Inst inst;
             inst.opcode = ir::Opcode::GetField;
+            inst.elemType = fieldAccess->resolvedElemType;
             inst.dst = dst;
             inst.src1 = objectReg;
             inst.imm = fieldAccess->resolvedFieldIndex;
@@ -411,6 +412,7 @@ struct FunctionLowerer {
             int dst = fresh();
             ir::Inst inst;
             inst.opcode = indexExpr->isDict ? ir::Opcode::DictGet : ir::Opcode::ArrayGet;
+            inst.elemType = indexExpr->resolvedElemType;
             inst.dst = dst;
             inst.src1 = objectReg;
             inst.src2 = indexReg;

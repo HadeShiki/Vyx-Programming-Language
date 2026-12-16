@@ -559,6 +559,11 @@ bool Vm::runSession(const BytecodeModule& module,
 
         case Op::ArrayLen: {
             const Value& container = regAt(frame, inst.b);
+            if (std::holds_alternative<std::string>(container)) {
+                regAt(frame, inst.a) =
+                    static_cast<std::int64_t>(std::get<std::string>(container).size());
+                break;
+            }
             if (!std::holds_alternative<ir::ArrayValue>(container)) {
                 return runtimeError("length of a non-array value");
             }
