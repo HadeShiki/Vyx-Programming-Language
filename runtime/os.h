@@ -63,10 +63,14 @@ void* vyxrt_upvalue_get(VyxUpvalue* cell);
 void vyxrt_upvalue_set(VyxUpvalue* cell, void* value);
 void vyxrt_upvalue_close(VyxUpvalue* cell);
 
-/* Closure object: a function index plus its upvalue cells. */
-void* vyxrt_closure_new(int fn_index, int num_upvalues, void** cells);
-void* vyxrt_closure_fn(void* closure);
-void* vyxrt_closure_upvalue(void* closure, int index);
+/* Closure object: a function pointer plus its upvalue cells. */
+typedef struct VyxClosure VyxClosure;
+
+VyxClosure* vyxrt_closure_new(void* fn_ptr, int num_upvalues, void** cells);
+void* vyxrt_closure_fn(VyxClosure* closure);
+void* vyxrt_closure_upvalue(VyxClosure* closure, int index);
+void** vyxrt_closure_cells(VyxClosure* closure);
+void vyxrt_closure_close_all(VyxClosure* closure);
 
 #ifdef __cplusplus
 }

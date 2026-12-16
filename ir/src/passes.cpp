@@ -772,10 +772,18 @@ PassStats optimizeFunction(Function& function, int maxIterations) {
     return stats;
 }
 
-PassStats optimizeModule(Module& module) {
+PassStats optimizeModule(Module& module, int optLevel) {
     PassStats total;
+    if (optLevel <= 0) {
+        for (Function& function : module.functions) {
+            total.instructionsBefore += function.code.size();
+            total.instructionsAfter += function.code.size();
+        }
+        return total;
+    }
+    int maxIterations = (optLevel >= 2) ? 64 : 8;
     for (Function& function : module.functions) {
-        const PassStats stats = optimizeFunction(function);
+        const PassStats stats = optimizeFunction(function, maxIterations);
         total.instructionsBefore += stats.instructionsBefore;
         total.instructionsAfter += stats.instructionsAfter;
         total.constantsFolded += stats.constantsFolded;

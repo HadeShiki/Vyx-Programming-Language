@@ -18,6 +18,7 @@
 #include "vyx/support/source.hpp"
 #include "vyx/support/version.hpp"
 
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <optional>
@@ -28,6 +29,13 @@
 
 namespace vyx {
 namespace {
+
+#ifndef VYX_RT_LIB_DIR
+#define VYX_RT_LIB_DIR "."
+#endif
+#define VYX_STRINGIZE_INNER(x) #x
+#define VYX_STRINGIZE(x) VYX_STRINGIZE_INNER(x)
+#define VYX_RT_LIB_DIR_STR VYX_STRINGIZE(VYX_RT_LIB_DIR)
 
 void printUsage() {
     std::cout << "vyx " << kVersion << '\n'
@@ -43,6 +51,7 @@ void printUsage() {
               << "  vyx --ir <file.vyx>\n"
               << "  vyx --tokens <file.vyx>\n"
               << "  vyx --emit-llvm <file.vyx> [-o <out.ll>]\n"
+              << "  vyx --emit-native <file.vyx> [-o <out>]\n"
               << "  vyx fmt <file.vyx> [-o <out.vyx>]\n"
               << "  vyx repl\n";
 }
@@ -75,6 +84,17 @@ std::string defaultBundlePath(const std::string& sourcePath) {
     std::size_t dot = sourcePath.find_last_of('.');
     if (dot == std::string::npos) return sourcePath + ".vxx";
     return sourcePath.substr(0, dot) + ".vxx";
+}
+
+std::string defaultExePath(const std::string& sourcePath) {
+#ifdef _WIN32
+    const char* ext = ".exe";
+#else
+    const char* ext = "";
+#endif
+    std::size_t dot = sourcePath.find_last_of('.');
+    if (dot == std::string::npos) return sourcePath + ext;
+    return sourcePath.substr(0, dot) + ext;
 }
 
 std::optional<std::string> optionValue(const std::vector<std::string>& args, const std::string& flag) {
@@ -562,6 +582,67 @@ int runDriver(const std::vector<std::string>& args) {
             return 1;
         }
         std::cout << "wrote " << *output << '\n';
+        return 0;
+    }
+    if (command == "--emit-native" && args.size() >= 3) {
+        ModuleResolver resolver = makeResolver();
+        ir::Module irModule;
+        std::string error;
+        if (!resolver.loadIrProgram(args[2], irModule, error)) {
+            reportError(error);
+            return 1;
+        }
+        std::string llText = emitLlvmIr(irModule);
+        auto output = optionValue(args, "-o");
+        std::string exePath = output ? *output : defaultExePath(args[2]);
+        std::string llPath = exePath + ".ll";
+        if (!writeTextFile(llPath, llText)) {
+            std::cerr << "error: cannot write '" << llPath << "'\n";
+            return 1;
+        }
+        std::cout << "wrote " << llPath << '\n';
+
+        /* Compile LLVM IR to object file. */
+        std::string objPath = exePath + ".o";
+        std::string clangCmd = "clang-cl -O2 -c \"" + llPath + "\" -o \"" + objPath + "\"";
+        int result = std::system(clangCmd.c_str());
+        if (result != 0) {
+            std::cerr << "error: clang-cl compilation failed for '" << llPath << "'\n";
+            return 1;
+        }
+        std::cout << "wrote " << objPath << '\n';
+
+        /* Compile Vyx runtime sources to object files. */
+        std::string rtDir = "runtime";
+#ifdef _WIN32
+        std::string msvcInc = "-IC:\\\"Program Files\\Microsoft Visual Studio\\18\\Enterprise\\VC\\Tools\\MSVC\\14.50.35717\\include\\\"";
+#else
+        std::string msvcInc = "";
+#endif
+        std::string rtOsObj = exePath + "_rt_os.o";
+        std::string rtOsCmd = "clang-cl -O2 -c \"" + rtDir + "/os.c\" -o \"" + rtOsObj + "\" -Iruntime " + msvcInc;
+        int result = std::system(rtOsCmd.c_str());
+        if (result != 0) {
+            std::cerr << "error: compiling runtime os.c failed\n";
+            return 1;
+        }
+        std::string rtHelpersObj = exePath + "_rt_helpers.o";
+        std::string rtHelpersCmd = "clang-cl -O2 -c \"" + rtDir + "/llvm_helpers.cpp\" -o \"" + rtHelpersObj + "\" -Iruntime";
+        result = std::system(rtHelpersCmd.c_str());
+        if (result != 0) {
+            std::cerr << "error: compiling runtime llvm_helpers.cpp failed\n";
+            return 1;
+        }
+
+        /* Link everything into a native executable. */
+        std::string linkCmd = "clang-cl \"" + objPath + "\" \"" + rtOsObj + "\" \"" + rtHelpersObj +
+                              "\" -o \"" + exePath + "\"";
+        result = std::system(linkCmd.c_str());
+        if (result != 0) {
+            std::cerr << "error: linking failed for '" << exePath << "'\n";
+            return 1;
+        }
+        std::cout << "wrote " << exePath << '\n';
         return 0;
     }
 

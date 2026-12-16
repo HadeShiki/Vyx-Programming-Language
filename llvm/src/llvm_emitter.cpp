@@ -362,12 +362,22 @@ public:
         const FunctionTypes& fnTypes = types_.functions[index_];
         const Ty resultType = normalize(fnTypes.result);
 
+        const bool hasUpvalues = !fn.upvalues.empty();
+
         out_ << "define " << llvmType(resultType) << " @" << fn.name << '(';
+        if (hasUpvalues) {
+            out_ << "ptr %upvalues";
+        }
         for (std::size_t i = 0; i < fnTypes.params.size(); ++i) {
-            if (i) out_ << ", ";
+            if (hasUpvalues || i) out_ << ", ";
             out_ << llvmType(fnTypes.params[i]) << " %arg" << i;
         }
         out_ << ") uwtable {\nentry:\n";
+
+        if (hasUpvalues) {
+            currentUpvalues_ = fresh();
+            out_ << "  " << currentUpvalues_ << " = load ptr, ptr %upvalues\n";
+        }
 
         const int slots = slotCount(fn);
         for (int s = 0; s < slots; ++s) out_ << "  %s" << s << " = alloca i64, align 8\n";
@@ -459,6 +469,8 @@ private:
     std::unordered_set<int> multiDefRegs_;
     std::vector<std::string> handlerStack_;
     std::string lastPoppedHandler_;
+    std::string currentClosure_;  /* closure register for GetUpvalue/SetUpvalue */
+    std::string currentUpvalues_; /* upvalues array ptr register */
 
     static std::string blockLabel(std::size_t index) {
         return index == 0 ? "entry" : "L" + std::to_string(index);
@@ -508,6 +520,27 @@ private:
             break;
         }
         return dst;
+    }
+
+    /* Box a register value from the enclosing scope into a pointer suitable
+       for storing in an upvalue cell. Handles both local-register captures
+       (isLocal) and parent-upvalue captures (!isLocal). */
+    std::string boxRegForUpvalue(const ir::Upvalue& uv) {
+        std::string src;
+        if (uv.isLocal) {
+            src = reg(uv.regOrSlot);
+        } else {
+            const std::string cell = fresh();
+            out_ << "  " << cell << " = call ptr @vyxrt_closure_upvalue(ptr "
+                 << currentUpvalues_ << ", i64 " << uv.regOrSlot << ")\n";
+            src = fresh();
+            out_ << "  " << src << " = call ptr @vyxrt_upvalue_get(ptr " << cell << ")\n";
+        }
+        const Ty type = typeOf(uv.regOrSlot);
+        if (isPointer(type)) return src;
+        const std::string boxed = fresh();
+        out_ << "  " << boxed << " = inttoptr i64 " << src << " to ptr\n";
+        return boxed;
     }
 
     /* Emit a conversion of `src` (typed `from`) into `dst`. */
@@ -1211,21 +1244,23 @@ private:
             for (std::size_t u = 0; u < upvalues.size(); ++u) {
                 const std::string cell = fresh();
                 out_ << "  " << cell << " = call ptr @vyxrt_upvalue_new()\n";
+                const std::string boxed = boxRegForUpvalue(upvalues[static_cast<std::size_t>(u)]);
+                out_ << "  call void @vyxrt_upvalue_set(ptr " << cell << ", ptr " << boxed << ")\n";
                 out_ << "  store ptr " << cell << ", ptr " << cells << ", i64 " << u << "\n";
             }
             const std::string closure = fresh();
             out_ << "  " << closure << " = call ptr @vyxrt_closure_new(i32 " << fnIndex
                  << ", i64 " << numUv << ", ptr " << cells << ")\n";
+            currentClosure_ = closure;
+            currentUpvalues_ = cells;
             if (!dst.empty()) copyInto(dst, closure, Ty::Closure);
             break;
         }
 
         case ir::Opcode::GetUpvalue: {
-            const std::string closure = fresh();
-            copyInto(closure, reg(inst.src1), Ty::Closure);
             const std::string cell = fresh();
-            out_ << "  " << cell << " = call ptr @vyxrt_closure_upvalue(ptr " << closure
-                 << ", i64 " << inst.src2 << ")\n";
+            out_ << "  " << cell << " = call ptr @vyxrt_closure_upvalue(ptr " << currentUpvalues_
+                 << ", i64 " << inst.src1 << ")\n";
             const std::string value = fresh();
             out_ << "  " << value << " = call ptr @vyxrt_upvalue_get(ptr " << cell << ")\n";
             if (!dst.empty()) convertInto(dst, value, Ty::Closure, dstType);
@@ -1233,23 +1268,17 @@ private:
         }
 
         case ir::Opcode::SetUpvalue: {
-            const std::string closure = fresh();
-            copyInto(closure, reg(inst.src1), Ty::Closure);
             const std::string cell = fresh();
-            out_ << "  " << cell << " = call ptr @vyxrt_closure_upvalue(ptr " << closure
-                 << ", i64 " << inst.src2 << ")\n";
+            out_ << "  " << cell << " = call ptr @vyxrt_closure_upvalue(ptr " << currentUpvalues_
+                 << ", i64 " << inst.src1 << ")\n";
             const std::string value = fresh();
-            copyInto(value, reg(inst.dst), dstType);
+            copyInto(value, reg(inst.src2), dstType);
             out_ << "  call void @vyxrt_upvalue_set(ptr " << cell << ", ptr " << value << ")\n";
             break;
         }
 
         case ir::Opcode::CloseUpvalue: {
-            const std::string closure = fresh();
-            copyInto(closure, reg(inst.src1), Ty::Closure);
-            /* Close every upvalue of the current closure. */
-            const std::string numUv = fresh();
-            out_ << "  ; close upvalues for closure " << closure << "\n";
+            out_ << "  call void @vyxrt_closure_close_all(ptr " << currentUpvalues_ << ")\n";
             break;
         }
 
@@ -1258,9 +1287,34 @@ private:
             copyInto(closure, reg(inst.src1), Ty::Closure);
             const std::string fnPtr = fresh();
             out_ << "  " << fnPtr << " = call ptr @vyxrt_closure_fn(ptr " << closure << ")\n";
-            const std::string numArgs = std::to_string(inst.args.size());
-            out_ << "  ; callclosure " << fnPtr << " with " << numArgs << " args (not yet type-checked)\n";
-            if (!dst.empty()) emitConstantInto(dst, dstType, ir::Constant{std::monostate{}});
+            const std::string cells = fresh();
+            out_ << "  " << cells << " = call ptr @vyxrt_closure_cells(ptr " << closure << ")\n";
+
+            /* Bitcast to i64 (ptr, i64 x8)* for the generic calling convention.
+               First argument is the upvalues cells array pointer. */
+            const std::string typedFn = fresh();
+            out_ << "  " << typedFn << " = bitcast ptr " << fnPtr
+                 << " to i64 (ptr, i64, i64, i64, i64, i64, i64, i64, i64)*\n";
+
+            /* Build argument list: cells array first, then boxed args. */
+            std::string args;
+            args += "ptr " + cells;
+            for (int a = 0; a < 8; ++a) {
+                args += ", ";
+                if (a < static_cast<int>(inst.args.size())) {
+                    const std::string arg = box(reg(inst.args[a]), typeOf(inst.args[a]));
+                    args += "i64 " + arg;
+                } else {
+                    args += "i64 0";
+                }
+            }
+
+            const std::string result = fresh();
+            out_ << "  " << result << " = call i64 " << typedFn << "(" << args << ")\n";
+
+            if (!dst.empty()) {
+                convertInto(dst, result, Ty::Int, dstType);
+            }
             break;
         }
 
@@ -1482,7 +1536,15 @@ std::string emitLlvmIr(const ir::Module& module) {
     out << "declare void @vyxrt_handler_free(ptr)\n";
     out << "declare ptr @vyxrt_last_error()\n";
     out << "declare ptr @vyxrt_read_file(ptr)\n";
-    out << "declare i32 @vyxrt_write_file(ptr, ptr)\n\n";
+    out << "declare i32 @vyxrt_write_file(ptr, ptr)\n";
+    out << "declare ptr @vyxrt_upvalue_new()\n";
+    out << "declare ptr @vyxrt_closure_new(i32, i64, ptr)\n";
+    out << "declare ptr @vyxrt_closure_upvalue(ptr, i64)\n";
+    out << "declare ptr @vyxrt_closure_cells(ptr)\n";
+    out << "declare ptr @vyxrt_upvalue_get(ptr)\n";
+    out << "declare void @vyxrt_upvalue_set(ptr, ptr)\n";
+    out << "declare ptr @vyxrt_closure_fn(ptr)\n";
+    out << "declare void @vyxrt_upvalue_close(ptr)\n\n";
 
     for (std::size_t i = 0; i < strings.size(); ++i) {
         const std::string& text = *strings[i];

@@ -112,6 +112,7 @@ void runDisasmTests();
 void runValidateTests();
 void runIntegrationTests();
 void runConformanceTests();
+void runLlvmParityTests();
 
 int main() {
     runLexerTests();
@@ -132,6 +133,7 @@ int main() {
     testVmStruct();
     testBundleRoundTrip();
     runConformanceTests();
+    runLlvmParityTests();
     std::cout << "all tests passed\n";
     return 0;
 }

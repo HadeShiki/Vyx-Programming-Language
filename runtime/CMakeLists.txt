@@ -1,6 +1,7 @@
 add_library(vyxrt STATIC
     alloc.c
     os.c
+    llvm_helpers.cpp
 )
 target_include_directories(vyxrt PUBLIC .)
 
@@ -9,4 +10,6 @@ target_include_directories(vyxrt PUBLIC .)
 set_target_properties(vyxrt PROPERTIES
     C_STANDARD 11
     C_STANDARD_REQUIRED ON
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
 )

@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 
 #if defined(_WIN32)
@@ -309,22 +310,53 @@ void vyxrt_upvalue_close(VyxUpvalue* cell) {
     cell->closed = 1;
 }
 
-static void* vyxrt_closures = NULL;  /* not used yet; reserved for global closure table */
+struct VyxClosure {
+    void* fn_ptr;
+    int num_upvalues;
+    struct VyxUpvalue** cells;  /* array of VyxUpvalue* */
+};
 
-void* vyxrt_closure_new(int fn_index, int num_upvalues, void** cells) {
-    (void)fn_index;
-    (void)num_upvalues;
-    (void)cells;
-    return NULL;
+VyxClosure* vyxrt_closure_new(void* fn_ptr, int num_upvalues, void** cells) {
+    VyxClosure* c = (VyxClosure*)calloc(1, sizeof(VyxClosure));
+    if (!c) return NULL;
+    c->fn_ptr = fn_ptr;
+    c->num_upvalues = num_upvalues;
+    if (num_upvalues > 0) {
+        c->cells = (struct VyxUpvalue**)calloc((size_t)num_upvalues, sizeof(struct VyxUpvalue*));
+        if (!c->cells) {
+            free(c);
+            return NULL;
+        }
+        for (int i = 0; i < num_upvalues; ++i) {
+            c->cells[i] = (struct VyxUpvalue*)cells[i];
+        }
+    } else {
+        c->cells = NULL;
+    }
+    return c;
 }
 
-void* vyxrt_closure_fn(void* closure) {
-    (void)closure;
-    return NULL;
+void* vyxrt_closure_fn(VyxClosure* closure) {
+    if (!closure) return NULL;
+    return closure->fn_ptr;
 }
 
-void* vyxrt_closure_upvalue(void* closure, int index) {
-    (void)closure;
-    (void)index;
-    return NULL;
+void* vyxrt_closure_upvalue(VyxClosure* closure, int index) {
+    if (!closure) return NULL;
+    if (index < 0 || index >= closure->num_upvalues) return NULL;
+    return closure->cells[index];
+}
+
+void vyxrt_closure_close_all(VyxClosure* closure) {
+    if (!closure) return;
+    for (int i = 0; i < closure->num_upvalues; ++i) {
+        if (closure->cells[i]) {
+            vyxrt_upvalue_close(closure->cells[i]);
+        }
+    }
+}
+
+void** vyxrt_closure_cells(VyxClosure* closure) {
+    if (!closure) return NULL;
+    return closure->cells;
 }

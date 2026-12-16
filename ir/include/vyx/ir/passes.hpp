@@ -37,8 +37,10 @@ struct PassStats {
     std::size_t removed() const { return instructionsBefore - instructionsAfter; }
 };
 
+/* Optimization level:
+   0 = none, 1 = default fixpoint passes, 2 = more aggressive iterations. */
 PassStats optimizeFunction(Function& function, int maxIterations = 8);
-PassStats optimizeModule(Module& module);
+PassStats optimizeModule(Module& module, int optLevel = 1);
 
 /* Structural verification. Returns false and fills `error` (when non-null)
    with a description of the first inconsistency. */
