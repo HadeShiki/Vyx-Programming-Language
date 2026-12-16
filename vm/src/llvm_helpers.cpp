@@ -1,3 +1,4 @@
+#include "os.h"
 #include "vyx/gc.h"
 
 #include <cstdint>
@@ -24,22 +25,25 @@ void* vyxrt_new_array(std::int64_t size) {
 
 /* Bounds-checked element read. Returns 0 (nil) on out-of-range. */
 std::int64_t vyxrt_array_get(void* arr, std::int64_t idx) {
+    if (!arr) vyxrt_raise("index a non-array value");
     std::int64_t* elems = static_cast<std::int64_t*>(arr);
     std::int64_t len = elems[-1];
-    if (idx < 0 || idx >= len) return 0;
+    if (idx < 0 || idx >= len) vyxrt_raise("array index out of bounds");
     return elems[idx];
 }
 
-/* Bounds-checked element write. No-op on out-of-range. */
+/* Bounds-checked element write. Raises on out-of-range. */
 void vyxrt_array_set(void* arr, std::int64_t idx, std::int64_t cell) {
+    if (!arr) vyxrt_raise("index a non-array value");
     std::int64_t* elems = static_cast<std::int64_t*>(arr);
     std::int64_t len = elems[-1];
-    if (idx < 0 || idx >= len) return;
+    if (idx < 0 || idx >= len) vyxrt_raise("array index out of bounds");
     elems[idx] = cell;
 }
 
 /* Element count. */
 std::int64_t vyxrt_array_len(void* arr) {
+    if (!arr) vyxrt_raise("length of a non-array value");
     return static_cast<std::int64_t*>(arr)[-1];
 }
 

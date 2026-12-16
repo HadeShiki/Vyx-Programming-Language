@@ -365,7 +365,7 @@ public:
             if (i) out_ << ", ";
             out_ << llvmType(fnTypes.params[i]) << " %arg" << i;
         }
-        out_ << ") {\nentry:\n";
+        out_ << ") uwtable {\nentry:\n";
 
         const int slots = slotCount(fn);
         for (int s = 0; s < slots; ++s) out_ << "  %s" << s << " = alloca i64, align 8\n";
@@ -411,7 +411,8 @@ public:
             const ir::Inst& inst = fn.code[i];
             const bool branches = inst.opcode == ir::Opcode::Jump ||
                                   inst.opcode == ir::Opcode::JumpIfFalse ||
-                                  inst.opcode == ir::Opcode::JumpIfTrue;
+                                  inst.opcode == ir::Opcode::JumpIfTrue ||
+                                  inst.opcode == ir::Opcode::PushHandler;
             if (branches) {
                 const int target = inst.imm;
                 if (target >= 0 && target < static_cast<int>(count)) {
@@ -454,6 +455,8 @@ private:
     std::ostringstream& out_;
     int temp_ = 0;
     std::unordered_set<int> multiDefRegs_;
+    std::vector<std::string> handlerStack_;
+    std::string lastPoppedHandler_;
 
     static std::string blockLabel(std::size_t index) {
         return index == 0 ? "entry" : "L" + std::to_string(index);
@@ -475,6 +478,12 @@ private:
     }
 
     std::string fresh() { return "%t" + std::to_string(temp_++); }
+
+    std::string freshFrameAddress() {
+        const std::string addr = fresh();
+        out_ << "  " << addr << " = call ptr @llvm.frameaddress.p0(i32 0)\n";
+        return addr;
+    }
 
     /* ---- value plumbing ------------------------------------------------- */
 
@@ -1105,16 +1114,46 @@ private:
             convertInto(dst, reg(inst.src1), typeOf(inst.src1), dstType);
             break;
 
-        case ir::Opcode::PushHandler:
-            out_ << "  ; try handler (native backend does not catch)\n";
+        case ir::Opcode::PushHandler: {
+            const std::string handler = fresh();
+            const std::string failed = fresh();
+            const std::string cond = fresh();
+            const std::string bodyTag = fresh();
+            const std::string bodyLabel = "trybody." + bodyTag.substr(2);
+            out_ << "  " << handler << " = call ptr @vyxrt_handler_new()\n";
+            out_ << "  call void @vyxrt_handler_link(ptr " << handler << ")\n";
+            const std::string frameAddr = freshFrameAddress();
+            out_ << "  " << failed << " = call i32 @_setjmp(ptr " << handler << ", ptr "
+                 << frameAddr << ")\n";
+            handlerStack_.push_back(handler);
+            out_ << "  " << cond << " = icmp ne i32 " << failed << ", 0\n";
+            out_ << "  br i1 " << cond << ", label %"
+                 << blockLabel(static_cast<std::size_t>(std::max(0, inst.imm)))
+                 << ", label %" << bodyLabel << "\n";
+            out_ << bodyLabel << ":\n";
             break;
+        }
 
-        case ir::Opcode::PopHandler:
+        case ir::Opcode::PopHandler: {
+            if (!handlerStack_.empty()) {
+                lastPoppedHandler_ = handlerStack_.back();
+                handlerStack_.pop_back();
+                out_ << "  call void @vyxrt_handler_pop(ptr " << lastPoppedHandler_ << ")\n";
+                out_ << "  call void @vyxrt_handler_free(ptr " << lastPoppedHandler_ << ")\n";
+            }
             break;
+        }
 
-        case ir::Opcode::LoadError:
-            emitConstantInto(dst, dstType, ir::Constant{std::string()});
+        case ir::Opcode::LoadError: {
+            const std::string message = fresh();
+            out_ << "  " << message << " = call ptr @vyxrt_last_error()\n";
+            copyInto(dst, message, Ty::Str);
+            if (!lastPoppedHandler_.empty()) {
+                out_ << "  call void @vyxrt_handler_free(ptr " << lastPoppedHandler_ << ")\n";
+                lastPoppedHandler_.clear();
+            }
             break;
+        }
 
         case ir::Opcode::StrLen: {
             const std::string s =
@@ -1283,6 +1322,13 @@ std::string emitLlvmIr(const ir::Module& module) {
     out << "declare ptr @vyxrt_dict_format(ptr)\n";
     out << "declare void @vyxrt_fatal_div_zero() noreturn\n";
     out << "declare void @vyxrt_exit(i64) noreturn\n";
+    out << "declare ptr @vyxrt_handler_new()\n";
+    out << "declare void @vyxrt_handler_link(ptr)\n";
+    out << "declare i32 @_setjmp(ptr, ptr)\n";
+    out << "declare ptr @llvm.frameaddress.p0(i32 immarg)\n";
+    out << "declare void @vyxrt_handler_pop(ptr)\n";
+    out << "declare void @vyxrt_handler_free(ptr)\n";
+    out << "declare ptr @vyxrt_last_error()\n";
     out << "declare ptr @vyxrt_read_file(ptr)\n";
     out << "declare i32 @vyxrt_write_file(ptr, ptr)\n\n";
 

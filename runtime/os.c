@@ -146,8 +146,7 @@ long long vyxrt_str_index_of(const char* text, const char* needle) {
 }
 
 void vyxrt_fatal_div_zero(void) {
-    fprintf(stderr, "runtime error: division by zero\n");
-    exit(1);
+    vyxrt_raise("division by zero");
 }
 
 void vyxrt_exit(long long code) {
@@ -189,4 +188,45 @@ int vyxrt_write_file(const char* path, const char* text) {
     int ok = fwrite(text, 1, length, file) == length;
     if (fclose(file) != 0) ok = 0;
     return ok;
+}
+
+static VyxHandler* vyxrt_top_handler = NULL;
+static char vyxrt_error_buffer[256];
+
+VyxHandler* vyxrt_handler_new(void) {
+    return (VyxHandler*)calloc(1, sizeof(VyxHandler));
+}
+
+void vyxrt_handler_free(VyxHandler* handler) {
+    free(handler);
+}
+
+void vyxrt_handler_link(VyxHandler* handler) {
+    handler->prev = vyxrt_top_handler;
+    vyxrt_top_handler = handler;
+}
+
+void vyxrt_handler_pop(VyxHandler* handler) {
+    if (vyxrt_top_handler == handler) vyxrt_top_handler = handler->prev;
+}
+
+void vyxrt_raise(const char* message) {
+    const char* text = message ? message : "runtime error";
+    size_t i = 0;
+    while (text[i] && i + 1 < sizeof(vyxrt_error_buffer)) {
+        vyxrt_error_buffer[i] = text[i];
+        ++i;
+    }
+    vyxrt_error_buffer[i] = '\0';
+    if (!vyxrt_top_handler) {
+        fprintf(stderr, "runtime error: %s\n", vyxrt_error_buffer);
+        exit(1);
+    }
+    VyxHandler* handler = vyxrt_top_handler;
+    vyxrt_top_handler = handler->prev;
+    longjmp(handler->buf, 1);
+}
+
+const char* vyxrt_last_error(void) {
+    return vyxrt_error_buffer;
 }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <setjmp.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -25,6 +27,18 @@ void vyxrt_exit(long long code);
 
 char* vyxrt_read_file(const char* path);
 int vyxrt_write_file(const char* path, const char* text);
+
+typedef struct VyxHandler {
+    jmp_buf buf;
+    struct VyxHandler* prev;
+} VyxHandler;
+
+VyxHandler* vyxrt_handler_new(void);
+void vyxrt_handler_free(VyxHandler* handler);
+void vyxrt_handler_link(VyxHandler* handler);
+void vyxrt_handler_pop(VyxHandler* handler);
+void vyxrt_raise(const char* message);
+const char* vyxrt_last_error(void);
 
 /* String building. The returned buffer is heap allocated and owned by the
    caller; the LLVM backend never frees it, matching the VM's model where
