@@ -35,10 +35,43 @@ void testIfElse() {
     assert(module.statements.size() == 1);
 }
 
+void testWhile() {
+    auto module = parseSource("while (true) { let x = 1; }");
+    assert(module.statements.size() == 1);
+    auto* whileStmt = dynamic_cast<vyx::ast::WhileStmt*>(module.statements[0].get());
+    assert(whileStmt != nullptr);
+    assert(whileStmt->body != nullptr);
+    assert(whileStmt->body->statements.size() == 1);
+}
+
+void testFor() {
+    auto module = parseSource("for (let i = 0; i < 10; i = i + 1) { let x = 1; }");
+    assert(module.statements.size() == 1);
+    auto* forStmt = dynamic_cast<vyx::ast::ForStmt*>(module.statements[0].get());
+    assert(forStmt != nullptr);
+    assert(forStmt->init != nullptr);
+    assert(forStmt->condition != nullptr);
+    assert(forStmt->update != nullptr);
+    assert(forStmt->body != nullptr);
+}
+
+void testBreakContinue() {
+    auto module = parseSource("while (true) { break; continue; }");
+    assert(module.statements.size() == 1);
+    auto* whileStmt = dynamic_cast<vyx::ast::WhileStmt*>(module.statements[0].get());
+    assert(whileStmt != nullptr);
+    assert(whileStmt->body->statements.size() == 2);
+    assert(dynamic_cast<vyx::ast::BreakStmt*>(whileStmt->body->statements[0].get()) != nullptr);
+    assert(dynamic_cast<vyx::ast::ContinueStmt*>(whileStmt->body->statements[1].get()) != nullptr);
+}
+
 }
 
 void runParserTests() {
     testLetAndPrint();
     testFunction();
     testIfElse();
+    testWhile();
+    testFor();
+    testBreakContinue();
 }

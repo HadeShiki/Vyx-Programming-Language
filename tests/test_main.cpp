@@ -44,6 +44,32 @@ void testVmRun() {
     assert(vm.run(bytecode, error));
 }
 
+void testVmWhileLoop() {
+    vyx::SourceBuffer source("test.vyx", "");
+    vyx::DiagnosticEngine diagnostics(&source);
+    auto module = parseSource("let i = 0;\nwhile (i < 5) { i = i + 1; }\nprint(i);", source, diagnostics);
+    vyx::SemanticAnalyzer analyzer(diagnostics);
+    assert(analyzer.analyze(module));
+    auto irModule = vyx::lowerToIr(module);
+    auto bytecode = vyx::emitBytecode(irModule);
+    vyx::vm::Vm vm;
+    std::string error;
+    assert(vm.run(bytecode, error));
+}
+
+void testVmForLoop() {
+    vyx::SourceBuffer source("test.vyx", "");
+    vyx::DiagnosticEngine diagnostics(&source);
+    auto module = parseSource("let sum = 0;\nfor (let i = 0; i < 5; i = i + 1) { sum = sum + i; }\nprint(sum);", source, diagnostics);
+    vyx::SemanticAnalyzer analyzer(diagnostics);
+    assert(analyzer.analyze(module));
+    auto irModule = vyx::lowerToIr(module);
+    auto bytecode = vyx::emitBytecode(irModule);
+    vyx::vm::Vm vm;
+    std::string error;
+    assert(vm.run(bytecode, error));
+}
+
 void testBundleRoundTrip() {
     vyx::SourceBuffer source("test.vyx", "");
     vyx::DiagnosticEngine diagnostics(&source);
@@ -73,6 +99,8 @@ int main() {
     runStdlibTests();
     testTypeError();
     testVmRun();
+    testVmWhileLoop();
+    testVmForLoop();
     testBundleRoundTrip();
     std::cout << "all tests passed\n";
     return 0;

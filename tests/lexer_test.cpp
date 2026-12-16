@@ -58,6 +58,20 @@ void testOperators() {
     assert(!diagnostics.hasErrors());
 }
 
+void testLoopKeywords() {
+    vyx::SourceBuffer source("t.vyx", "while for break continue;");
+    vyx::DiagnosticEngine diagnostics(&source);
+    vyx::Lexer lexer(source, diagnostics);
+    auto tokens = lexer.scanAll();
+    assert(tokens[0].kind == vyx::TokenKind::While);
+    assert(tokens[1].kind == vyx::TokenKind::For);
+    assert(tokens[2].kind == vyx::TokenKind::Break);
+    assert(tokens[3].kind == vyx::TokenKind::Continue);
+    assert(tokens[4].kind == vyx::TokenKind::Semi);
+    assert(tokens[5].kind == vyx::TokenKind::End);
+    assert(!diagnostics.hasErrors());
+}
+
 void testComments() {
     vyx::SourceBuffer source("t.vyx", "let x = 1; // line comment\nlet y = 2; /* block */;");
     vyx::DiagnosticEngine diagnostics(&source);
@@ -75,5 +89,6 @@ void runLexerTests() {
     testTokenKinds();
     testStringLiteral();
     testOperators();
+    testLoopKeywords();
     testComments();
 }
