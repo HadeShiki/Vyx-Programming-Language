@@ -410,6 +410,17 @@ std::unique_ptr<ast::BaseExpr> Parser::parseCall() {
         expr = std::move(access);
     }
 
+    // Handle array index access: obj[index] (chainable)
+    while (match(TokenKind::Lbracket)) {
+        Token bracketToken = previous();
+        auto indexExpr = std::make_unique<ast::ArrayIndexExpr>();
+        indexExpr->location = bracketToken.location;
+        indexExpr->object = std::move(expr);
+        indexExpr->index = parseExpression();
+        matchOrError(TokenKind::Rbracket, "expected ']' after array index");
+        expr = std::move(indexExpr);
+    }
+
     // Handle function call: identifier(args)
     if (auto* ident = dynamic_cast<ast::IdentifierExpr*>(expr.get())) {
         if (check(TokenKind::LParen)) {
@@ -487,6 +498,19 @@ std::unique_ptr<ast::BaseExpr> Parser::parsePrimary() {
         advance();
         auto expr = parseExpression();
         matchOrError(TokenKind::RParen, "expected ')' after expression");
+        return expr;
+    }
+    case TokenKind::Lbracket: {
+        advance();
+        auto expr = std::make_unique<ast::ArrayLiteralExpr>();
+        expr->location = token.location;
+        if (!check(TokenKind::Rbracket)) {
+            while (true) {
+                expr->elements.push_back(parseExpression());
+                if (!match(TokenKind::Comma)) break;
+            }
+        }
+        matchOrError(TokenKind::Rbracket, "expected ']' after array elements");
         return expr;
     }
     default:

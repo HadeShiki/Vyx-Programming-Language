@@ -117,6 +117,48 @@ struct FunctionLowerer {
             emit(inst);
             return dst;
         }
+        if (const auto* arrayLit = dynamic_cast<const ast::ArrayLiteralExpr*>(&expr)) {
+            int countReg = fresh();
+            ir::Inst countInst;
+            countInst.opcode = ir::Opcode::Constant;
+            countInst.dst = countReg;
+            countInst.constant = static_cast<std::int64_t>(arrayLit->elements.size());
+            emit(countInst);
+            int dst = fresh();
+            ir::Inst newInst;
+            newInst.opcode = ir::Opcode::NewArray;
+            newInst.dst = dst;
+            newInst.src1 = countReg;
+            emit(newInst);
+            for (std::size_t i = 0; i < arrayLit->elements.size(); ++i) {
+                int elemReg = lowerExpr(*arrayLit->elements[i]);
+                int idxReg = fresh();
+                ir::Inst idxInst;
+                idxInst.opcode = ir::Opcode::Constant;
+                idxInst.dst = idxReg;
+                idxInst.constant = static_cast<std::int64_t>(i);
+                emit(idxInst);
+                ir::Inst setInst;
+                setInst.opcode = ir::Opcode::ArraySet;
+                setInst.src1 = dst;
+                setInst.src2 = idxReg;
+                setInst.dst = elemReg;
+                emit(setInst);
+            }
+            return dst;
+        }
+        if (const auto* indexExpr = dynamic_cast<const ast::ArrayIndexExpr*>(&expr)) {
+            int objectReg = lowerExpr(*indexExpr->object);
+            int indexReg = lowerExpr(*indexExpr->index);
+            int dst = fresh();
+            ir::Inst inst;
+            inst.opcode = ir::Opcode::ArrayGet;
+            inst.dst = dst;
+            inst.src1 = objectReg;
+            inst.src2 = indexReg;
+            emit(inst);
+            return dst;
+        }
         int dst = fresh();
         ir::Inst inst;
         inst.opcode = ir::Opcode::Constant;

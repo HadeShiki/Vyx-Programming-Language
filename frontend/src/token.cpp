@@ -27,6 +27,8 @@ const char* tokenKindName(TokenKind kind) {
     case TokenKind::RParen: return ")";
     case TokenKind::LBrace: return "{";
     case TokenKind::RBrace: return "}";
+    case TokenKind::Lbracket: return "[";
+    case TokenKind::Rbracket: return "]";
     case TokenKind::Semi: return ";";
     case TokenKind::Comma: return ",";
     case TokenKind::Colon: return ":";

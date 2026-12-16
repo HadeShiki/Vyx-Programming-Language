@@ -42,6 +42,15 @@ struct CallExpr : BaseExpr {
     int resolvedFunction = -1;
 };
 
+struct ArrayLiteralExpr : BaseExpr {
+    std::vector<std::unique_ptr<BaseExpr>> elements;
+};
+
+struct ArrayIndexExpr : BaseExpr {
+    std::unique_ptr<BaseExpr> object;
+    std::unique_ptr<BaseExpr> index;
+};
+
 struct BaseStmt {
     SourceLocation location;
     virtual ~BaseStmt() = default;

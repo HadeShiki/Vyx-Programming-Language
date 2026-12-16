@@ -324,6 +324,31 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
         }
         return Type{TypeKind::Unknown, "auto"};
     }
+    if (auto* arrayLit = dynamic_cast<ast::ArrayLiteralExpr*>(&expr)) {
+        Type elementType{TypeKind::Unknown, "auto"};
+        for (auto& element : arrayLit->elements) {
+            Type elemType = typeOf(*element, table);
+            if (elementType.kind == TypeKind::Unknown) {
+                elementType = elemType;
+            } else if (elemType.kind != TypeKind::Unknown && elemType.kind != elementType.kind) {
+                diagnostics_.error(arrayLit->location, "array elements must all have the same type");
+                return Type{TypeKind::Unknown, "auto"};
+            }
+        }
+        return Type{TypeKind::Array, "array"};
+    }
+    if (auto* indexExpr = dynamic_cast<ast::ArrayIndexExpr*>(&expr)) {
+        Type objType = typeOf(*indexExpr->object, table);
+        if (objType.kind != TypeKind::Unknown && objType.kind != TypeKind::Array) {
+            diagnostics_.error(indexExpr->location, "cannot index non-array value");
+            return Type{TypeKind::Unknown, "auto"};
+        }
+        Type idxType = typeOf(*indexExpr->index, table);
+        if (!isNumeric(idxType.kind) && idxType.kind != TypeKind::Unknown) {
+            diagnostics_.error(indexExpr->index->location, "array index must be numeric");
+        }
+        return Type{TypeKind::Unknown, "auto"};
+    }
     return Type{TypeKind::Unknown, "auto"};
 }
 

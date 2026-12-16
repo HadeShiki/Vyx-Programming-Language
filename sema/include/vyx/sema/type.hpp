@@ -16,7 +16,8 @@ enum class TypeKind {
     String,
     Void,
     Function,
-    Struct
+    Struct,
+    Array
 };
 
 struct Type {

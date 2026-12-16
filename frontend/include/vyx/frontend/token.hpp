@@ -30,6 +30,8 @@ enum class TokenKind {
     RParen,
     LBrace,
     RBrace,
+    Lbracket,
+    Rbracket,
     Semi,
     Comma,
     Colon,
