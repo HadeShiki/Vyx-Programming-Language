@@ -407,11 +407,25 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
         }
         for (auto& arg : call->arguments) (void)typeOf(*arg, table);
         if (call->callee == "print") {
-            if (call->arguments.size() != 1) {
-                diagnostics_.error(call->location, "print expects exactly one argument");
+            if (call->arguments.empty()) {
+                diagnostics_.error(call->location, "print expects at least one argument");
             }
             call->resolvedFunction = -1;
             return Type{TypeKind::Void, "void"};
+        }
+        if (call->callee == "exit") {
+            if (call->arguments.size() != 1) {
+                diagnostics_.error(call->location, "exit expects exactly one argument");
+            }
+            call->resolvedFunction = -1;
+            return Type{TypeKind::Void, "void"};
+        }
+        if (call->callee == "newArray") {
+            if (call->arguments.size() != 1) {
+                diagnostics_.error(call->location, "newArray expects exactly one argument");
+            }
+            call->resolvedFunction = -1;
+            return Type{TypeKind::Array, "array"};
         }
         if (call->callee == "readLine" || call->callee == "readInt" ||
             call->callee == "readDouble") {
@@ -560,6 +574,15 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
                 diagnostics_.error(indexExpr->index->location, "dictionary key must be a scalar value");
             }
             return Type{TypeKind::Unknown, "auto"};
+        }
+        if (objType.kind == TypeKind::String) {
+            indexExpr->isStringIndex = true;
+            Type strIdxType = typeOf(*indexExpr->index, table);
+            if (!isNumeric(strIdxType.kind) && strIdxType.kind != TypeKind::Unknown) {
+                diagnostics_.error(indexExpr->index->location, "string index must be numeric");
+            }
+            indexExpr->resolvedElemType = "string";
+            return Type{TypeKind::String, "string"};
         }
         if (objType.kind != TypeKind::Unknown && objType.kind != TypeKind::Array) {
             diagnostics_.error(indexExpr->location, "cannot index non-array value");

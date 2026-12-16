@@ -164,6 +164,7 @@ void forEachReadOperand(InstT& inst, Fn&& fn) {
     case Opcode::JumpIfFalse:
     case Opcode::JumpIfTrue:
     case Opcode::Print:
+    case Opcode::Exit:
     case Opcode::Return:
         fn(inst.src1);
         break;

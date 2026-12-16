@@ -271,8 +271,23 @@ struct FunctionLowerer {
             std::vector<int> args;
             for (const auto& arg : call->arguments) args.push_back(lowerExpr(*arg));
             if (call->callee == "print" && call->resolvedFunction < 0) {
+                for (int arg : args) {
+                    ir::Inst inst;
+                    inst.opcode = ir::Opcode::Print;
+                    inst.src1 = arg;
+                    emit(inst);
+                }
+                int dst = fresh();
+                ir::Inst nilInst;
+                nilInst.opcode = ir::Opcode::Constant;
+                nilInst.dst = dst;
+                nilInst.constant = std::monostate{};
+                emit(nilInst);
+                return dst;
+            }
+            if (call->callee == "exit" && call->resolvedFunction < 0) {
                 ir::Inst inst;
-                inst.opcode = ir::Opcode::Print;
+                inst.opcode = ir::Opcode::Exit;
                 inst.src1 = args.empty() ? -1 : args[0];
                 emit(inst);
                 int dst = fresh();
@@ -281,6 +296,15 @@ struct FunctionLowerer {
                 nilInst.dst = dst;
                 nilInst.constant = std::monostate{};
                 emit(nilInst);
+                return dst;
+            }
+            if (call->callee == "newArray" && call->resolvedFunction < 0) {
+                int dst = fresh();
+                ir::Inst inst;
+                inst.opcode = ir::Opcode::NewArray;
+                inst.dst = dst;
+                inst.src1 = args.empty() ? -1 : args[0];
+                emit(inst);
                 return dst;
             }
             if (call->resolvedFunction < 0 &&
@@ -411,7 +435,10 @@ struct FunctionLowerer {
             int indexReg = lowerExpr(*indexExpr->index);
             int dst = fresh();
             ir::Inst inst;
-            inst.opcode = indexExpr->isDict ? ir::Opcode::DictGet : ir::Opcode::ArrayGet;
+            inst.opcode = indexExpr->isDict ? ir::Opcode::DictGet
+                            : indexExpr->isStringIndex
+                                  ? ir::Opcode::StrCharAt
+                                  : ir::Opcode::ArrayGet;
             inst.elemType = indexExpr->resolvedElemType;
             inst.dst = dst;
             inst.src1 = objectReg;

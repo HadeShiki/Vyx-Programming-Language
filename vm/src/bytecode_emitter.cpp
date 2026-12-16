@@ -110,6 +110,7 @@ vm::Proto emitFunction(const ir::Function& fn) {
             emit(vm::Op::Call, inst.dst, inst.imm, static_cast<std::int32_t>(inst.args.size()));
             break;
         case ir::Opcode::Print: emit(vm::Op::Print, inst.src1); break;
+        case ir::Opcode::Exit: emit(vm::Op::ExitCall, inst.src1); break;
         case ir::Opcode::StrLen: emit(vm::Op::StrLen, inst.dst, inst.src1); break;
         case ir::Opcode::StrCharAt: emit(vm::Op::StrCharAt, inst.dst, inst.src1, inst.src2); break;
         case ir::Opcode::StrSubstr:

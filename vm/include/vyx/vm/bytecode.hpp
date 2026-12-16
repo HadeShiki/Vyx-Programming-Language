@@ -60,7 +60,8 @@ enum class Op : std::uint8_t {
     DictKeys = 49,
     PushHandler = 50,
     PopHandler = 51,
-    LoadError = 52
+    LoadError = 52,
+    ExitCall = 53
 };
 
 struct Inst {

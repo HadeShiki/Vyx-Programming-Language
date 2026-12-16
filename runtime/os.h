@@ -21,6 +21,7 @@ int vyxrt_str_contains(const char* text, const char* needle);
 long long vyxrt_str_index_of(const char* text, const char* needle);
 
 void vyxrt_fatal_div_zero(void);
+void vyxrt_exit(long long code);
 
 /* String building. The returned buffer is heap allocated and owned by the
    caller; the LLVM backend never frees it, matching the VM's model where

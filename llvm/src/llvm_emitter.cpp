@@ -1120,6 +1120,14 @@ private:
             break;
         }
 
+        case ir::Opcode::Exit: {
+            const std::string code =
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Int);
+            out_ << "  call void @vyxrt_exit(i64 " << code << ") noreturn\n";
+            out_ << "  unreachable\n";
+            break;
+        }
+
         case ir::Opcode::Print: {
             const Ty type = typeOf(inst.src1);
             if (type == Ty::Double) {
@@ -1209,7 +1217,8 @@ std::string emitLlvmIr(const ir::Module& module) {
     out << "declare i64 @vyxrt_dict_len(ptr)\n";
     out << "declare ptr @vyxrt_dict_keys(ptr)\n";
     out << "declare ptr @vyxrt_dict_format(ptr)\n";
-    out << "declare void @vyxrt_fatal_div_zero() noreturn\n\n";
+    out << "declare void @vyxrt_fatal_div_zero() noreturn\n";
+    out << "declare void @vyxrt_exit(i64) noreturn\n\n";
 
     for (std::size_t i = 0; i < strings.size(); ++i) {
         const std::string& text = *strings[i];

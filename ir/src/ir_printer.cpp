@@ -55,6 +55,7 @@ const char* opcodeName(Opcode opcode) {
     case Opcode::PushHandler: return "pushhandler";
     case Opcode::PopHandler: return "pophandler";
     case Opcode::LoadError: return "loaderror";
+    case Opcode::Exit: return "exit";
     case Opcode::Move: return "move";
     case Opcode::Return: return "ret";
     }

@@ -93,6 +93,7 @@ enum class Opcode {
     PushHandler,
     PopHandler,
     LoadError,
+    Exit,
     Move,
     Return
 };

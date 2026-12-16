@@ -4,6 +4,7 @@
 #include "vyx/vm/bytecode.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 namespace vyx::vm {
@@ -29,6 +30,7 @@ public:
                     std::string& error);
 
     VyxGC* gc() const { return gc_; }
+    std::optional<int> exitCode() const { return exitCode_; }
 
     /* Instructions executed since the last collection (diagnostics). */
     std::uint64_t instructionsSinceGc() const { return instructions_since_gc_; }
@@ -46,6 +48,7 @@ private:
     std::vector<ir::GCHandle> mark_stack_;
     std::vector<Handler> handlers_;
     std::string currentError_;
+    std::optional<int> exitCode_;
 
     void collectGarbage(std::vector<Frame>& frames,
                         const std::vector<Proto>& functions);

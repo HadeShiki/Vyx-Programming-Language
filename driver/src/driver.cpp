@@ -145,7 +145,7 @@ int commandRun(const std::string& path) {
         reportError(error);
         return 1;
     }
-    return 0;
+    return vm.exitCode().value_or(0);
 }
 
 int commandBuild(const std::string& path, const std::optional<std::string>& output) {
@@ -177,7 +177,7 @@ int commandRunBundle(const std::string& path) {
         reportError(error);
         return 1;
     }
-    return 0;
+    return vm.exitCode().value_or(0);
 }
 
 /* Front-run the whole pipeline and report health: imports, sema, optimiser,
@@ -411,6 +411,7 @@ int commandRepl() {
             buffer.clear();
             continue;
         }
+        if (vm.exitCode()) return *vm.exitCode();
 
         for (const auto& [name, slot] : topLets) {
             if (slot >= 0 && slot < static_cast<int>(finalLocals.size())) {

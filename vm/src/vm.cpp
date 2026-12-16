@@ -54,6 +54,10 @@ struct VmError {
     std::string message;
 };
 
+struct VmExit {
+    int code = 0;
+};
+
 bool valuesEqual(VyxGC* gc, const Value& a, const Value& b, int depth) {
     if (std::holds_alternative<std::int64_t>(a) && std::holds_alternative<double>(b)) {
         return static_cast<double>(std::get<std::int64_t>(a)) == std::get<double>(b);
@@ -341,9 +345,11 @@ bool Vm::runSession(const BytecodeModule& module,
 
     handlers_.clear();
     currentError_.clear();
+    exitCode_.reset();
     instructions_since_gc_ = 0;
     gc_threshold_ = kMinGcThreshold;
 
+    try {
     while (!frames.empty()) {
         Frame& frame = frames.back();
         const Proto& proto = *frame.proto;
@@ -891,6 +897,12 @@ bool Vm::runSession(const BytecodeModule& module,
             regAt(frame, inst.a) = ir::Constant(currentError_);
             break;
 
+        case Op::ExitCall: {
+            double d = 0;
+            if (!numeric(regAt(frame, inst.a), d)) return runtimeError("exit code must be numeric");
+            throw VmExit{static_cast<int>(d)};
+        }
+
         case Op::Return: {
             Value result = inst.a >= 0 ? regAt(frame, inst.a) : Value{std::monostate{}};
             const int dst = frame.returnReg;
@@ -922,6 +934,11 @@ bool Vm::runSession(const BytecodeModule& module,
             target.ip = handler.catchIp;
             currentError_ = fault.message;
         }
+    }
+    } catch (const VmExit& quit) {
+        exitCode_ = quit.code;
+        if (finalLocals && !frames.empty()) *finalLocals = frames.front().locals;
+        return true;
     }
 
     return true;

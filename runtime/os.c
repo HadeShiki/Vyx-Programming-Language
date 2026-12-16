@@ -149,3 +149,7 @@ void vyxrt_fatal_div_zero(void) {
     fprintf(stderr, "runtime error: division by zero\n");
     exit(1);
 }
+
+void vyxrt_exit(long long code) {
+    exit((int)code);
+}

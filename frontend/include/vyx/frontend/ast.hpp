@@ -52,6 +52,7 @@ struct ArrayIndexExpr : BaseExpr {
     std::unique_ptr<BaseExpr> object;
     std::unique_ptr<BaseExpr> index;
     bool isDict = false;
+    bool isStringIndex = false;
     std::string resolvedElemType;
 };
 
