@@ -14,9 +14,12 @@ extern "C" {
    generated code can index with a plain offset. All cells start as 0 (nil). */
 void* vyxrt_new_array(std::int64_t size) {
     if (size < 0) size = 0;
+    if (static_cast<std::uint64_t>(size) >
+        (static_cast<std::uint64_t>(SIZE_MAX) - sizeof(std::int64_t)) / sizeof(std::int64_t))
+        vyxrt_raise("out of memory");
     std::size_t bytes = sizeof(std::int64_t) + static_cast<std::size_t>(size) * sizeof(std::int64_t);
     void* raw = std::malloc(bytes);
-    if (!raw) return nullptr;
+    if (!raw) vyxrt_raise("out of memory");
     std::int64_t* p = static_cast<std::int64_t*>(raw);
     p[0] = size;
     for (std::int64_t i = 0; i < size; ++i) p[1 + i] = 0;
@@ -177,7 +180,11 @@ void* vyxrt_dict_set(void* dict, std::int64_t tag, std::int64_t key, std::int64_
     std::int64_t count = entries[-2];
     std::int64_t capacity = entries[-1];
     if (count >= capacity) {
+        if (capacity > 0 && capacity > INT64_MAX / 2) vyxrt_raise("out of memory");
         std::int64_t newCapacity = capacity > 0 ? capacity * 2 : 8;
+        if (static_cast<std::uint64_t>(newCapacity) >
+            (static_cast<std::uint64_t>(SIZE_MAX) / sizeof(std::int64_t) - 2) / 4)
+            vyxrt_raise("out of memory");
         std::size_t bytes = (2 + static_cast<std::size_t>(newCapacity) * 4) * sizeof(std::int64_t);
         void* raw = std::realloc(entries - 2, bytes);
         if (!raw) return dict;

@@ -39,6 +39,29 @@ bool isRegisterOp(Op op) {
     case Op::Print:
     case Op::Return:
     case Op::Halt:
+    case Op::ReadLine:
+    case Op::ReadInt:
+    case Op::ReadDouble:
+    case Op::StrLen:
+    case Op::StrCharAt:
+    case Op::StrSubstr:
+    case Op::StrContains:
+    case Op::StrIndexOf:
+    case Op::StrSplit:
+    case Op::ArraySlice:
+    case Op::Move:
+    case Op::DictNew:
+    case Op::DictGet:
+    case Op::DictSet:
+    case Op::DictHas:
+    case Op::DictLen:
+    case Op::DictKeys:
+    case Op::PushHandler:
+    case Op::PopHandler:
+    case Op::LoadError:
+    case Op::ExitCall:
+    case Op::ReadFile:
+    case Op::WriteFile:
         return true;
     }
     return false;
@@ -181,6 +204,62 @@ struct Checker {
                     if (!reg(proto, ip, inst.a, "object")) return false;
                     if (inst.b < 0) return fail(proto, ip, "negative field index");
                     if (!reg(proto, ip, inst.c, "value")) return false;
+                    break;
+
+                case Op::ReadLine:
+                case Op::ReadInt:
+                case Op::ReadDouble:
+                case Op::ReadFile:
+                case Op::DictNew:
+                case Op::LoadError:
+                    if (!reg(proto, ip, inst.a, "destination")) return false;
+                    break;
+
+                case Op::StrLen:
+                case Op::DictLen:
+                case Op::DictKeys:
+                    if (!reg(proto, ip, inst.a, "destination")) return false;
+                    if (!reg(proto, ip, inst.b, "operand")) return false;
+                    break;
+
+                case Op::StrCharAt:
+                case Op::StrContains:
+                case Op::StrIndexOf:
+                case Op::StrSplit:
+                case Op::WriteFile:
+                case Op::DictGet:
+                case Op::DictHas:
+                case Op::ArraySlice:
+                    if (!reg(proto, ip, inst.a, "destination")) return false;
+                    if (!reg(proto, ip, inst.b, "left operand")) return false;
+                    if (!reg(proto, ip, inst.c, "right operand")) return false;
+                    break;
+
+                case Op::StrSubstr:
+                    if (!reg(proto, ip, inst.a, "destination")) return false;
+                    if (inst.b < 0 || inst.b > 1024) return fail(proto, ip, "invalid argument count");
+                    break;
+
+                case Op::DictSet:
+                    if (!reg(proto, ip, inst.a, "dict")) return false;
+                    if (!reg(proto, ip, inst.b, "key")) return false;
+                    if (!reg(proto, ip, inst.c, "value")) return false;
+                    break;
+
+                case Op::Move:
+                    if (!reg(proto, ip, inst.a, "destination")) return false;
+                    if (!reg(proto, ip, inst.b, "source")) return false;
+                    break;
+
+                case Op::ExitCall:
+                    if (!reg(proto, ip, inst.a, "exit code")) return false;
+                    break;
+
+                case Op::PushHandler:
+                    if (!target(proto, ip, inst.a)) return false;
+                    break;
+
+                case Op::PopHandler:
                     break;
 
                 case Op::Jump:

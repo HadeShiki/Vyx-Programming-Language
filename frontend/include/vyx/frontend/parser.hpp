@@ -41,8 +41,10 @@ private:
     std::unique_ptr<ast::BaseStmt> parseStruct();
     std::unique_ptr<ast::BlockStmt> parseBlock();
     std::unique_ptr<ast::BlockStmt> parseBody();
+    std::unique_ptr<ast::BlockStmt> parseBodyImpl();
     std::unique_ptr<ast::BaseExpr> parseExpression();
     std::unique_ptr<ast::BaseExpr> parseConditional();
+    std::unique_ptr<ast::BaseExpr> parseConditionalImpl();
     std::unique_ptr<ast::BaseExpr> parseOr();
     std::unique_ptr<ast::BaseExpr> parseAnd();
     std::unique_ptr<ast::BaseExpr> parseEquality();
@@ -59,6 +61,7 @@ private:
     DiagnosticEngine& diagnostics_;
     std::size_t current_ = 0;
     bool hadError_ = false;
+    int depth_ = 0;
 };
 
 }

@@ -808,6 +808,31 @@ private:
                     out_ << "  unreachable\n";
                     out_ << "divok." << id << ":\n";
                 }
+                if (inst.opcode == ir::Opcode::Div || inst.opcode == ir::Opcode::Mod) {
+                    const std::string isMin = fresh();
+                    const std::string isNeg1 = fresh();
+                    const std::string both = fresh();
+                    out_ << "  " << isMin << " = icmp eq i64 " << lhs
+                         << ", -9223372036854775808\n";
+                    out_ << "  " << isNeg1 << " = icmp eq i64 " << rhs << ", -1\n";
+                    out_ << "  " << both << " = and i1 " << isMin << ", " << isNeg1 << "\n";
+                    if (inst.opcode == ir::Opcode::Div) {
+                        const std::string idTag2 = fresh();
+                        const std::string oid = idTag2.size() > 2 ? idTag2.substr(2) : idTag2;
+                        out_ << "  br i1 " << both << ", label %ovf." << oid
+                             << ", label %ovfok." << oid << "\n";
+                        out_ << "ovf." << oid << ":\n";
+                        out_ << "  call void @vyxrt_fatal_overflow() noreturn\n";
+                        out_ << "  unreachable\n";
+                        out_ << "ovfok." << oid << ":\n";
+                    } else {
+                        const std::string safe = fresh();
+                        out_ << "  " << safe << " = select i1 " << both
+                             << ", i64 1, i64 " << rhs << "\n";
+                        out_ << "  " << dst << " = srem i64 " << lhs << ", " << safe << "\n";
+                        break;
+                    }
+                }
                 out_ << "  " << dst << " = " << op << " i64 " << lhs << ", " << rhs << "\n";
             }
             break;
@@ -1321,6 +1346,7 @@ std::string emitLlvmIr(const ir::Module& module) {
     out << "declare ptr @vyxrt_dict_keys(ptr)\n";
     out << "declare ptr @vyxrt_dict_format(ptr)\n";
     out << "declare void @vyxrt_fatal_div_zero() noreturn\n";
+    out << "declare void @vyxrt_fatal_overflow() noreturn\n";
     out << "declare void @vyxrt_exit(i64) noreturn\n";
     out << "declare ptr @vyxrt_handler_new()\n";
     out << "declare void @vyxrt_handler_link(ptr)\n";

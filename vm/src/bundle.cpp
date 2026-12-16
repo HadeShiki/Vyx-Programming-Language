@@ -76,6 +76,7 @@ bool readI64(std::ifstream& in, std::int64_t& value) {
 bool readString(std::ifstream& in, std::string& out) {
     std::uint32_t length = 0;
     if (!readU32(in, length)) return false;
+    if (length > 16u * 1024u * 1024u) return false;
     out.assign(length, '\0');
     if (length > 0 && !in.read(out.data(), static_cast<std::streamsize>(length))) return false;
     return true;
@@ -148,6 +149,7 @@ bool readConstant(std::ifstream& in, ir::Constant& out) {
     } else if (tag == 5) {
         std::uint32_t count = 0;
         if (!readU32(in, count)) return false;
+        if (count > 16u * 1024u * 1024u) return false;
         ir::ArrayValue arr;
         arr.elements.assign(count, ir::kNullHandle);
         /* Skip the null-handle placeholders written by writeConstant. */
@@ -160,6 +162,7 @@ bool readConstant(std::ifstream& in, ir::Constant& out) {
     } else if (tag == 6) {
         std::uint32_t count = 0;
         if (!readU32(in, count)) return false;
+        if (count > 16u * 1024u * 1024u) return false;
         ir::DictValue dict;
         dict.entries.assign(count, {ir::kNullHandle, ir::kNullHandle});
         for (std::uint32_t i = 0; i < count * 2; ++i) {

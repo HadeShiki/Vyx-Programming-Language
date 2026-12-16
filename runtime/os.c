@@ -149,6 +149,10 @@ void vyxrt_fatal_div_zero(void) {
     vyxrt_raise("division by zero");
 }
 
+void vyxrt_fatal_overflow(void) {
+    vyxrt_raise("integer overflow");
+}
+
 void vyxrt_exit(long long code) {
     exit((int)code);
 }

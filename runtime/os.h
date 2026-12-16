@@ -23,6 +23,7 @@ int vyxrt_str_contains(const char* text, const char* needle);
 long long vyxrt_str_index_of(const char* text, const char* needle);
 
 void vyxrt_fatal_div_zero(void);
+void vyxrt_fatal_overflow(void);
 void vyxrt_exit(long long code);
 
 char* vyxrt_read_file(const char* path);

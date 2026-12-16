@@ -357,6 +357,8 @@ bool Vm::runSession(const BytecodeModule& module,
         if (frame.ip >= proto.code.size()) {
             if (frames.size() == 1 && finalLocals) *finalLocals = frame.locals;
             frames.pop_back();
+            while (!handlers_.empty() && handlers_.back().frameDepth > frames.size())
+                handlers_.pop_back();
             continue;
         }
 
@@ -424,12 +426,16 @@ bool Vm::runSession(const BytecodeModule& module,
             } else if (bothInt(left, right) && inst.op != Op::Div) {
                 const std::int64_t a = std::get<std::int64_t>(left);
                 const std::int64_t b = std::get<std::int64_t>(right);
-                if (inst.op == Op::Add) result = a + b;
-                else if (inst.op == Op::Sub) result = a - b;
-                else if (inst.op == Op::Mul) result = a * b;
+                const std::uint64_t ua = static_cast<std::uint64_t>(a);
+                const std::uint64_t ub = static_cast<std::uint64_t>(b);
+                if (inst.op == Op::Add) result = static_cast<std::int64_t>(ua + ub);
+                else if (inst.op == Op::Sub) result = static_cast<std::int64_t>(ua - ub);
+                else if (inst.op == Op::Mul) result = static_cast<std::int64_t>(ua * ub);
                 else {
                     if (b == 0) return runtimeError("division by zero");
-                    result = a % b;
+                    result = (a == INT64_MIN && b == -1)
+                                 ? std::int64_t{0}
+                                 : a % b;
                 }
             } else {
                 double a = 0;
@@ -451,7 +457,8 @@ bool Vm::runSession(const BytecodeModule& module,
                 if (bothInt(left, right) && inst.op == Op::Div) {
                     const std::int64_t ia = std::get<std::int64_t>(left);
                     const std::int64_t ib = std::get<std::int64_t>(right);
-                    if (ib != 0 && ia % ib == 0) result = ia / ib;
+                    if (ib != 0 && !(ia == INT64_MIN && ib == -1) && ia % ib == 0)
+                        result = ia / ib;
                 }
             }
             regAt(frame, inst.a) = std::move(result);
@@ -461,7 +468,8 @@ bool Vm::runSession(const BytecodeModule& module,
         case Op::Negate: {
             const Value& value = regAt(frame, inst.b);
             if (std::holds_alternative<std::int64_t>(value)) {
-                regAt(frame, inst.a) = -std::get<std::int64_t>(value);
+                regAt(frame, inst.a) =
+                    static_cast<std::int64_t>(0ULL - static_cast<std::uint64_t>(std::get<std::int64_t>(value)));
                 break;
             }
             if (std::holds_alternative<double>(value)) {
@@ -653,6 +661,9 @@ bool Vm::runSession(const BytecodeModule& module,
             }
             if (argc < 0 || frame.stack.size() < static_cast<std::size_t>(argc)) {
                 return runtimeError("stack underflow in call");
+            }
+            if (frames.size() >= 8192) {
+                return runtimeError("call stack overflow");
             }
             std::vector<Value> args;
             args.reserve(static_cast<std::size_t>(argc));
@@ -930,6 +941,8 @@ bool Vm::runSession(const BytecodeModule& module,
             const int dst = frame.returnReg;
             if (frames.size() == 1 && finalLocals) *finalLocals = frame.locals;
             frames.pop_back();
+            while (!handlers_.empty() && handlers_.back().frameDepth > frames.size())
+                handlers_.pop_back();
             if (!frames.empty() && dst >= 0) regAt(frames.back(), dst) = std::move(result);
             break;
         }

@@ -1,7 +1,10 @@
 #include "vyx/frontend/parser.hpp"
 #include "vyx/frontend/lexer.hpp"
 
+#include <charconv>
 #include <cstdlib>
+#include <limits>
+#include <system_error>
 
 namespace vyx {
 
@@ -122,6 +125,23 @@ std::unique_ptr<ast::BlockStmt> Parser::parseBlock() {
 }
 
 std::unique_ptr<ast::BlockStmt> Parser::parseBody() {
+    if (++depth_ > 512) {
+        diagnostics_.error(peek().location, "statement nesting too deep");
+        --depth_;
+        int seen = 0;
+        do {
+            Token t = advance();
+            if (t.kind == TokenKind::LBrace) ++seen;
+            else if (t.kind == TokenKind::RBrace) --seen;
+        } while (seen > 0 && !check(TokenKind::End));
+        return std::make_unique<ast::BlockStmt>();
+    }
+    auto result = parseBodyImpl();
+    --depth_;
+    return result;
+}
+
+std::unique_ptr<ast::BlockStmt> Parser::parseBodyImpl() {
     if (check(TokenKind::LBrace)) return parseBlock();
     auto block = std::make_unique<ast::BlockStmt>();
     block->location = peek().location;
@@ -432,6 +452,21 @@ std::unique_ptr<ast::BaseExpr> Parser::parseExpression() {
 }
 
 std::unique_ptr<ast::BaseExpr> Parser::parseConditional() {
+    if (++depth_ > 512) {
+        diagnostics_.error(peek().location, "expression nesting too deep");
+        --depth_;
+        advance();
+        auto fallback = std::make_unique<ast::LiteralExpr>();
+        fallback->location = peek().location;
+        fallback->value = std::monostate{};
+        return fallback;
+    }
+    auto result = parseConditionalImpl();
+    --depth_;
+    return result;
+}
+
+std::unique_ptr<ast::BaseExpr> Parser::parseConditionalImpl() {
     auto condition = parseOr();
     if (!match(TokenKind::Question)) return condition;
     Token question = previous();
@@ -595,7 +630,15 @@ std::unique_ptr<ast::BaseExpr> Parser::parsePrimary() {
         advance();
         auto expr = std::make_unique<ast::LiteralExpr>();
         expr->location = token.location;
-        expr->value = static_cast<std::int64_t>(std::atoll(std::string(token.lexeme).c_str()));
+        std::int64_t parsed = 0;
+        const char* begin = token.lexeme.data();
+        const char* end = begin + token.lexeme.size();
+        auto converted = std::from_chars(begin, end, parsed);
+        if (converted.ec == std::errc::result_out_of_range) {
+            diagnostics_.error(token.location, "integer literal out of range");
+            parsed = std::numeric_limits<std::int64_t>::max();
+        }
+        expr->value = parsed;
         return expr;
     }
     case TokenKind::FloatLiteral: {

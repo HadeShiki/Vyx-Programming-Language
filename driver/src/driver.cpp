@@ -172,6 +172,10 @@ int commandRunBundle(const std::string& path) {
         reportError(error);
         return 1;
     }
+    if (!vm::validateBytecode(module, error)) {
+        reportError(error);
+        return 1;
+    }
     vm::Vm vm;
     if (!vm.run(module, error)) {
         reportError(error);
@@ -374,7 +378,9 @@ int commandRepl() {
             }
         }
 
-        std::vector<ir::Constant> seed(4096, ir::Constant{std::monostate{}});
+        std::vector<ir::Constant> seed(
+            static_cast<std::size_t>(std::max(4096, merged.maxSlots)),
+            ir::Constant{std::monostate{}});
         for (const auto& [name, slot] : topLets) {
             auto found = savedValues.find(name);
             if (found != savedValues.end() && slot >= 0 &&
