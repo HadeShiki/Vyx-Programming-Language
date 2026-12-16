@@ -62,6 +62,11 @@ bool isRegisterOp(Op op) {
     case Op::ExitCall:
     case Op::ReadFile:
     case Op::WriteFile:
+    case Op::Closure:
+    case Op::GetUpvalue:
+    case Op::SetUpvalue:
+    case Op::CloseUpvalue:
+    case Op::CallClosure:
         return true;
     }
     return false;
@@ -249,6 +254,31 @@ struct Checker {
                 case Op::Move:
                     if (!reg(proto, ip, inst.a, "destination")) return false;
                     if (!reg(proto, ip, inst.b, "source")) return false;
+                    break;
+
+                case Op::Closure:
+                    if (!reg(proto, ip, inst.a, "destination")) return false;
+                    if (inst.b < 0 || inst.b >= static_cast<std::int32_t>(module.functions.size()))
+                        return fail(proto, ip, "closure target out of range");
+                    break;
+
+                case Op::GetUpvalue:
+                    if (!reg(proto, ip, inst.a, "destination")) return false;
+                    if (inst.b < 0) return fail(proto, ip, "upvalue index out of range");
+                    break;
+
+                case Op::SetUpvalue:
+                    if (inst.a < 0) return fail(proto, ip, "upvalue index out of range");
+                    if (!reg(proto, ip, inst.b, "source")) return false;
+                    break;
+
+                case Op::CloseUpvalue:
+                    break;
+
+                case Op::CallClosure:
+                    if (!reg(proto, ip, inst.a, "destination")) return false;
+                    if (!reg(proto, ip, inst.b, "closure")) return false;
+                    if (inst.c < 0) return fail(proto, ip, "argument count out of range");
                     break;
 
                 case Op::ExitCall:
