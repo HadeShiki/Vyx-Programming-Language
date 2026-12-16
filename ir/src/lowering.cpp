@@ -11,6 +11,12 @@ struct FunctionLowerer {
     ir::Function fn;
     int nextRegister = 0;
 
+    struct LoopContext {
+        std::vector<int> breakPatches;
+        std::vector<int> continuePatches;
+    };
+    std::vector<LoopContext> loopStack;
+
     int fresh() { return nextRegister++; }
 
     int emit(ir::Inst inst) {
@@ -161,6 +167,68 @@ struct FunctionLowerer {
             } else {
                 fn.code[static_cast<std::size_t>(falseJump)].imm = static_cast<int>(fn.code.size());
             }
+            return;
+        }
+        if (const auto* whileStmt = dynamic_cast<const ast::WhileStmt*>(&stmt)) {
+            loopStack.push_back(LoopContext{});
+            int condStart = static_cast<int>(fn.code.size());
+            int cond = lowerExpr(*whileStmt->condition);
+            ir::Inst jumpFalse;
+            jumpFalse.opcode = ir::Opcode::JumpIfFalse;
+            jumpFalse.src1 = cond;
+            int breakJumpIdx = emit(jumpFalse);
+            lowerBlock(*whileStmt->body);
+            ir::Inst jumpBack;
+            jumpBack.opcode = ir::Opcode::Jump;
+            jumpBack.imm = condStart;
+            emit(jumpBack);
+            int breakTarget = static_cast<int>(fn.code.size());
+            fn.code[static_cast<std::size_t>(breakJumpIdx)].imm = breakTarget;
+            for (int idx : loopStack.back().breakPatches) fn.code[static_cast<std::size_t>(idx)].imm = breakTarget;
+            for (int idx : loopStack.back().continuePatches) fn.code[static_cast<std::size_t>(idx)].imm = condStart;
+            loopStack.pop_back();
+            return;
+        }
+        if (const auto* forStmt = dynamic_cast<const ast::ForStmt*>(&stmt)) {
+            loopStack.push_back(LoopContext{});
+            if (forStmt->init) lowerStmt(*forStmt->init);
+            int condStart = static_cast<int>(fn.code.size());
+            int breakJumpIdx = -1;
+            if (forStmt->condition) {
+                int cond = lowerExpr(*forStmt->condition);
+                ir::Inst jumpFalse;
+                jumpFalse.opcode = ir::Opcode::JumpIfFalse;
+                jumpFalse.src1 = cond;
+                breakJumpIdx = emit(jumpFalse);
+            }
+            lowerBlock(*forStmt->body);
+            int continueTarget = static_cast<int>(fn.code.size());
+            if (forStmt->update) lowerStmt(*forStmt->update);
+            ir::Inst jumpBack;
+            jumpBack.opcode = ir::Opcode::Jump;
+            jumpBack.imm = condStart;
+            emit(jumpBack);
+            int breakTarget = static_cast<int>(fn.code.size());
+            if (breakJumpIdx >= 0) fn.code[static_cast<std::size_t>(breakJumpIdx)].imm = breakTarget;
+            for (int idx : loopStack.back().breakPatches) fn.code[static_cast<std::size_t>(idx)].imm = breakTarget;
+            for (int idx : loopStack.back().continuePatches) fn.code[static_cast<std::size_t>(idx)].imm = continueTarget;
+            loopStack.pop_back();
+            return;
+        }
+        if (const auto* brk = dynamic_cast<const ast::BreakStmt*>(&stmt)) {
+            ir::Inst inst;
+            inst.opcode = ir::Opcode::Jump;
+            inst.imm = -1;
+            int idx = emit(inst);
+            loopStack.back().breakPatches.push_back(idx);
+            return;
+        }
+        if (const auto* cont = dynamic_cast<const ast::ContinueStmt*>(&stmt)) {
+            ir::Inst inst;
+            inst.opcode = ir::Opcode::Jump;
+            inst.imm = -1;
+            int idx = emit(inst);
+            loopStack.back().continuePatches.push_back(idx);
             return;
         }
         if (const auto* block = dynamic_cast<const ast::BlockStmt*>(&stmt)) {

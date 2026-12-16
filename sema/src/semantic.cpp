@@ -45,7 +45,7 @@ bool SemanticAnalyzer::analyze(ast::Module& module) {
             parameter.annotation = typeName(paramType) == "auto" ? std::nullopt : std::optional<std::string>(typeName(paramType));
             table.declare(parameter.name, paramType, parameter.location);
         }
-        if (fn.body) analyzeBlock(*fn.body, table, true);
+        if (fn.body) analyzeBlock(*fn.body, table, true, false);
         fn.maxSlots = table.maxSlots();
         if (fn.returnAnnotation == "void" && fn.body) {
             // fallthrough return is fine for void functions
@@ -59,18 +59,18 @@ bool SemanticAnalyzer::analyze(ast::Module& module) {
     currentReturnType_.clear();
     SymbolTable table;
     table.pushScope();
-    for (auto& stmt : module.statements) analyzeStmt(*stmt, table, false);
+    for (auto& stmt : module.statements) analyzeStmt(*stmt, table, false, false);
     module.maxSlots = table.maxSlots();
     return !diagnostics_.hasErrors();
 }
 
-void SemanticAnalyzer::analyzeBlock(ast::BlockStmt& block, SymbolTable& table, bool inFunction) {
+void SemanticAnalyzer::analyzeBlock(ast::BlockStmt& block, SymbolTable& table, bool inFunction, bool inLoop) {
     table.pushScope();
-    for (auto& stmt : block.statements) analyzeStmt(*stmt, table, inFunction);
+    for (auto& stmt : block.statements) analyzeStmt(*stmt, table, inFunction, inLoop);
     table.popScope();
 }
 
-void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool inFunction) {
+void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool inFunction, bool inLoop) {
     if (auto* letStmt = dynamic_cast<ast::LetStmt*>(&stmt)) {
         Type declared = declaredType(letStmt->annotation, letStmt->nameLocation);
         Type initType = letStmt->initializer ? typeOf(*letStmt->initializer, table) : Type{TypeKind::Nil, "nil"};
@@ -121,8 +121,36 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
         if (cond.kind != TypeKind::Unknown && cond.kind != TypeKind::Bool) {
             diagnostics_.error(ifStmt->condition->location, "if condition must be bool, got " + typeName(cond));
         }
-        if (ifStmt->thenBranch) analyzeBlock(*ifStmt->thenBranch, table, inFunction);
-        if (ifStmt->elseBranch) analyzeBlock(*ifStmt->elseBranch, table, inFunction);
+        if (ifStmt->thenBranch) analyzeBlock(*ifStmt->thenBranch, table, inFunction, inLoop);
+        if (ifStmt->elseBranch) analyzeBlock(*ifStmt->elseBranch, table, inFunction, inLoop);
+        return;
+    }
+    if (auto* whileStmt = dynamic_cast<ast::WhileStmt*>(&stmt)) {
+        Type cond = typeOf(*whileStmt->condition, table);
+        if (cond.kind != TypeKind::Unknown && cond.kind != TypeKind::Bool) {
+            diagnostics_.error(whileStmt->condition->location, "while condition must be bool, got " + typeName(cond));
+        }
+        if (whileStmt->body) analyzeBlock(*whileStmt->body, table, inFunction, true);
+        return;
+    }
+    if (auto* forStmt = dynamic_cast<ast::ForStmt*>(&stmt)) {
+        if (forStmt->init) analyzeStmt(*forStmt->init, table, inFunction, false);
+        if (forStmt->condition) {
+            Type cond = typeOf(*forStmt->condition, table);
+            if (cond.kind != TypeKind::Unknown && cond.kind != TypeKind::Bool) {
+                diagnostics_.error(forStmt->condition->location, "for condition must be bool, got " + typeName(cond));
+            }
+        }
+        if (forStmt->update) analyzeStmt(*forStmt->update, table, inFunction, false);
+        if (forStmt->body) analyzeBlock(*forStmt->body, table, inFunction, true);
+        return;
+    }
+    if (auto* brk = dynamic_cast<ast::BreakStmt*>(&stmt)) {
+        if (!inLoop) diagnostics_.error(brk->location, "'break' outside a loop");
+        return;
+    }
+    if (auto* cont = dynamic_cast<ast::ContinueStmt*>(&stmt)) {
+        if (!inLoop) diagnostics_.error(cont->location, "'continue' outside a loop");
         return;
     }
     if (auto* imp = dynamic_cast<ast::ImportStmt*>(&stmt)) {
@@ -130,7 +158,7 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
         return;
     }
     if (auto* block = dynamic_cast<ast::BlockStmt*>(&stmt)) {
-        analyzeBlock(*block, table, inFunction);
+        analyzeBlock(*block, table, inFunction, inLoop);
         return;
     }
 }

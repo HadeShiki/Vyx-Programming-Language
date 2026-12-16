@@ -18,8 +18,8 @@ public:
 
 private:
     Type typeOf(ast::BaseExpr& expr, SymbolTable& table);
-    void analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool inFunction);
-    void analyzeBlock(ast::BlockStmt& block, SymbolTable& table, bool inFunction);
+    void analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool inFunction, bool inLoop);
+    void analyzeBlock(ast::BlockStmt& block, SymbolTable& table, bool inFunction, bool inLoop);
     Type declaredType(const std::optional<std::string>& annotation, SourceLocation location);
     void checkAssignable(const Type& from, const Type& to, SourceLocation location, const std::string& what);
 
