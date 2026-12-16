@@ -45,6 +45,11 @@ bool isPure(Opcode op) {
     case Opcode::ArrayGet:
     case Opcode::ArrayLen:
     case Opcode::ArraySlice:
+    case Opcode::DictNew:
+    case Opcode::DictGet:
+    case Opcode::DictHas:
+    case Opcode::DictLen:
+    case Opcode::DictKeys:
     case Opcode::GetField:
         return true;
     default:
@@ -57,7 +62,8 @@ bool writesDst(Opcode op) {
            op == Opcode::ReadInt || op == Opcode::ReadDouble ||
            op == Opcode::StrLen || op == Opcode::StrCharAt ||
            op == Opcode::StrSubstr || op == Opcode::StrContains ||
-           op == Opcode::StrIndexOf || op == Opcode::StrSplit;
+           op == Opcode::StrIndexOf || op == Opcode::StrSplit ||
+           op == Opcode::DictSet;
 }
 
 bool isFoldable(Opcode op) {
@@ -88,6 +94,7 @@ void forEachReadOperand(InstT& inst, Fn&& fn) {
     switch (inst.opcode) {
     case Opcode::Constant:
     case Opcode::Jump:
+    case Opcode::DictNew:
     case Opcode::ReadLine:
     case Opcode::ReadInt:
     case Opcode::ReadDouble:
@@ -108,6 +115,17 @@ void forEachReadOperand(InstT& inst, Fn&& fn) {
 
     case Opcode::StrSubstr:
         for (auto& arg : inst.args) fn(arg);
+        break;
+
+    case Opcode::DictLen:
+    case Opcode::DictKeys:
+        fn(inst.src1);
+        break;
+
+    case Opcode::DictGet:
+    case Opcode::DictHas:
+        fn(inst.src1);
+        fn(inst.src2);
         break;
 
     case Opcode::Store: /* src2 is a slot */
@@ -148,6 +166,7 @@ void forEachReadOperand(InstT& inst, Fn&& fn) {
 
     case Opcode::ArraySet:
     case Opcode::SetField:
+    case Opcode::DictSet:
         fn(inst.src1);
         fn(inst.src2);
         fn(inst.dst);
@@ -196,6 +215,7 @@ bool truthiness(const Constant& value) {
     if (std::holds_alternative<std::int64_t>(value)) return std::get<std::int64_t>(value) != 0;
     if (std::holds_alternative<double>(value)) return std::get<double>(value) != 0.0;
     if (std::holds_alternative<ArrayValue>(value)) return true;
+    if (std::holds_alternative<DictValue>(value)) return true;
     return !std::get<std::string>(value).empty();
 }
 

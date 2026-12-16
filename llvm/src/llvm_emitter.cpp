@@ -156,7 +156,7 @@ ModuleTypes inferTypes(const ir::Module& module) {
                         inferred = entry.slots[static_cast<std::size_t>(inst.src1)];
                     }
                     break;
-                case ir::Opcode::Move:
+        case ir::Opcode::Move:
                     if (inst.src1 >= 0 && inst.src1 < static_cast<int>(entry.regs.size())) {
                         inferred = entry.regs[static_cast<std::size_t>(inst.src1)];
                     }
@@ -194,6 +194,20 @@ ModuleTypes inferTypes(const ir::Module& module) {
                     break;
                 case ir::Opcode::ArraySlice:
                     inferred = Ty::Arr;
+                    break;
+                case ir::Opcode::DictNew:
+                case ir::Opcode::DictSet:
+                case ir::Opcode::DictKeys:
+                    inferred = Ty::Arr;
+                    break;
+                case ir::Opcode::DictGet:
+                    inferred = Ty::Unknown;
+                    break;
+                case ir::Opcode::DictHas:
+                    inferred = Ty::Bool;
+                    break;
+                case ir::Opcode::DictLen:
+                    inferred = Ty::Int;
                     break;
                 case ir::Opcode::ReadLine:
                     inferred = Ty::Str;
@@ -917,6 +931,72 @@ private:
             out_ << "  " << dst << " = call double @vyxrt_read_double()\n";
             break;
 
+        case ir::Opcode::DictNew:
+            out_ << "  " << dst << " = call ptr @vyxrt_dict_new()\n";
+            break;
+
+        case ir::Opcode::DictGet: {
+            const std::string dict =
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Arr);
+            const Ty keyType = typeOf(inst.src2);
+            const std::string key = box(reg(inst.src2), keyType);
+            const std::string tag = keyType == Ty::Int   ? "0"
+                                    : keyType == Ty::Double ? "1"
+                                    : keyType == Ty::Bool   ? "2"
+                                                            : "3";
+            const std::string cell = fresh();
+            out_ << "  " << cell << " = call i64 @vyxrt_dict_get(ptr " << dict
+                 << ", i64 " << tag << ", i64 " << key << ")\n";
+            unboxInto(dst, cell, dstType);
+            break;
+        }
+
+        case ir::Opcode::DictSet: {
+            const std::string dict =
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Arr);
+            const Ty keyType = typeOf(inst.src2);
+            const std::string key = box(reg(inst.src2), keyType);
+            const std::string tag = keyType == Ty::Int   ? "0"
+                                    : keyType == Ty::Double ? "1"
+                                    : keyType == Ty::Bool   ? "2"
+                                                            : "3";
+            const std::string value = box(reg(inst.dst), typeOf(inst.dst));
+            const std::string updated = fresh();
+            out_ << "  " << updated << " = call ptr @vyxrt_dict_set(ptr " << dict
+                 << ", i64 " << tag << ", i64 " << key << ", i64 " << value << ")\n";
+            break;
+        }
+
+        case ir::Opcode::DictHas: {
+            const std::string dict =
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Arr);
+            const Ty keyType = typeOf(inst.src2);
+            const std::string key = box(reg(inst.src2), keyType);
+            const std::string tag = keyType == Ty::Int   ? "0"
+                                    : keyType == Ty::Double ? "1"
+                                    : keyType == Ty::Bool   ? "2"
+                                                            : "3";
+            const std::string found = fresh();
+            out_ << "  " << found << " = call i32 @vyxrt_dict_has(ptr " << dict
+                 << ", i64 " << tag << ", i64 " << key << ")\n";
+            out_ << "  " << dst << " = trunc i32 " << found << " to i1\n";
+            break;
+        }
+
+        case ir::Opcode::DictLen: {
+            const std::string dict =
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Arr);
+            out_ << "  " << dst << " = call i64 @vyxrt_dict_len(ptr " << dict << ")\n";
+            break;
+        }
+
+        case ir::Opcode::DictKeys: {
+            const std::string dict =
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Arr);
+            out_ << "  " << dst << " = call ptr @vyxrt_dict_keys(ptr " << dict << ")\n";
+            break;
+        }
+
         case ir::Opcode::Move:
             convertInto(dst, reg(inst.src1), typeOf(inst.src1), dstType);
             break;
@@ -1059,7 +1139,13 @@ std::string emitLlvmIr(const ir::Module& module) {
     out << "declare ptr @vyxrt_str_substr(ptr, i64, i64)\n";
     out << "declare i32 @vyxrt_str_contains(ptr, ptr)\n";
     out << "declare i64 @vyxrt_str_index_of(ptr, ptr)\n";
-    out << "declare ptr @vyxrt_str_split(ptr, ptr)\n\n";
+    out << "declare ptr @vyxrt_str_split(ptr, ptr)\n";
+    out << "declare ptr @vyxrt_dict_new()\n";
+    out << "declare i64 @vyxrt_dict_get(ptr, i64, i64)\n";
+    out << "declare ptr @vyxrt_dict_set(ptr, i64, i64, i64)\n";
+    out << "declare i32 @vyxrt_dict_has(ptr, i64, i64)\n";
+    out << "declare i64 @vyxrt_dict_len(ptr)\n";
+    out << "declare ptr @vyxrt_dict_keys(ptr)\n\n";
 
     for (std::size_t i = 0; i < strings.size(); ++i) {
         const std::string& text = *strings[i];

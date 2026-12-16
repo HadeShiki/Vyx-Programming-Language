@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -21,8 +22,13 @@ struct ArrayValue {
     bool operator==(const ArrayValue&) const = default;
 };
 
-struct Constant : std::variant<std::monostate, bool, std::int64_t, double, std::string, ArrayValue> {
-    using Base = std::variant<std::monostate, bool, std::int64_t, double, std::string, ArrayValue>;
+struct DictValue {
+    std::vector<std::pair<GCHandle, GCHandle>> entries;  /* (key, value) GC handles */
+    bool operator==(const DictValue&) const = default;
+};
+
+struct Constant : std::variant<std::monostate, bool, std::int64_t, double, std::string, ArrayValue, DictValue> {
+    using Base = std::variant<std::monostate, bool, std::int64_t, double, std::string, ArrayValue, DictValue>;
     using Base::Base;
     using Base::operator=;
     Constant(const Constant&) = default;
@@ -78,6 +84,12 @@ enum class Opcode {
     StrContains,
     StrIndexOf,
     StrSplit,
+    DictNew,
+    DictGet,
+    DictSet,
+    DictHas,
+    DictLen,
+    DictKeys,
     Move,
     Return
 };

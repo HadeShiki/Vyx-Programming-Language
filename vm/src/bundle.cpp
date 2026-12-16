@@ -101,6 +101,14 @@ void writeConstant(std::ofstream& out, const ir::Constant& value) {
         const std::string& text = std::get<std::string>(value);
         writeU32(out, static_cast<std::uint32_t>(text.size()));
         out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    } else if (std::holds_alternative<ir::DictValue>(value)) {
+        writeU8(out, 6);
+        const auto& dict = std::get<ir::DictValue>(value);
+        writeU32(out, static_cast<std::uint32_t>(dict.entries.size()));
+        for (std::size_t i = 0; i < dict.entries.size(); ++i) {
+            writeU32(out, 0);
+            writeU32(out, 0);
+        }
     } else {
         writeU8(out, 5);
         const auto& arr = std::get<ir::ArrayValue>(value);
@@ -149,6 +157,17 @@ bool readConstant(std::ifstream& in, ir::Constant& out) {
             (void)placeholder;
         }
         out = std::move(arr);
+    } else if (tag == 6) {
+        std::uint32_t count = 0;
+        if (!readU32(in, count)) return false;
+        ir::DictValue dict;
+        dict.entries.assign(count, {ir::kNullHandle, ir::kNullHandle});
+        for (std::uint32_t i = 0; i < count * 2; ++i) {
+            std::uint32_t placeholder = 0;
+            if (!readU32(in, placeholder)) return false;
+            (void)placeholder;
+        }
+        out = std::move(dict);
     } else {
         return false;
     }

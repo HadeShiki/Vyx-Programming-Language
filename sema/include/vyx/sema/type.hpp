@@ -18,7 +18,8 @@ enum class TypeKind {
     Function,
     Struct,
     Array,
-    Enum
+    Enum,
+    Dict
 };
 
 struct Type {

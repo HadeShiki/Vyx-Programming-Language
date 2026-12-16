@@ -51,6 +51,7 @@ struct ArrayLiteralExpr : BaseExpr {
 struct ArrayIndexExpr : BaseExpr {
     std::unique_ptr<BaseExpr> object;
     std::unique_ptr<BaseExpr> index;
+    bool isDict = false;
 };
 
 struct BaseStmt {
@@ -151,6 +152,7 @@ struct ArrayAssignStmt : BaseStmt {
     std::unique_ptr<BaseExpr> object;
     std::unique_ptr<BaseExpr> index;
     std::unique_ptr<BaseExpr> value;
+    bool isDict = false;
 };
 
 struct ImportStmt : BaseStmt {

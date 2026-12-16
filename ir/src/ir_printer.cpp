@@ -46,6 +46,12 @@ const char* opcodeName(Opcode opcode) {
     case Opcode::StrContains: return "strcontains";
     case Opcode::StrIndexOf: return "strindexof";
     case Opcode::StrSplit: return "strsplit";
+    case Opcode::DictNew: return "dictnew";
+    case Opcode::DictGet: return "dictget";
+    case Opcode::DictSet: return "dictset";
+    case Opcode::DictHas: return "dicthas";
+    case Opcode::DictLen: return "dictlen";
+    case Opcode::DictKeys: return "dictkeys";
     case Opcode::Move: return "move";
     case Opcode::Return: return "ret";
     }
@@ -63,6 +69,8 @@ std::string constantText(const ir::Constant& value) {
     else if (std::holds_alternative<bool>(value)) out << (std::get<bool>(value) ? "true" : "false");
     else if (std::holds_alternative<std::int64_t>(value)) out << std::get<std::int64_t>(value);
     else if (std::holds_alternative<double>(value)) out << std::get<double>(value);
+    else if (std::holds_alternative<ir::ArrayValue>(value)) out << "<array>";
+    else if (std::holds_alternative<ir::DictValue>(value)) out << "<dict>";
     else out << '"' << std::get<std::string>(value) << '"';
     return out.str();
 }

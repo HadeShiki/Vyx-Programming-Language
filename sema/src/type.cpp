@@ -12,6 +12,7 @@ Type typeFromName(std::string_view name) {
     if (name == "bool") return Type{TypeKind::Bool, "bool"};
     if (name == "string" || name == "str") return Type{TypeKind::String, "string"};
     if (name == "void") return Type{TypeKind::Void, "void"};
+    if (name == "dict") return Type{TypeKind::Dict, "dict"};
     if (name == "auto" || name.empty()) return Type{TypeKind::Unknown, "auto"};
     return Type{TypeKind::Unknown, std::string(name)};
 }
@@ -36,6 +37,7 @@ std::string typeName(TypeKind kind) {
     case TypeKind::Struct: return "struct";
     case TypeKind::Array: return "array";
     case TypeKind::Enum: return "enum";
+    case TypeKind::Dict: return "dict";
     }
     return "?";
 }

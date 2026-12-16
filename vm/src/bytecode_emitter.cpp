@@ -21,6 +21,7 @@ std::string constantKey(const ir::Constant& value) {
     if (std::holds_alternative<double>(value)) return "d" + std::to_string(doubleBits(std::get<double>(value)));
     if (std::holds_alternative<std::string>(value)) return "s" + std::get<std::string>(value);
     if (std::holds_alternative<ir::ArrayValue>(value)) return "a" + std::to_string(std::get<ir::ArrayValue>(value).elements.size());
+    if (std::holds_alternative<ir::DictValue>(value)) return "d" + std::to_string(std::get<ir::DictValue>(value).entries.size());
     return "?";
 }
 
@@ -118,6 +119,12 @@ vm::Proto emitFunction(const ir::Function& fn) {
         case ir::Opcode::StrContains: emit(vm::Op::StrContains, inst.dst, inst.src1, inst.src2); break;
         case ir::Opcode::StrIndexOf: emit(vm::Op::StrIndexOf, inst.dst, inst.src1, inst.src2); break;
         case ir::Opcode::StrSplit: emit(vm::Op::StrSplit, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::DictNew: emit(vm::Op::DictNew, inst.dst); break;
+        case ir::Opcode::DictGet: emit(vm::Op::DictGet, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::DictSet: emit(vm::Op::DictSet, inst.src1, inst.src2, inst.dst); break;
+        case ir::Opcode::DictHas: emit(vm::Op::DictHas, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::DictLen: emit(vm::Op::DictLen, inst.dst, inst.src1); break;
+        case ir::Opcode::DictKeys: emit(vm::Op::DictKeys, inst.dst, inst.src1); break;
         case ir::Opcode::Move: emit(vm::Op::Move, inst.dst, inst.src1); break;
         case ir::Opcode::ReadLine: emit(vm::Op::ReadLine, inst.dst); break;
         case ir::Opcode::ReadInt: emit(vm::Op::ReadInt, inst.dst); break;

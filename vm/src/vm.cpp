@@ -46,6 +46,7 @@ bool isTruthy(const Value& value) {
     if (std::holds_alternative<std::int64_t>(value)) return std::get<std::int64_t>(value) != 0;
     if (std::holds_alternative<double>(value)) return std::get<double>(value) != 0.0;
     if (std::holds_alternative<ir::ArrayValue>(value)) return true;
+    if (std::holds_alternative<ir::DictValue>(value)) return true;
     return !std::get<std::string>(value).empty();
 }
 
@@ -72,6 +73,29 @@ bool valuesEqual(VyxGC* gc, const Value& a, const Value& b, int depth) {
             const Value* cb = static_cast<const Value*>(vyx_gc_payload(gc, hb));
             if (!ca || !cb) return false;
             if (!valuesEqual(gc, *ca, *cb, depth + 1)) return false;
+        }
+        return true;
+    }
+    if (std::holds_alternative<ir::DictValue>(a) && std::holds_alternative<ir::DictValue>(b)) {
+        if (depth >= kMaxFormatDepth) return false;
+        const auto& da = std::get<ir::DictValue>(a);
+        const auto& db = std::get<ir::DictValue>(b);
+        if (da.entries.size() != db.entries.size()) return false;
+        for (const auto& [ka, va] : da.entries) {
+            const Value* keyA = static_cast<const Value*>(vyx_gc_payload(gc, ka));
+            const Value* valA = static_cast<const Value*>(vyx_gc_payload(gc, va));
+            bool matched = false;
+            for (const auto& [kb, vb] : db.entries) {
+                const Value* keyB = static_cast<const Value*>(vyx_gc_payload(gc, kb));
+                if (!keyA || !keyB) continue;
+                if (!valuesEqual(gc, *keyA, *keyB, depth + 1)) continue;
+                const Value* valB = static_cast<const Value*>(vyx_gc_payload(gc, vb));
+                if (!valA || !valB) return false;
+                if (!valuesEqual(gc, *valA, *valB, depth + 1)) return false;
+                matched = true;
+                break;
+            }
+            if (!matched) return false;
         }
         return true;
     }
@@ -120,6 +144,29 @@ void appendValue(VyxGC* gc, const Value& value, std::string& out, int depth) {
         appendDouble(out, std::get<double>(value));
     } else if (std::holds_alternative<std::string>(value)) {
         out.append(std::get<std::string>(value));
+    } else if (std::holds_alternative<ir::DictValue>(value)) {
+        const auto& dict = std::get<ir::DictValue>(value);
+        if (depth >= kMaxFormatDepth) {
+            out.append("{...}");
+            return;
+        }
+        out.push_back('{');
+        for (std::size_t i = 0; i < dict.entries.size(); ++i) {
+            if (i) out.append(", ");
+            const auto [kh, vh] = dict.entries[i];
+            const Value* key = kh == ir::kNullHandle
+                                   ? nullptr
+                                   : static_cast<const Value*>(vyx_gc_payload(gc, kh));
+            const Value* element = vh == ir::kNullHandle
+                                       ? nullptr
+                                       : static_cast<const Value*>(vyx_gc_payload(gc, vh));
+            if (!key) out.append("nil");
+            else appendValue(gc, *key, out, depth + 1);
+            out.append(": ");
+            if (!element) out.append("nil");
+            else appendValue(gc, *element, out, depth + 1);
+        }
+        out.push_back('}');
     } else {
         const auto& arr = std::get<ir::ArrayValue>(value);
         if (depth >= kMaxFormatDepth) {
@@ -144,10 +191,34 @@ void appendValue(VyxGC* gc, const Value& value, std::string& out, int depth) {
 
 /* Push every handle reachable from `value` onto the work list. */
 void pushReachable(const Value& value, std::vector<ir::GCHandle>& work) {
+    if (std::holds_alternative<ir::DictValue>(value)) {
+        for (const auto& [kh, vh] : std::get<ir::DictValue>(value).entries) {
+            if (kh != ir::kNullHandle) work.push_back(kh);
+            if (vh != ir::kNullHandle) work.push_back(vh);
+        }
+        return;
+    }
     if (!std::holds_alternative<ir::ArrayValue>(value)) return;
     for (const ir::GCHandle h : std::get<ir::ArrayValue>(value).elements) {
         if (h != ir::kNullHandle) work.push_back(h);
     }
+}
+
+const Value* dictFindValue(VyxGC* gc, const ir::DictValue& dict, const Value& key) {
+    for (const auto& [kh, vh] : dict.entries) {
+        const Value* existing = static_cast<const Value*>(vyx_gc_payload(gc, kh));
+        if (existing && valuesEqual(gc, *existing, key, 0)) {
+            return vh == ir::kNullHandle
+                       ? nullptr
+                       : static_cast<const Value*>(vyx_gc_payload(gc, vh));
+        }
+    }
+    return nullptr;
+}
+
+bool dictKeyHashable(const Value& key) {
+    return !std::holds_alternative<ir::ArrayValue>(key) &&
+           !std::holds_alternative<ir::DictValue>(key);
 }
 
 }  // namespace
@@ -573,7 +644,8 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
                 vyxrt_print_double(std::get<double>(value));
             } else if (std::holds_alternative<bool>(value)) {
                 vyxrt_print_int(std::get<bool>(value) ? 1 : 0);
-            } else if (std::holds_alternative<ir::ArrayValue>(value)) {
+            } else if (std::holds_alternative<ir::ArrayValue>(value) ||
+                       std::holds_alternative<ir::DictValue>(value)) {
                 vyxrt_print_str(format(gc_, value).c_str());
             } else {
                 vyxrt_print_str("nil");
@@ -699,6 +771,85 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
                 arr.elements.push_back(static_cast<ir::GCHandle>(h));
             }
             regAt(frame, inst.a) = std::move(arr);
+            break;
+        }
+
+        case Op::DictNew:
+            regAt(frame, inst.a) = ir::DictValue{};
+            break;
+
+        case Op::DictGet: {
+            const Value& dictVal = regAt(frame, inst.b);
+            const Value& key = regAt(frame, inst.c);
+            if (!std::holds_alternative<ir::DictValue>(dictVal))
+                return runtimeError("dictGet on non-dict value");
+            if (!dictKeyHashable(key)) return runtimeError("unhashable dictionary key");
+            const Value* found = dictFindValue(gc_, std::get<ir::DictValue>(dictVal), key);
+            regAt(frame, inst.a) = found ? *found : Value{std::monostate{}};
+            break;
+        }
+
+        case Op::DictHas: {
+            const Value& dictVal = regAt(frame, inst.b);
+            const Value& key = regAt(frame, inst.c);
+            if (!std::holds_alternative<ir::DictValue>(dictVal))
+                return runtimeError("dictHas on non-dict value");
+            if (!dictKeyHashable(key)) return runtimeError("unhashable dictionary key");
+            regAt(frame, inst.a) =
+                dictFindValue(gc_, std::get<ir::DictValue>(dictVal), key) != nullptr;
+            break;
+        }
+
+        case Op::DictLen: {
+            const Value& dictVal = regAt(frame, inst.b);
+            if (!std::holds_alternative<ir::DictValue>(dictVal))
+                return runtimeError("dictLen on non-dict value");
+            regAt(frame, inst.a) =
+                static_cast<std::int64_t>(std::get<ir::DictValue>(dictVal).entries.size());
+            break;
+        }
+
+        case Op::DictKeys: {
+            const Value& dictVal = regAt(frame, inst.b);
+            if (!std::holds_alternative<ir::DictValue>(dictVal))
+                return runtimeError("dictKeys on non-dict value");
+            ir::ArrayValue arr;
+            for (const auto& [kh, vh] : std::get<ir::DictValue>(dictVal).entries) {
+                (void)vh;
+                arr.elements.push_back(kh);
+            }
+            regAt(frame, inst.a) = std::move(arr);
+            break;
+        }
+
+        case Op::DictSet: {
+            Value& dictVal = regAt(frame, inst.a);
+            const Value& key = regAt(frame, inst.b);
+            if (!std::holds_alternative<ir::DictValue>(dictVal))
+                return runtimeError("dictSet on non-dict value");
+            if (!dictKeyHashable(key)) return runtimeError("unhashable dictionary key");
+            VyxGCHandle valueHandle =
+                vyx_gc_alloc(gc_, VYX_GC_TYPE_CONSTANT, sizeof(ir::Constant));
+            if (valueHandle == VYX_GC_HANDLE_NULL) return runtimeError("out of memory");
+            new (vyx_gc_payload(gc_, valueHandle)) Value(regAt(frame, inst.c));
+            auto& dict = std::get<ir::DictValue>(dictVal);
+            bool replaced = false;
+            for (auto& [kh, vh] : dict.entries) {
+                const Value* existing = static_cast<const Value*>(vyx_gc_payload(gc_, kh));
+                if (existing && valuesEqual(gc_, *existing, key, 0)) {
+                    vh = static_cast<ir::GCHandle>(valueHandle);
+                    replaced = true;
+                    break;
+                }
+            }
+            if (!replaced) {
+                VyxGCHandle keyHandle =
+                    vyx_gc_alloc(gc_, VYX_GC_TYPE_CONSTANT, sizeof(ir::Constant));
+                if (keyHandle == VYX_GC_HANDLE_NULL) return runtimeError("out of memory");
+                new (vyx_gc_payload(gc_, keyHandle)) Value(key);
+                dict.entries.push_back(
+                    {static_cast<ir::GCHandle>(keyHandle), static_cast<ir::GCHandle>(valueHandle)});
+            }
             break;
         }
 

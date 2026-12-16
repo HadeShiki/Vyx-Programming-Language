@@ -113,4 +113,88 @@ void* vyxrt_str_split(const char* text, const char* sep) {
     return p + 1;
 }
 
+namespace {
+
+bool dictKeyMatches(std::int64_t entryTag, std::int64_t entryKey, std::int64_t tag,
+                    std::int64_t key) {
+    if (entryTag != tag) return false;
+    if (tag == 3) {
+        const char* a = reinterpret_cast<const char*>(entryKey);
+        const char* b = reinterpret_cast<const char*>(key);
+        return a && b && std::strcmp(a, b) == 0;
+    }
+    return entryKey == key;
+}
+
+std::int64_t* dictFindEntry(std::int64_t* entries, std::int64_t tag, std::int64_t key) {
+    std::int64_t count = entries[-2];
+    for (std::int64_t i = 0; i < count; ++i) {
+        std::int64_t* entry = entries + i * 3;
+        if (dictKeyMatches(entry[0], entry[1], tag, key)) return entry;
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+void* vyxrt_dict_new(void) {
+    const std::int64_t capacity = 8;
+    std::size_t bytes = (2 + static_cast<std::size_t>(capacity) * 3) * sizeof(std::int64_t);
+    void* raw = std::calloc(1, bytes);
+    if (!raw) return nullptr;
+    std::int64_t* p = static_cast<std::int64_t*>(raw);
+    p[0] = 0;
+    p[1] = capacity;
+    return p + 2;
+}
+
+std::int64_t vyxrt_dict_get(void* dict, std::int64_t tag, std::int64_t key) {
+    std::int64_t* entry = dictFindEntry(static_cast<std::int64_t*>(dict), tag, key);
+    return entry ? entry[2] : 0;
+}
+
+std::int32_t vyxrt_dict_has(void* dict, std::int64_t tag, std::int64_t key) {
+    return dictFindEntry(static_cast<std::int64_t*>(dict), tag, key) ? 1 : 0;
+}
+
+std::int64_t vyxrt_dict_len(void* dict) {
+    return static_cast<std::int64_t*>(dict)[-2];
+}
+
+void* vyxrt_dict_set(void* dict, std::int64_t tag, std::int64_t key, std::int64_t value) {
+    std::int64_t* entries = static_cast<std::int64_t*>(dict);
+    std::int64_t* existing = dictFindEntry(entries, tag, key);
+    if (existing) {
+        existing[2] = value;
+        return dict;
+    }
+    std::int64_t count = entries[-2];
+    std::int64_t capacity = entries[-1];
+    if (count >= capacity) {
+        std::int64_t newCapacity = capacity > 0 ? capacity * 2 : 8;
+        std::size_t bytes = (2 + static_cast<std::size_t>(newCapacity) * 3) * sizeof(std::int64_t);
+        void* raw = std::realloc(entries - 2, bytes);
+        if (!raw) return dict;
+        entries = static_cast<std::int64_t*>(raw) + 2;
+        entries[-1] = newCapacity;
+    }
+    entries[count * 3 + 0] = tag;
+    entries[count * 3 + 1] = key;
+    entries[count * 3 + 2] = value;
+    entries[-2] = count + 1;
+    return entries;
+}
+
+void* vyxrt_dict_keys(void* dict) {
+    std::int64_t* entries = static_cast<std::int64_t*>(dict);
+    std::int64_t count = entries[-2];
+    std::size_t bytes = sizeof(std::int64_t) + static_cast<std::size_t>(count) * sizeof(std::int64_t);
+    void* raw = std::malloc(bytes);
+    if (!raw) return nullptr;
+    std::int64_t* p = static_cast<std::int64_t*>(raw);
+    p[0] = count;
+    for (std::int64_t i = 0; i < count; ++i) p[1 + i] = entries[i * 3 + 1];
+    return p + 1;
+}
+
 }  // extern "C"

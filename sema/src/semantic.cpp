@@ -247,6 +247,16 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
     }
     if (auto* arrayAssign = dynamic_cast<ast::ArrayAssignStmt*>(&stmt)) {
         Type objType = typeOf(*arrayAssign->object, table);
+        if (objType.kind == TypeKind::Dict) {
+            arrayAssign->isDict = true;
+            Type keyType = typeOf(*arrayAssign->index, table);
+            if (keyType.kind == TypeKind::Array || keyType.kind == TypeKind::Dict ||
+                keyType.kind == TypeKind::Struct) {
+                diagnostics_.error(arrayAssign->index->location, "dictionary key must be a scalar value");
+            }
+            (void)typeOf(*arrayAssign->value, table);
+            return;
+        }
         if (objType.kind != TypeKind::Unknown && objType.kind != TypeKind::Array) {
             diagnostics_.error(arrayAssign->location, "index assignment on non-array value");
         }
@@ -428,6 +438,8 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
             Type argType = typeOf(*call->arguments[0], table);
             if (argType.kind == TypeKind::String) {
                 call->resolvedFunction = -3;
+            } else if (argType.kind == TypeKind::Dict) {
+                call->resolvedFunction = -4;
             } else if (argType.kind == TypeKind::Array || argType.kind == TypeKind::Unknown) {
                 call->resolvedFunction = -2;
             } else {
@@ -435,6 +447,26 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
                 call->resolvedFunction = -2;
             }
             return Type{TypeKind::Int, "i64"};
+        }
+        if (call->callee == "dict" || call->callee == "dictGet" ||
+            call->callee == "dictHas" || call->callee == "dictLen" ||
+            call->callee == "dictKeys") {
+            const std::size_t expected = call->callee == "dict" ? 0
+                                       : (call->callee == "dictLen" ||
+                                              call->callee == "dictKeys")
+                                           ? 1
+                                           : 2;
+            if (call->arguments.size() != expected) {
+                diagnostics_.error(call->location,
+                                   "'" + call->callee + "' expects " +
+                                       std::to_string(expected) + " argument(s)");
+            }
+            call->resolvedFunction = -1;
+            if (call->callee == "dict") return Type{TypeKind::Dict, "dict"};
+            if (call->callee == "dictGet") return Type{TypeKind::Unknown, "auto"};
+            if (call->callee == "dictHas") return Type{TypeKind::Bool, "bool"};
+            if (call->callee == "dictLen") return Type{TypeKind::Int, "i64"};
+            return Type{TypeKind::Array, "array"};
         }
         auto found = functions_.find(call->callee);
         if (found == functions_.end()) {
@@ -506,6 +538,15 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
     }
     if (auto* indexExpr = dynamic_cast<ast::ArrayIndexExpr*>(&expr)) {
         Type objType = typeOf(*indexExpr->object, table);
+        if (objType.kind == TypeKind::Dict) {
+            indexExpr->isDict = true;
+            Type keyType = typeOf(*indexExpr->index, table);
+            if (keyType.kind == TypeKind::Array || keyType.kind == TypeKind::Dict ||
+                keyType.kind == TypeKind::Struct) {
+                diagnostics_.error(indexExpr->index->location, "dictionary key must be a scalar value");
+            }
+            return Type{TypeKind::Unknown, "auto"};
+        }
         if (objType.kind != TypeKind::Unknown && objType.kind != TypeKind::Array) {
             diagnostics_.error(indexExpr->location, "cannot index non-array value");
             return Type{TypeKind::Unknown, "auto"};

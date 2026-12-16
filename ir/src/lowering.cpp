@@ -317,10 +317,30 @@ struct FunctionLowerer {
             if (call->callee == "len" && call->resolvedFunction < 0) {
                 int dst = fresh();
                 ir::Inst inst;
-                inst.opcode = call->resolvedFunction == -3 ? ir::Opcode::StrLen
-                                                           : ir::Opcode::ArrayLen;
+                inst.opcode = call->resolvedFunction == -3
+                                  ? ir::Opcode::StrLen
+                                  : call->resolvedFunction == -4
+                                        ? ir::Opcode::DictLen
+                                        : ir::Opcode::ArrayLen;
                 inst.dst = dst;
                 inst.src1 = args.empty() ? -1 : args[0];
+                emit(inst);
+                return dst;
+            }
+            if (call->resolvedFunction < 0 &&
+                (call->callee == "dict" || call->callee == "dictGet" ||
+                 call->callee == "dictHas" || call->callee == "dictLen" ||
+                 call->callee == "dictKeys")) {
+                int dst = fresh();
+                ir::Inst inst;
+                inst.dst = dst;
+                inst.src1 = args.empty() ? -1 : args[0];
+                inst.src2 = args.size() > 1 ? args[1] : -1;
+                if (call->callee == "dict") inst.opcode = ir::Opcode::DictNew;
+                else if (call->callee == "dictGet") inst.opcode = ir::Opcode::DictGet;
+                else if (call->callee == "dictHas") inst.opcode = ir::Opcode::DictHas;
+                else if (call->callee == "dictLen") inst.opcode = ir::Opcode::DictLen;
+                else inst.opcode = ir::Opcode::DictKeys;
                 emit(inst);
                 return dst;
             }
@@ -390,7 +410,7 @@ struct FunctionLowerer {
             int indexReg = lowerExpr(*indexExpr->index);
             int dst = fresh();
             ir::Inst inst;
-            inst.opcode = ir::Opcode::ArrayGet;
+            inst.opcode = indexExpr->isDict ? ir::Opcode::DictGet : ir::Opcode::ArrayGet;
             inst.dst = dst;
             inst.src1 = objectReg;
             inst.src2 = indexReg;
@@ -498,7 +518,7 @@ struct FunctionLowerer {
             int indexReg = lowerExpr(*arrayAssign->index);
             int valueReg = lowerExpr(*arrayAssign->value);
             ir::Inst inst;
-            inst.opcode = ir::Opcode::ArraySet;
+            inst.opcode = arrayAssign->isDict ? ir::Opcode::DictSet : ir::Opcode::ArraySet;
             inst.src1 = objectReg;
             inst.src2 = indexReg;
             inst.dst = valueReg;

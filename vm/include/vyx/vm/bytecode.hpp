@@ -51,7 +51,13 @@ enum class Op : std::uint8_t {
     StrIndexOf = 40,
     StrSplit = 41,
     ArraySlice = 42,
-    Move = 43
+    Move = 43,
+    DictNew = 44,
+    DictGet = 45,
+    DictSet = 46,
+    DictHas = 47,
+    DictLen = 48,
+    DictKeys = 49
 };
 
 struct Inst {
