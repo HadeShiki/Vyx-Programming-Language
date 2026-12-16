@@ -17,29 +17,33 @@ float_literal ::= digit+ '.' digit+
 string_literal ::= '"' (char | escape)* '"'
 escape       ::= '\n' | '\t' | '\r' | '\"' | '\\'
 comment      ::= '//' ([^\n])* | '/*' ([^*] | '*[^/])* '*/'
-keyword      ::= 'let' | 'fn' | 'import' | 'return' | 'if' | 'else' | 'while' | 'struct' | 'true' | 'false' | 'nil'
+keyword      ::= 'let' | 'fn' | 'import' | 'return' | 'if' | 'else' | 'while' | 'do' | 'struct' | 'true' | 'false' | 'nil'
 ```
 
 ### Tokens
 
-`End, Identifier, IntLiteral, FloatLiteral, StringLiteral, Let, Fn, Import, Return, If, Else, While, Struct, True, False, Nil, LParen, RParen, LBrace, RBrace, Lbracket, Rbracket, Semi, Comma, Colon, Equal, EqualEqual, BangEqual, Lt, Gt, LtEqual, GtEqual, Plus, Minus, Star, Slash, Percent, Bang, AndAnd, OrOr, Dot`
+`End, Identifier, IntLiteral, FloatLiteral, StringLiteral, Let, Fn, Import, Return, If, Else, While, Do, For, Struct, Break, Continue, True, False, Nil, LParen, RParen, LBrace, RBrace, Lbracket, Rbracket, Semi, Comma, Colon, Equal, EqualEqual, BangEqual, Lt, Gt, LtEqual, GtEqual, Plus, Minus, Star, Slash, Percent, Bang, AndAnd, OrOr, Dot`
 
 ### Statement grammar
 
 ```
 module        ::= statement* function*
-statement     ::= let_stmt | import_stmt | return_stmt | if_stmt | while_stmt | struct_decl | block_stmt
-                | assign_stmt | expr_stmt
+statement     ::= let_stmt | import_stmt | return_stmt | if_stmt | while_stmt | do_while_stmt | for_stmt | struct_decl | block_stmt
+                | assign_stmt | expr_stmt | break_stmt | continue_stmt
 let_stmt      ::= 'let' identifier (':' type_name)? '=' expression ';'
 import_stmt   ::= 'import' string_literal ';'
 return_stmt   ::= 'return' expression? ';'
 if_stmt       ::= 'if' '(' expression ')' block_stmt ('else' block_stmt)?
 while_stmt    ::= 'while' '(' expression ')' block_stmt
+do_while_stmt ::= 'do' block_stmt 'while' '(' expression ')' ';'
+for_stmt      ::= 'for' '(' expression? ';' expression? ';' expression? ')' block_stmt
 struct_decl   ::= 'struct' identifier '{' field (',' field)* '}' ';'
 field         ::= identifier ':' type_name
 block_stmt    ::= '{' statement* '}'
 assign_stmt   ::= identifier '=' expression ';'
 expr_stmt     ::= expression ';'
+break_stmt    ::= 'break' ';'
+continue_stmt ::= 'continue' ';'
 function      ::= 'fn' identifier '(' parameter (',' parameter)* ')' (':' type_name)? block_stmt
 parameter     ::= identifier (':' type_name)?
 type_name     ::= identifier
@@ -65,9 +69,9 @@ expression_list ::= expression (',' expression)*
 
 ### What is NOT in the current grammar (verified absent)
 
-- `for`, `do`, `loop`, `break`, `continue`
+- `loop`, `switch`
 - `enum`, `union`, `type` alias
-- `const`, `var`, `match`, `switch`
+- `const`, `var`, `match`
 - `await`, `async`, `yield`
 - Dictionary literal syntax (`{...}` as expressions)
 - `try`/`catch`/`throw`
@@ -85,7 +89,7 @@ Per Section 3.1 of the master prompt, Vyx must define its own grammar. The follo
 | Statement terminator | `;` | Confirm or replace |
 | Function declaration | `fn name(params): ret { }` | Confirm Vyx keyword choice |
 | Anonymous function | Not present | Design Vyx closure syntax |
-| Loop construct | `while (cond) { }` present; `for`/`do-while` absent | Design `for`/`do-while` Vyx-style |
+| Loop construct | `while`, `do-while`, `for`, `break`, `continue` all present | Confirm Vyx loop keywords |
 | Array literal | `[a, b, c]` present | Confirm Vyx collection literal syntax |
 | Import path | `import "path";` | Confirm Vyx module syntax |
 | Nil literal | `nil` | Confirm |

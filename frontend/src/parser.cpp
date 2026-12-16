@@ -185,6 +185,19 @@ std::unique_ptr<ast::BaseStmt> Parser::parseWhile() {
     return stmt;
 }
 
+std::unique_ptr<ast::BaseStmt> Parser::parseDoWhile() {
+    Token keyword = advance();
+    auto stmt = std::make_unique<ast::DoWhileStmt>();
+    stmt->location = keyword.location;
+    stmt->body = parseBlock();
+    matchOrError(TokenKind::While, "expected 'while' after do-while body");
+    matchOrError(TokenKind::LParen, "expected '(' after 'while'");
+    stmt->condition = parseExpression();
+    matchOrError(TokenKind::RParen, "expected ')' after do-while condition");
+    matchOrError(TokenKind::Semi, "expected ';' after do-while");
+    return stmt;
+}
+
 std::unique_ptr<ast::BaseStmt> Parser::parseFor() {
     Token keyword = advance();
     auto stmt = std::make_unique<ast::ForStmt>();
@@ -252,6 +265,7 @@ std::unique_ptr<ast::BaseStmt> Parser::parseStatement() {
     if (check(TokenKind::Return)) return parseReturn();
     if (check(TokenKind::If)) return parseIf();
     if (check(TokenKind::While)) return parseWhile();
+    if (check(TokenKind::Do)) return parseDoWhile();
     if (check(TokenKind::For)) return parseFor();
     if (check(TokenKind::Break)) return parseBreak();
     if (check(TokenKind::Continue)) return parseContinue();

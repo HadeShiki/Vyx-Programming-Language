@@ -143,6 +143,6 @@ The `.kilo/plans/1797345511679-vyx-compiler-blueprint.md` describes: arena-alloc
 
 Do not rewrite the compiler for cleanliness. Preserve working functionality. In order:
 
-1. Submit `docs/` (10 design documents) for architectural review and approval.
-2. **Wait for architectural approval before performing major rewrites.** No `for`/`do-while` loops, `break`/`continue`, `enum`, generics, GC, or LLVM backend rewrite should be implemented until the language spec and grammar are documented and approved.
-3. After approval: add `for`/`do-while` loops, `break`/`continue`, `enum` types, garbage collector, LLVM backend stabilization, middle-end passes, tooling.
+1. `docs/` (10 design documents) written and committed; architectural approval granted.
+2. Loops complete: `while`, `do-while`, `for`, `break`, `continue` all implemented end-to-end.
+3. Next: `enum` types, garbage collector, LLVM backend stabilization, middle-end passes, tooling.

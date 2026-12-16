@@ -169,6 +169,14 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
         if (whileStmt->body) analyzeBlock(*whileStmt->body, table, inFunction, true);
         return;
     }
+    if (auto* doWhileStmt = dynamic_cast<ast::DoWhileStmt*>(&stmt)) {
+        if (doWhileStmt->body) analyzeBlock(*doWhileStmt->body, table, inFunction, true);
+        Type cond = typeOf(*doWhileStmt->condition, table);
+        if (cond.kind != TypeKind::Unknown && cond.kind != TypeKind::Bool) {
+            diagnostics_.error(doWhileStmt->condition->location, "do-while condition must be bool, got " + typeName(cond));
+        }
+        return;
+    }
     if (auto* forStmt = dynamic_cast<ast::ForStmt*>(&stmt)) {
         if (forStmt->init) analyzeStmt(*forStmt->init, table, inFunction, false);
         if (forStmt->condition) {

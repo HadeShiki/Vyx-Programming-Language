@@ -92,6 +92,11 @@ struct WhileStmt : BaseStmt {
     std::unique_ptr<BlockStmt> body;
 };
 
+struct DoWhileStmt : BaseStmt {
+    std::unique_ptr<BlockStmt> body;
+    std::unique_ptr<BaseExpr> condition;
+};
+
 struct ForStmt : BaseStmt {
     std::unique_ptr<BaseStmt> init;
     std::unique_ptr<BaseExpr> condition;

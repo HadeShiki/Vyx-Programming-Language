@@ -67,7 +67,7 @@ No `AGENTS.md`, no `DESIGN.md`, no `README`-level design doc beyond `README.md`.
 - `name = expr;` (assignment)
 - Expressions: literals, identifiers, unary `!`/`-`, binary `+-*/%`, `==!=`, `<><=>=`, `&&||`, calls, parenthesized
 
-**Missing from grammar:** `for`/`do-while` loops, `break`/`continue`, `struct`/`enum`, dictionary literals, type aliases, `const`, `match`, `await`/`async`, `yield`.
+**Missing from grammar:** `do`/`do-while` loops now implemented (alongside existing `while`, `for`, `break`, `continue`). Remaining gaps: dictionary literals, type aliases, `const`, `match`, `await`/`async`, `yield`.
 
 ### 2.3 `sema/` — Verified, functional but limited
 
@@ -80,7 +80,7 @@ No `AGENTS.md`, no `DESIGN.md`, no `README`-level design doc beyond `README.md`.
 
 **Type system gaps:** No generics, no unions, no optionals/nullable, no dictionary/map types. `Type::operator==` compares kind+name.
 
-**Semantic gaps:** No `for`/`do-while` loop validation, no method access checking, no generic instantiation, no overload resolution.
+**Semantic gaps:** Loop validation complete (`while`/`do-while`/`for`/`break`/`continue`); no method access checking, no generic instantiation, no overload resolution.
 
 ### 2.4 `ir/` — Verified, functional
 
@@ -201,7 +201,7 @@ No `AGENTS.md`, no `DESIGN.md`, no `README`-level design doc beyond `README.md`.
 ## 5. Incomplete / Broken / Missing Features
 
 ### Critical gaps (block language completeness)
-1. **No `for`/`do-while` loops:** No `for`, `do-while`, `break`, `continue`. `while` is implemented. Cannot express all iteration patterns.
+1. **Loops now complete:** `while`, `do-while`, `for`, `break`, `continue` all implemented end-to-end (parser → sema → IR lowering → VM).
 2. **No `enum` types:** `struct` with field access is implemented; `enum` is not.
 3. **No generics, unions, or optionals:** Type system is monomorphic primitives plus structs/arrays.
 4. **No dictionary literals:** Arrays have surface syntax (`[a, b, c]`); dictionaries do not.

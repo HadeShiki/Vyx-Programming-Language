@@ -32,6 +32,7 @@ private:
     std::unique_ptr<ast::BaseStmt> parseReturn();
     std::unique_ptr<ast::BaseStmt> parseIf();
     std::unique_ptr<ast::BaseStmt> parseWhile();
+    std::unique_ptr<ast::BaseStmt> parseDoWhile();
     std::unique_ptr<ast::BaseStmt> parseFor();
     std::unique_ptr<ast::BaseStmt> parseBreak();
     std::unique_ptr<ast::BaseStmt> parseContinue();

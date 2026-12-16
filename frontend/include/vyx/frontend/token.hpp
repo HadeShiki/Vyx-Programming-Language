@@ -26,6 +26,7 @@ enum class TokenKind {
     For,
     Break,
     Continue,
+    Do,
     LParen,
     RParen,
     LBrace,

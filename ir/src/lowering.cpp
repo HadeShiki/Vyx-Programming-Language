@@ -275,6 +275,27 @@ struct FunctionLowerer {
             loopStack.pop_back();
             return;
         }
+        if (const auto* doWhileStmt = dynamic_cast<const ast::DoWhileStmt*>(&stmt)) {
+            loopStack.push_back(LoopContext{});
+            int bodyStart = static_cast<int>(fn.code.size());
+            lowerBlock(*doWhileStmt->body);
+            int condStart = static_cast<int>(fn.code.size());
+            int cond = lowerExpr(*doWhileStmt->condition);
+            ir::Inst jumpFalse;
+            jumpFalse.opcode = ir::Opcode::JumpIfFalse;
+            jumpFalse.src1 = cond;
+            int breakJumpIdx = emit(jumpFalse);
+            ir::Inst jumpBack;
+            jumpBack.opcode = ir::Opcode::Jump;
+            jumpBack.imm = bodyStart;
+            emit(jumpBack);
+            int breakTarget = static_cast<int>(fn.code.size());
+            fn.code[static_cast<std::size_t>(breakJumpIdx)].imm = breakTarget;
+            for (int idx : loopStack.back().breakPatches) fn.code[static_cast<std::size_t>(idx)].imm = breakTarget;
+            for (int idx : loopStack.back().continuePatches) fn.code[static_cast<std::size_t>(idx)].imm = condStart;
+            loopStack.pop_back();
+            return;
+        }
         if (const auto* forStmt = dynamic_cast<const ast::ForStmt*>(&stmt)) {
             loopStack.push_back(LoopContext{});
             if (forStmt->init) lowerStmt(*forStmt->init);
