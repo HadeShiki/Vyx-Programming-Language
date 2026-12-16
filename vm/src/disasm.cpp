@@ -68,6 +68,11 @@ const char* opName(Op op) {
     case Op::ExitCall: return "exit";
     case Op::ReadFile: return "readfile";
     case Op::WriteFile: return "writefile";
+    case Op::Closure: return "closure";
+    case Op::GetUpvalue: return "getupvalue";
+    case Op::SetUpvalue: return "setupvalue";
+    case Op::CloseUpvalue: return "closeupvalue";
+    case Op::CallClosure: return "callclosure";
     }
     return "?";
 }
@@ -152,6 +157,11 @@ void renderInst(const Proto& proto, std::size_t ip, std::string& out) {
     case Op::ArraySet: arity("r" + a + "[" + b + "], r" + c); break;
     case Op::GetField: arity("r" + a + ", r" + b + "." + c); break;
     case Op::SetField: arity("r" + a + "." + b + ", r" + c); break;
+    case Op::Closure: arity("r" + a + ", fn" + b); break;
+    case Op::GetUpvalue: arity("r" + a + ", uv" + b); break;
+    case Op::SetUpvalue: arity("uv" + a + ", r" + b); break;
+    case Op::CloseUpvalue: arity(""); break;
+    case Op::CallClosure: arity("r" + a + ", closure" + b + " (" + c + " args)"); break;
     case Op::Jump: arity("-> " + a); break;
     case Op::JumpIfFalse:
     case Op::JumpIfTrue:
