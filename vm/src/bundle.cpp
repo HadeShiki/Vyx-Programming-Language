@@ -102,6 +102,13 @@ void writeConstant(std::ofstream& out, const ir::Constant& value) {
         const std::string& text = std::get<std::string>(value);
         writeU32(out, static_cast<std::uint32_t>(text.size()));
         out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    } else if (std::holds_alternative<ir::ClosureValue>(value)) {
+        writeU8(out, 7);
+        const auto& cv = std::get<ir::ClosureValue>(value);
+        writeI32(out, cv.fnIndex);
+        /* Upvalue cells are runtime-only; a serializable closure constant
+           has an empty upvalue vector. */
+        writeU32(out, static_cast<std::uint32_t>(cv.upvalues.size()));
     } else if (std::holds_alternative<ir::DictValue>(value)) {
         writeU8(out, 6);
         const auto& dict = std::get<ir::DictValue>(value);
@@ -171,6 +178,17 @@ bool readConstant(std::ifstream& in, ir::Constant& out) {
             (void)placeholder;
         }
         out = std::move(dict);
+    } else if (tag == 7) {
+        std::int32_t fnIndex = 0;
+        if (!readI32(in, fnIndex)) return false;
+        std::uint32_t count = 0;
+        if (!readU32(in, count)) return false;
+        /* Upvalue cells are runtime-only; a serializable closure constant
+           has an empty upvalue vector. */
+        ir::ClosureValue cv;
+        cv.fnIndex = fnIndex;
+        cv.upvalues.assign(count, nullptr);
+        out = std::move(cv);
     } else {
         return false;
     }

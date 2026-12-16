@@ -53,6 +53,7 @@ bool isPure(Opcode op) {
     case Opcode::DictLen:
     case Opcode::DictKeys:
     case Opcode::GetField:
+    case Opcode::GetUpvalue:
         return true;
     default:
         return false;
@@ -60,12 +61,14 @@ bool isPure(Opcode op) {
 }
 
 bool writesDst(Opcode op) {
-    return isPure(op) || op == Opcode::Call || op == Opcode::ReadLine ||
-           op == Opcode::ReadInt || op == Opcode::ReadDouble ||
-           op == Opcode::StrLen || op == Opcode::StrCharAt ||
-           op == Opcode::StrSubstr || op == Opcode::StrContains ||
-           op == Opcode::StrIndexOf || op == Opcode::StrSplit ||
-           op == Opcode::DictSet || op == Opcode::WriteFile;
+    return isPure(op) || op == Opcode::Call || op == Opcode::CallClosure ||
+           op == Opcode::ReadLine || op == Opcode::ReadInt ||
+           op == Opcode::ReadDouble || op == Opcode::StrLen ||
+           op == Opcode::StrCharAt || op == Opcode::StrSubstr ||
+           op == Opcode::StrContains || op == Opcode::StrIndexOf ||
+           op == Opcode::StrSplit || op == Opcode::DictSet ||
+           op == Opcode::WriteFile || op == Opcode::Closure ||
+           op == Opcode::GetUpvalue;
 }
 
 bool isFoldable(Opcode op) {
@@ -180,7 +183,16 @@ void forEachReadOperand(InstT& inst, Fn&& fn) {
         fn(inst.dst);
         break;
 
+    case Opcode::SetUpvalue:
+        fn(inst.src2);
+        break;
+
     case Opcode::Call:
+        for (auto& arg : inst.args) fn(arg);
+        break;
+
+    case Opcode::CallClosure:
+        fn(inst.src1);
         for (auto& arg : inst.args) fn(arg);
         break;
     }
@@ -807,6 +819,16 @@ bool verifyModule(const Module& module, std::string* error) {
             if (inst.opcode == Opcode::Call) {
                 if (inst.imm < 0 || inst.imm >= static_cast<int>(module.functions.size())) {
                     return fail(where + "call target out of range");
+                }
+            }
+            if (inst.opcode == Opcode::Closure) {
+                if (inst.imm < 0 || inst.imm >= static_cast<int>(module.functions.size())) {
+                    return fail(where + "closure target out of range");
+                }
+            }
+            if (inst.opcode == Opcode::CallClosure) {
+                if (inst.src1 < 0 || inst.src1 >= maxIndex) {
+                    return fail(where + "callclosure source register out of range");
                 }
             }
             if (inst.opcode == Opcode::Call || writesDst(inst.opcode)) {
