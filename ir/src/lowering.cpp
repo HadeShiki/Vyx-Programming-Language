@@ -54,6 +54,38 @@ struct FunctionLowerer {
             emit(inst);
             return dst;
         }
+        if (const auto* condExpr = dynamic_cast<const ast::ConditionalExpr*>(&expr)) {
+            int condReg = lowerExpr(*condExpr->condition);
+            int resultReg = fresh();
+            ir::Inst jumpElse;
+            jumpElse.opcode = ir::Opcode::JumpIfFalse;
+            jumpElse.src1 = condReg;
+            int elseJump = emit(jumpElse);
+            int thenReg = lowerExpr(*condExpr->thenExpr);
+            {
+                ir::Inst move;
+                move.opcode = ir::Opcode::Move;
+                move.dst = resultReg;
+                move.src1 = thenReg;
+                emit(move);
+            }
+            ir::Inst jumpEnd;
+            jumpEnd.opcode = ir::Opcode::Jump;
+            int endJump = emit(jumpEnd);
+            fn.code[static_cast<std::size_t>(elseJump)].imm =
+                static_cast<int>(fn.code.size());
+            int elseReg = lowerExpr(*condExpr->elseExpr);
+            {
+                ir::Inst move;
+                move.opcode = ir::Opcode::Move;
+                move.dst = resultReg;
+                move.src1 = elseReg;
+                emit(move);
+            }
+            fn.code[static_cast<std::size_t>(endJump)].imm =
+                static_cast<int>(fn.code.size());
+            return resultReg;
+        }
         if (const auto* binary = dynamic_cast<const ast::BinaryExpr*>(&expr)) {
             int left = lowerExpr(*binary->left);
             int right = lowerExpr(*binary->right);

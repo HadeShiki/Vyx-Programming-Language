@@ -143,6 +143,7 @@ std::vector<Token> Lexer::scanAll() {
         case ';': tokens.push_back(makeToken(TokenKind::Semi, start)); break;
         case ',': tokens.push_back(makeToken(TokenKind::Comma, start)); break;
         case ':': tokens.push_back(makeToken(TokenKind::Colon, start)); break;
+        case '?': tokens.push_back(makeToken(TokenKind::Question, start)); break;
         case '+': tokens.push_back(makeToken(match('=') ? TokenKind::PlusEqual : TokenKind::Plus, start)); break;
         case '-': tokens.push_back(makeToken(match('=') ? TokenKind::MinusEqual : TokenKind::Minus, start)); break;
         case '*': tokens.push_back(makeToken(match('=') ? TokenKind::StarEqual : TokenKind::Star, start)); break;

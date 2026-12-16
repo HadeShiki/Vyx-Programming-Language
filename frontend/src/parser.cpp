@@ -416,7 +416,20 @@ std::unique_ptr<ast::BaseStmt> Parser::parseStatement() {
 }
 
 std::unique_ptr<ast::BaseExpr> Parser::parseExpression() {
-    return parseOr();
+    return parseConditional();
+}
+
+std::unique_ptr<ast::BaseExpr> Parser::parseConditional() {
+    auto condition = parseOr();
+    if (!match(TokenKind::Question)) return condition;
+    Token question = previous();
+    auto expr = std::make_unique<ast::ConditionalExpr>();
+    expr->location = question.location;
+    expr->condition = std::move(condition);
+    expr->thenExpr = parseExpression();
+    matchOrError(TokenKind::Colon, "expected ':' in conditional expression");
+    expr->elseExpr = parseConditional();
+    return expr;
 }
 
 std::unique_ptr<ast::BaseExpr> Parser::parseOr() {

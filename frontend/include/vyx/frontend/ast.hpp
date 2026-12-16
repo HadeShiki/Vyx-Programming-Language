@@ -36,6 +36,12 @@ struct BinaryExpr : BaseExpr {
     std::unique_ptr<BaseExpr> right;
 };
 
+struct ConditionalExpr : BaseExpr {
+    std::unique_ptr<BaseExpr> condition;
+    std::unique_ptr<BaseExpr> thenExpr;
+    std::unique_ptr<BaseExpr> elseExpr;
+};
+
 struct CallExpr : BaseExpr {
     std::string callee;
     std::vector<std::unique_ptr<BaseExpr>> arguments;

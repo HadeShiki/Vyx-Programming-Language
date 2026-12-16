@@ -328,6 +328,21 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
         }
         return operand;
     }
+    if (auto* condExpr = dynamic_cast<ast::ConditionalExpr*>(&expr)) {
+        Type cond = typeOf(*condExpr->condition, table);
+        if (cond.kind != TypeKind::Unknown && cond.kind != TypeKind::Bool) {
+            diagnostics_.error(condExpr->condition->location,
+                               "conditional condition must be bool, got " + typeName(cond));
+        }
+        Type thenType = typeOf(*condExpr->thenExpr, table);
+        Type elseType = typeOf(*condExpr->elseExpr, table);
+        if (thenType.kind == TypeKind::Unknown) return elseType;
+        if (elseType.kind == TypeKind::Unknown) return thenType;
+        if (thenType == elseType) return thenType;
+        if (isNumeric(thenType.kind) && isNumeric(elseType.kind))
+            return Type{TypeKind::Float, "f64"};
+        return Type{TypeKind::Unknown, "auto"};
+    }
     if (auto* binary = dynamic_cast<ast::BinaryExpr*>(&expr)) {
         Type left = typeOf(*binary->left, table);
         Type right = typeOf(*binary->right, table);

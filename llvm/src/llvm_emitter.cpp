@@ -7,6 +7,7 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -369,6 +370,25 @@ public:
             out_ << "  store i64 " << cell << ", ptr %s" << p << ", align 8\n";
         }
 
+        {
+            std::unordered_map<int, int> defCounts;
+            for (const ir::Inst& inst : fn.code) {
+                if (inst.dst < 0) continue;
+                if (inst.opcode == ir::Opcode::ArraySet ||
+                    inst.opcode == ir::Opcode::SetField ||
+                    inst.opcode == ir::Opcode::DictSet)
+                    continue;
+                ++defCounts[inst.dst];
+            }
+            for (const auto& [regIndex, defs] : defCounts) {
+                if (defs > 1) {
+                    multiDefRegs_.insert(regIndex);
+                    out_ << "  %r" << regIndex << ".slot = alloca i64, align 8\n";
+                    out_ << "  store i64 0, ptr %r" << regIndex << ".slot, align 8\n";
+                }
+            }
+        }
+
         const std::size_t count = fn.code.size();
         if (count == 0) {
             out_ << "  " << returnValue(resultType, nullptr) << "\n}\n\n";
@@ -426,11 +446,19 @@ private:
     const std::unordered_map<std::string, int>& stringIds_;
     std::ostringstream& out_;
     int temp_ = 0;
+    std::unordered_set<int> multiDefRegs_;
 
     static std::string blockLabel(std::size_t index) {
         return index == 0 ? "entry" : "L" + std::to_string(index);
     }
-    static std::string reg(int index) { return "%r" + std::to_string(index); }
+    std::string reg(int index) {
+        if (multiDefRegs_.count(index)) {
+            const std::string cell = fresh();
+            out_ << "  " << cell << " = load i64, ptr %r" << index << ".slot, align 8\n";
+            return unboxInto(fresh(), cell, typeOf(index));
+        }
+        return "%r" + std::to_string(index);
+    }
     static std::string slot(int index) { return "%s" + std::to_string(index); }
 
     Ty typeOf(int regIndex) const {
@@ -692,7 +720,10 @@ private:
     /* ---- instructions --------------------------------------------------- */
 
     void emitInstruction(const ir::Inst& inst, std::size_t ip, bool& terminated) {
-        const std::string dst = inst.dst >= 0 ? reg(inst.dst) : std::string();
+        const std::string dst =
+            inst.dst >= 0
+                ? (multiDefRegs_.count(inst.dst) ? fresh() : reg(inst.dst))
+                : std::string();
         const Ty dstType = inst.dst >= 0 ? typeOf(inst.dst) : Ty::Int;
 
         switch (inst.opcode) {
@@ -1161,6 +1192,13 @@ private:
             terminated = true;
             break;
         }
+        }
+
+        if (inst.dst >= 0 && multiDefRegs_.count(inst.dst) &&
+            inst.opcode != ir::Opcode::ArraySet && inst.opcode != ir::Opcode::SetField &&
+            inst.opcode != ir::Opcode::DictSet) {
+            const std::string cell = box(dst, dstType);
+            out_ << "  store i64 " << cell << ", ptr %r" << inst.dst << ".slot, align 8\n";
         }
     }
 };

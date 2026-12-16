@@ -39,6 +39,7 @@ enum class TokenKind {
     Semi,
     Comma,
     Colon,
+    Question,
     Equal,
     EqualEqual,
     BangEqual,

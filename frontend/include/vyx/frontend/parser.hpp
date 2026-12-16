@@ -42,6 +42,7 @@ private:
     std::unique_ptr<ast::BlockStmt> parseBlock();
     std::unique_ptr<ast::BlockStmt> parseBody();
     std::unique_ptr<ast::BaseExpr> parseExpression();
+    std::unique_ptr<ast::BaseExpr> parseConditional();
     std::unique_ptr<ast::BaseExpr> parseOr();
     std::unique_ptr<ast::BaseExpr> parseAnd();
     std::unique_ptr<ast::BaseExpr> parseEquality();

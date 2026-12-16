@@ -98,6 +98,7 @@ void fmtIndent(std::ostringstream& out, int depth) {
 }
 
 int exprPrecedence(const ast::BaseExpr& expr) {
+    if (dynamic_cast<const ast::ConditionalExpr*>(&expr)) return 0;
     if (const auto* binary = dynamic_cast<const ast::BinaryExpr*>(&expr)) {
         const std::string& op = binary->op;
         if (op == "||") return 1;
@@ -159,6 +160,14 @@ void fmtExprInner(std::ostringstream& out, const ast::BaseExpr& expr) {
     if (const auto* unary = dynamic_cast<const ast::UnaryExpr*>(&expr)) {
         out << unary->op;
         fmtExpr(out, *unary->operand, 7, false);
+        return;
+    }
+    if (const auto* condExpr = dynamic_cast<const ast::ConditionalExpr*>(&expr)) {
+        fmtExpr(out, *condExpr->condition, 1, false);
+        out << " ? ";
+        fmtExpr(out, *condExpr->thenExpr, 0, false);
+        out << " : ";
+        fmtExpr(out, *condExpr->elseExpr, 0, true);
         return;
     }
     if (const auto* binary = dynamic_cast<const ast::BinaryExpr*>(&expr)) {

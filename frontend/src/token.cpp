@@ -36,6 +36,7 @@ const char* tokenKindName(TokenKind kind) {
     case TokenKind::Semi: return ";";
     case TokenKind::Comma: return ",";
     case TokenKind::Colon: return ":";
+    case TokenKind::Question: return "?";
     case TokenKind::Equal: return "=";
     case TokenKind::EqualEqual: return "==";
     case TokenKind::BangEqual: return "!=";
