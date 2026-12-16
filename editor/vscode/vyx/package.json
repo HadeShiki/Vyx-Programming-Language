@@ -1,11 +1,13 @@
 {
   "name": "vyx",
   "displayName": "Vyx",
-  "description": "Syntax highlighting for the Vyx programming language",
+  "description": "Language support for the Vyx programming language",
   "version": "0.1.0",
   "publisher": "vyx",
   "engines": { "vscode": "^1.80.0" },
-  "categories": ["Programming Languages"],
+  "categories": ["Programming Languages", "Linters"],
+  "activationEvents": ["onLanguage:vyx", "onCommand:vyx.runFile"],
+  "main": "./out/extension.js",
   "contributes": {
     "languages": [
       {
@@ -21,6 +23,31 @@
         "scopeName": "source.vyx",
         "path": "./syntaxes/vyx.tmLanguage.json"
       }
-    ]
+    ],
+    "commands": [
+      {
+        "command": "vyx.runFile",
+        "title": "Vyx: Run Current File",
+        "icon": "$(play)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "vyx.runFile",
+          "when": "editorLangId == vyx",
+          "group": "navigation"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.80.0",
+    "typescript": "^5.0.0"
   }
 }

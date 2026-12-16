@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vyx.dev/schema/vyx-language-configuration.json",
+  "title": "Vyx language configuration",
+  "description": "VS Code language configuration schema for Vyx (.vyx) files",
+  "type": "object",
+  "properties": {
+    "comments": {
+      "type": "string",
+      "description": "Line comment token"
+    },
+    "wordPattern": {
+      "type": "string",
+      "description": "Regex for word boundaries used by symbol navigation"
+    },
+    "indentationRules": {
+      "type": "object",
+      "properties": {
+        "increaseIndentPattern": { "type": "string" },
+        "decreaseIndentPattern": { "type": "string" }
+      }
+    },
+    "brackets": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": { "type": "string" }
+      }
+    },
+    "autoClosingPairs": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": { "type": "string" }
+      }
+    }
+  },
+  "required": ["comments", "wordPattern"]
+}
