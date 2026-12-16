@@ -22,4 +22,22 @@ if (count != 2) { exit(1); }
 
 s += "!";
 if (strLen(s) != 12) { exit(1); }
+
+let thai = "สวัสดี";
+if (strLen(thai) != 6) { exit(1); }
+if (thai[0] != "ส") { exit(1); }
+if (thai[1] != "ว") { exit(1); }
+if (strSubstr(thai, 1, 2) != "วั") { exit(1); }
+if (strIndexOf(thai, "สดี") != 3) { exit(1); }
+
+let emoji = "a😀b";
+if (strLen(emoji) != 3) { exit(1); }
+if (emoji[1] != "😀") { exit(1); }
+
+let thaiCount = 0;
+for ch in thai {
+    thaiCount += 1;
+}
+if (thaiCount != 6) { exit(1); }
+
 print("strings ok");

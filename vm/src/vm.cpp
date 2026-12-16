@@ -224,6 +224,64 @@ const Value* dictFindValue(VyxGC* gc, const ir::DictValue& dict, const Value& ke
     return nullptr;
 }
 
+std::size_t utf8Step(const std::string& s, std::size_t i) {
+    const auto c = static_cast<unsigned char>(s[i]);
+    std::size_t len = 1;
+    if ((c & 0xE0) == 0xC0) len = 2;
+    else if ((c & 0xF0) == 0xE0) len = 3;
+    else if ((c & 0xF8) == 0xF0) len = 4;
+    if (i + len > s.size()) return 1;
+    for (std::size_t j = 1; j < len; ++j) {
+        if ((static_cast<unsigned char>(s[i + j]) & 0xC0) != 0x80) return 1;
+    }
+    return len;
+}
+
+std::int64_t utf8Count(const std::string& s) {
+    std::int64_t count = 0;
+    for (std::size_t i = 0; i < s.size();) {
+        i += utf8Step(s, i);
+        ++count;
+    }
+    return count;
+}
+
+std::string utf8CharAt(const std::string& s, std::int64_t index) {
+    if (index < 0) return "";
+    std::int64_t current = 0;
+    for (std::size_t i = 0; i < s.size();) {
+        const std::size_t step = utf8Step(s, i);
+        if (current == index) return s.substr(i, step);
+        i += step;
+        ++current;
+    }
+    return "";
+}
+
+std::string utf8Substr(const std::string& s, std::int64_t start, std::int64_t length) {
+    if (start < 0) start = 0;
+    std::size_t i = 0;
+    std::int64_t current = 0;
+    while (i < s.size() && current < start) {
+        i += utf8Step(s, i);
+        ++current;
+    }
+    if (i >= s.size()) return "";
+    const std::size_t begin = i;
+    std::int64_t taken = 0;
+    while (i < s.size() && (length < 0 || taken < length)) {
+        i += utf8Step(s, i);
+        ++taken;
+    }
+    return s.substr(begin, i - begin);
+}
+
+std::int64_t utf8IndexOf(const std::string& s, const std::string& needle) {
+    const std::size_t found = s.find(needle);
+    if (found == std::string::npos) return -1;
+    return utf8Count(s.substr(0, found));
+}
+
 bool dictKeyHashable(const Value& key) {
     return !std::holds_alternative<ir::ArrayValue>(key) &&
            !std::holds_alternative<ir::DictValue>(key);
@@ -609,8 +667,7 @@ bool Vm::runSession(const BytecodeModule& module,
         case Op::ArrayLen: {
             const Value& container = regAt(frame, inst.b);
             if (std::holds_alternative<std::string>(container)) {
-                regAt(frame, inst.a) =
-                    static_cast<std::int64_t>(std::get<std::string>(container).size());
+                regAt(frame, inst.a) = utf8Count(std::get<std::string>(container));
                 break;
             }
             if (!std::holds_alternative<ir::ArrayValue>(container)) {
@@ -773,7 +830,7 @@ bool Vm::runSession(const BytecodeModule& module,
         case Op::StrLen: {
             const Value& v = regAt(frame, inst.b);
             if (!std::holds_alternative<std::string>(v)) return runtimeError("strLen on non-string");
-            regAt(frame, inst.a) = static_cast<std::int64_t>(std::get<std::string>(v).size());
+            regAt(frame, inst.a) = utf8Count(std::get<std::string>(v));
             break;
         }
 
@@ -785,9 +842,7 @@ bool Vm::runSession(const BytecodeModule& module,
             const std::string& s = std::get<std::string>(v);
             std::int64_t idx = static_cast<std::int64_t>(d);
             regAt(frame, inst.a) =
-                ir::Constant(idx >= 0 && idx < static_cast<std::int64_t>(s.size())
-                                 ? std::string(1, s[static_cast<std::size_t>(idx)])
-                                 : std::string());
+                ir::Constant(utf8CharAt(s, idx));
             break;
         }
 
@@ -805,16 +860,8 @@ bool Vm::runSession(const BytecodeModule& module,
             const std::string& s = std::get<std::string>(sVal);
             std::int64_t start = static_cast<std::int64_t>(sd);
             std::int64_t len = static_cast<std::int64_t>(ld);
-            if (start < 0) start = 0;
-            if (start >= static_cast<std::int64_t>(s.size())) {
-                regAt(frame, inst.a) = ir::Constant(std::string());
-            } else {
-                std::int64_t remaining = static_cast<std::int64_t>(s.size()) - start;
-                std::int64_t count = len < 0 ? remaining : len;
-                if (count > remaining) count = remaining;
-                regAt(frame, inst.a) =
-                    ir::Constant(s.substr(static_cast<std::size_t>(start), static_cast<std::size_t>(count)));
-            }
+            regAt(frame, inst.a) =
+                ir::Constant(utf8Substr(s, start, len));
             break;
         }
 
@@ -832,9 +879,8 @@ bool Vm::runSession(const BytecodeModule& module,
             const Value& b = regAt(frame, inst.c);
             if (!std::holds_alternative<std::string>(a) || !std::holds_alternative<std::string>(b))
                 return runtimeError("strIndexOf on non-string");
-            std::size_t found = std::get<std::string>(a).find(std::get<std::string>(b));
-            regAt(frame, inst.a) = static_cast<std::int64_t>(
-                found == std::string::npos ? -1 : static_cast<std::int64_t>(found));
+            regAt(frame, inst.a) =
+                utf8IndexOf(std::get<std::string>(a), std::get<std::string>(b));
             break;
         }
 

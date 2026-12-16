@@ -880,6 +880,15 @@ private:
                                 : inst.opcode == ir::Opcode::LessEqual ? "ole" : "oge";
                 out_ << "  " << truth << " = fcmp " << cmp << " double " << lhs << ", " << rhs
                      << "\n";
+            } else if (type == Ty::Str &&
+                       (inst.opcode == ir::Opcode::Equal ||
+                        inst.opcode == ir::Opcode::NotEqual)) {
+                const std::string eq = fresh();
+                out_ << "  " << eq << " = call i32 @vyxrt_str_equal(ptr " << lhs << ", ptr "
+                     << rhs << ")\n";
+                out_ << "  " << truth << " = icmp "
+                     << (inst.opcode == ir::Opcode::Equal ? "ne" : "eq") << " i32 " << eq
+                     << ", 0\n";
             } else if (isPointer(type)) {
                 /* Pointers only support identity comparison. */
                 const char* cmp = (inst.opcode == ir::Opcode::NotEqual) ? "ne" : "eq";
@@ -1381,6 +1390,7 @@ std::string emitLlvmIr(const ir::Module& module) {
     out << "declare ptr @vyxrt_str_substr(ptr, i64, i64)\n";
     out << "declare i32 @vyxrt_str_contains(ptr, ptr)\n";
     out << "declare i64 @vyxrt_str_index_of(ptr, ptr)\n";
+    out << "declare i32 @vyxrt_str_equal(ptr, ptr)\n";
     out << "declare ptr @vyxrt_str_split(ptr, ptr)\n";
     out << "declare ptr @vyxrt_dict_new()\n";
     out << "declare i64 @vyxrt_dict_get(ptr, i64, i64)\n";

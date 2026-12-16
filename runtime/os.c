@@ -114,24 +114,61 @@ double vyxrt_read_double(void) {
     return value;
 }
 
+static size_t vyxrtUtf8Step(const char* text, size_t index, size_t length) {
+    unsigned char c = (unsigned char)text[index];
+    size_t step = 1;
+    if ((c & 0xE0) == 0xC0) step = 2;
+    else if ((c & 0xF0) == 0xE0) step = 3;
+    else if ((c & 0xF8) == 0xF0) step = 4;
+    if (index + step > length) return 1;
+    for (size_t j = 1; j < step; ++j) {
+        if (((unsigned char)text[index + j] & 0xC0) != 0x80) return 1;
+    }
+    return step;
+}
+
 long long vyxrt_str_len(const char* text) {
-    return text ? (long long)strlen(text) : 0;
+    if (!text) return 0;
+    size_t length = strlen(text);
+    long long count = 0;
+    for (size_t i = 0; i < length;) {
+        i += vyxrtUtf8Step(text, i, length);
+        ++count;
+    }
+    return count;
 }
 
 char* vyxrt_str_char_at(const char* text, long long index) {
-    if (!text || index < 0 || (size_t)index >= strlen(text)) return copyRange("", 0);
-    return copyRange(text + index, 1);
+    if (!text || index < 0) return copyRange("", 0);
+    size_t length = strlen(text);
+    long long current = 0;
+    for (size_t i = 0; i < length;) {
+        size_t step = vyxrtUtf8Step(text, i, length);
+        if (current == index) return copyRange(text + i, step);
+        i += step;
+        ++current;
+    }
+    return copyRange("", 0);
 }
 
 char* vyxrt_str_substr(const char* text, long long start, long long length) {
     if (!text) return copyRange("", 0);
     size_t size = strlen(text);
     if (start < 0) start = 0;
-    if ((size_t)start >= size) return copyRange("", 0);
-    size_t remaining = size - (size_t)start;
-    size_t count = length < 0 ? remaining : (size_t)length;
-    if (count > remaining) count = remaining;
-    return copyRange(text + start, count);
+    size_t i = 0;
+    long long current = 0;
+    while (i < size && current < start) {
+        i += vyxrtUtf8Step(text, i, size);
+        ++current;
+    }
+    if (i >= size) return copyRange("", 0);
+    size_t begin = i;
+    long long taken = 0;
+    while (i < size && (length < 0 || taken < length)) {
+        i += vyxrtUtf8Step(text, i, size);
+        ++taken;
+    }
+    return copyRange(text + begin, i - begin);
 }
 
 int vyxrt_str_contains(const char* text, const char* needle) {
@@ -142,7 +179,19 @@ int vyxrt_str_contains(const char* text, const char* needle) {
 long long vyxrt_str_index_of(const char* text, const char* needle) {
     if (!text || !needle) return -1;
     const char* found = strstr(text, needle);
-    return found ? (long long)(found - text) : -1;
+    if (!found) return -1;
+    size_t prefix = (size_t)(found - text);
+    long long count = 0;
+    for (size_t i = 0; i < prefix;) {
+        i += vyxrtUtf8Step(text, i, prefix);
+        ++count;
+    }
+    return count;
+}
+
+int vyxrt_str_equal(const char* a, const char* b) {
+    if (!a || !b) return a == b;
+    return strcmp(a, b) == 0;
 }
 
 void vyxrt_fatal_div_zero(void) {

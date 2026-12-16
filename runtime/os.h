@@ -21,6 +21,7 @@ char* vyxrt_str_char_at(const char* text, long long index);
 char* vyxrt_str_substr(const char* text, long long start, long long length);
 int vyxrt_str_contains(const char* text, const char* needle);
 long long vyxrt_str_index_of(const char* text, const char* needle);
+int vyxrt_str_equal(const char* a, const char* b);
 
 void vyxrt_fatal_div_zero(void);
 void vyxrt_fatal_overflow(void);
