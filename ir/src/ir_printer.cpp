@@ -39,6 +39,12 @@ const char* opcodeName(Opcode opcode) {
     case Opcode::ReadLine: return "readline";
     case Opcode::ReadInt: return "readint";
     case Opcode::ReadDouble: return "readdouble";
+    case Opcode::StrLen: return "strlen";
+    case Opcode::StrCharAt: return "strcharat";
+    case Opcode::StrSubstr: return "strsubstr";
+    case Opcode::StrContains: return "strcontains";
+    case Opcode::StrIndexOf: return "strindexof";
+    case Opcode::StrSplit: return "strsplit";
     case Opcode::Return: return "ret";
     }
     return "?";

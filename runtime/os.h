@@ -14,6 +14,12 @@ char* vyxrt_read_line(void);
 long long vyxrt_read_int(void);
 double vyxrt_read_double(void);
 
+long long vyxrt_str_len(const char* text);
+char* vyxrt_str_char_at(const char* text, long long index);
+char* vyxrt_str_substr(const char* text, long long start, long long length);
+int vyxrt_str_contains(const char* text, const char* needle);
+long long vyxrt_str_index_of(const char* text, const char* needle);
+
 /* String building. The returned buffer is heap allocated and owned by the
    caller; the LLVM backend never frees it, matching the VM's model where
    strings have no explicit lifetime. */

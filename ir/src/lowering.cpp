@@ -107,6 +107,25 @@ struct FunctionLowerer {
                 emit(inst);
                 return dst;
             }
+            if (call->resolvedFunction < 0 &&
+                (call->callee == "strLen" || call->callee == "strCharAt" ||
+                 call->callee == "strSubstr" || call->callee == "strContains" ||
+                 call->callee == "strIndexOf" || call->callee == "strSplit")) {
+                int dst = fresh();
+                ir::Inst inst;
+                inst.dst = dst;
+                inst.src1 = args.empty() ? -1 : args[0];
+                inst.src2 = args.size() > 1 ? args[1] : -1;
+                inst.args = args;
+                if (call->callee == "strLen") inst.opcode = ir::Opcode::StrLen;
+                else if (call->callee == "strCharAt") inst.opcode = ir::Opcode::StrCharAt;
+                else if (call->callee == "strSubstr") inst.opcode = ir::Opcode::StrSubstr;
+                else if (call->callee == "strContains") inst.opcode = ir::Opcode::StrContains;
+                else if (call->callee == "strIndexOf") inst.opcode = ir::Opcode::StrIndexOf;
+                else inst.opcode = ir::Opcode::StrSplit;
+                emit(inst);
+                return dst;
+            }
             int dst = fresh();
             ir::Inst inst;
             inst.opcode = ir::Opcode::Call;

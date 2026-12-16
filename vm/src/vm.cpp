@@ -580,6 +580,108 @@ bool Vm::run(const BytecodeModule& module, std::string& error) {
             regAt(frame, inst.a) = vyxrt_read_double();
             break;
 
+        case Op::StrLen: {
+            const Value& v = regAt(frame, inst.b);
+            if (!std::holds_alternative<std::string>(v)) return runtimeError("strLen on non-string");
+            regAt(frame, inst.a) = static_cast<std::int64_t>(std::get<std::string>(v).size());
+            break;
+        }
+
+        case Op::StrCharAt: {
+            const Value& v = regAt(frame, inst.b);
+            if (!std::holds_alternative<std::string>(v)) return runtimeError("strCharAt on non-string");
+            double d = 0;
+            if (!numeric(regAt(frame, inst.c), d)) return runtimeError("strCharAt index must be numeric");
+            const std::string& s = std::get<std::string>(v);
+            std::int64_t idx = static_cast<std::int64_t>(d);
+            regAt(frame, inst.a) =
+                ir::Constant(idx >= 0 && idx < static_cast<std::int64_t>(s.size())
+                                 ? std::string(1, s[static_cast<std::size_t>(idx)])
+                                 : std::string());
+            break;
+        }
+
+        case Op::StrSubstr: {
+            const int argc = inst.b;
+            if (argc != 3 || frame.stack.size() < 3) return runtimeError("stack underflow in strSubstr");
+            const std::size_t base = frame.stack.size() - 3;
+            Value sVal = std::move(frame.stack[base]);
+            Value startVal = std::move(frame.stack[base + 1]);
+            Value lenVal = std::move(frame.stack[base + 2]);
+            frame.stack.resize(base);
+            if (!std::holds_alternative<std::string>(sVal)) return runtimeError("strSubstr on non-string");
+            double sd = 0, ld = 0;
+            if (!numeric(startVal, sd) || !numeric(lenVal, ld)) return runtimeError("strSubstr bounds must be numeric");
+            const std::string& s = std::get<std::string>(sVal);
+            std::int64_t start = static_cast<std::int64_t>(sd);
+            std::int64_t len = static_cast<std::int64_t>(ld);
+            if (start < 0) start = 0;
+            if (start >= static_cast<std::int64_t>(s.size())) {
+                regAt(frame, inst.a) = ir::Constant(std::string());
+            } else {
+                std::int64_t remaining = static_cast<std::int64_t>(s.size()) - start;
+                std::int64_t count = len < 0 ? remaining : len;
+                if (count > remaining) count = remaining;
+                regAt(frame, inst.a) =
+                    ir::Constant(s.substr(static_cast<std::size_t>(start), static_cast<std::size_t>(count)));
+            }
+            break;
+        }
+
+        case Op::StrContains: {
+            const Value& a = regAt(frame, inst.b);
+            const Value& b = regAt(frame, inst.c);
+            if (!std::holds_alternative<std::string>(a) || !std::holds_alternative<std::string>(b))
+                return runtimeError("strContains on non-string");
+            regAt(frame, inst.a) = std::get<std::string>(a).find(std::get<std::string>(b)) != std::string::npos;
+            break;
+        }
+
+        case Op::StrIndexOf: {
+            const Value& a = regAt(frame, inst.b);
+            const Value& b = regAt(frame, inst.c);
+            if (!std::holds_alternative<std::string>(a) || !std::holds_alternative<std::string>(b))
+                return runtimeError("strIndexOf on non-string");
+            std::size_t found = std::get<std::string>(a).find(std::get<std::string>(b));
+            regAt(frame, inst.a) = static_cast<std::int64_t>(
+                found == std::string::npos ? -1 : static_cast<std::int64_t>(found));
+            break;
+        }
+
+        case Op::StrSplit: {
+            const Value& a = regAt(frame, inst.b);
+            const Value& b = regAt(frame, inst.c);
+            if (!std::holds_alternative<std::string>(a) || !std::holds_alternative<std::string>(b))
+                return runtimeError("strSplit on non-string");
+            const std::string& s = std::get<std::string>(a);
+            const std::string& sep = std::get<std::string>(b);
+            std::vector<std::string> parts;
+            if (sep.empty()) {
+                parts.push_back(s);
+            } else {
+                std::size_t pos = 0;
+                for (;;) {
+                    std::size_t found = s.find(sep, pos);
+                    if (found == std::string::npos) {
+                        parts.push_back(s.substr(pos));
+                        break;
+                    }
+                    parts.push_back(s.substr(pos, found - pos));
+                    pos = found + sep.size();
+                }
+            }
+            ir::ArrayValue arr;
+            arr.elements.reserve(parts.size());
+            for (const std::string& part : parts) {
+                VyxGCHandle h = vyx_gc_alloc(gc_, VYX_GC_TYPE_CONSTANT, sizeof(ir::Constant));
+                if (h == VYX_GC_HANDLE_NULL) return runtimeError("out of memory");
+                new (vyx_gc_payload(gc_, h)) ir::Constant(part);
+                arr.elements.push_back(static_cast<ir::GCHandle>(h));
+            }
+            regAt(frame, inst.a) = std::move(arr);
+            break;
+        }
+
         case Op::Return: {
             Value result = inst.a >= 0 ? regAt(frame, inst.a) : Value{std::monostate{}};
             const int dst = frame.returnReg;

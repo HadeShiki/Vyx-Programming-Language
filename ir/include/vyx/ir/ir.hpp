@@ -71,6 +71,12 @@ enum class Opcode {
     ReadLine,
     ReadInt,
     ReadDouble,
+    StrLen,
+    StrCharAt,
+    StrSubstr,
+    StrContains,
+    StrIndexOf,
+    StrSplit,
     Return
 };
 

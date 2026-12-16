@@ -353,6 +353,24 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
             if (call->callee == "readInt") return Type{TypeKind::Int, "i64"};
             return Type{TypeKind::Float, "f64"};
         }
+        if (call->callee == "strLen" || call->callee == "strCharAt" ||
+            call->callee == "strSubstr" || call->callee == "strContains" ||
+            call->callee == "strIndexOf" || call->callee == "strSplit") {
+            const std::size_t expected = (call->callee == "strLen") ? 1
+                                       : (call->callee == "strSubstr") ? 3 : 2;
+            if (call->arguments.size() != expected) {
+                diagnostics_.error(call->location,
+                                   "'" + call->callee + "' expects " +
+                                       std::to_string(expected) + " argument(s)");
+            }
+            call->resolvedFunction = -1;
+            if (call->callee == "strLen") return Type{TypeKind::Int, "i64"};
+            if (call->callee == "strCharAt" || call->callee == "strSubstr")
+                return Type{TypeKind::String, "string"};
+            if (call->callee == "strContains") return Type{TypeKind::Bool, "bool"};
+            if (call->callee == "strIndexOf") return Type{TypeKind::Int, "i64"};
+            return Type{TypeKind::Array, "array"};
+        }
         auto found = functions_.find(call->callee);
         if (found == functions_.end()) {
             auto ext = externalFunctions_.find(call->callee);

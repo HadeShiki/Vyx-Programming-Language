@@ -52,7 +52,10 @@ bool isPure(Opcode op) {
 
 bool writesDst(Opcode op) {
     return isPure(op) || op == Opcode::Call || op == Opcode::ReadLine ||
-           op == Opcode::ReadInt || op == Opcode::ReadDouble;
+           op == Opcode::ReadInt || op == Opcode::ReadDouble ||
+           op == Opcode::StrLen || op == Opcode::StrCharAt ||
+           op == Opcode::StrSubstr || op == Opcode::StrContains ||
+           op == Opcode::StrIndexOf || op == Opcode::StrSplit;
 }
 
 bool isFoldable(Opcode op) {
@@ -87,6 +90,22 @@ void forEachReadOperand(InstT& inst, Fn&& fn) {
     case Opcode::ReadInt:
     case Opcode::ReadDouble:
     case Opcode::Load: /* src1 is a slot */
+        break;
+
+    case Opcode::StrLen:
+        fn(inst.src1);
+        break;
+
+    case Opcode::StrCharAt:
+    case Opcode::StrContains:
+    case Opcode::StrIndexOf:
+    case Opcode::StrSplit:
+        fn(inst.src1);
+        fn(inst.src2);
+        break;
+
+    case Opcode::StrSubstr:
+        for (auto& arg : inst.args) fn(arg);
         break;
 
     case Opcode::Store: /* src2 is a slot */

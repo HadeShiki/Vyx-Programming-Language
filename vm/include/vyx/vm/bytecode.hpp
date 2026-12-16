@@ -43,7 +43,13 @@ enum class Op : std::uint8_t {
     Halt = 32,
     ReadLine = 33,
     ReadInt = 34,
-    ReadDouble = 35
+    ReadDouble = 35,
+    StrLen = 36,
+    StrCharAt = 37,
+    StrSubstr = 38,
+    StrContains = 39,
+    StrIndexOf = 40,
+    StrSplit = 41
 };
 
 struct Inst {

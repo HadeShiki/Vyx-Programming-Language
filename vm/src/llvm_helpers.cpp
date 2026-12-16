@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 extern "C" {
 
@@ -61,6 +62,41 @@ const char* vyxrt_array_format(void* arr) {
     }
     out.push_back(']');
     return out.c_str();
+}
+
+void* vyxrt_str_split(const char* text, const char* sep) {
+    std::string s = text ? text : "";
+    std::string d = sep ? sep : "";
+    std::vector<std::string> parts;
+    if (d.empty()) {
+        parts.push_back(s);
+    } else {
+        std::size_t pos = 0;
+        for (;;) {
+            std::size_t found = s.find(d, pos);
+            if (found == std::string::npos) {
+                parts.push_back(s.substr(pos));
+                break;
+            }
+            parts.push_back(s.substr(pos, found - pos));
+            pos = found + d.size();
+        }
+    }
+    std::size_t bytes = sizeof(std::int64_t) + parts.size() * sizeof(std::int64_t);
+    void* raw = std::malloc(bytes);
+    if (!raw) return nullptr;
+    std::int64_t* p = static_cast<std::int64_t*>(raw);
+    p[0] = static_cast<std::int64_t>(parts.size());
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        std::size_t n = parts[i].size();
+        char* copy = static_cast<char*>(std::malloc(n + 1));
+        if (copy) {
+            std::memcpy(copy, parts[i].data(), n);
+            copy[n] = '\0';
+        }
+        p[1 + i] = reinterpret_cast<std::int64_t>(copy);
+    }
+    return p + 1;
 }
 
 }  // extern "C"

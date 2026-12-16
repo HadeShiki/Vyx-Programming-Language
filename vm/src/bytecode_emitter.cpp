@@ -108,6 +108,15 @@ vm::Proto emitFunction(const ir::Function& fn) {
             emit(vm::Op::Call, inst.dst, inst.imm, static_cast<std::int32_t>(inst.args.size()));
             break;
         case ir::Opcode::Print: emit(vm::Op::Print, inst.src1); break;
+        case ir::Opcode::StrLen: emit(vm::Op::StrLen, inst.dst, inst.src1); break;
+        case ir::Opcode::StrCharAt: emit(vm::Op::StrCharAt, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::StrSubstr:
+            for (int arg : inst.args) emit(vm::Op::PushReg, arg);
+            emit(vm::Op::StrSubstr, inst.dst, static_cast<std::int32_t>(inst.args.size()));
+            break;
+        case ir::Opcode::StrContains: emit(vm::Op::StrContains, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::StrIndexOf: emit(vm::Op::StrIndexOf, inst.dst, inst.src1, inst.src2); break;
+        case ir::Opcode::StrSplit: emit(vm::Op::StrSplit, inst.dst, inst.src1, inst.src2); break;
         case ir::Opcode::ReadLine: emit(vm::Op::ReadLine, inst.dst); break;
         case ir::Opcode::ReadInt: emit(vm::Op::ReadInt, inst.dst); break;
         case ir::Opcode::ReadDouble: emit(vm::Op::ReadDouble, inst.dst); break;

@@ -196,6 +196,20 @@ ModuleTypes inferTypes(const ir::Module& module) {
                 case ir::Opcode::ReadDouble:
                     inferred = Ty::Double;
                     break;
+                case ir::Opcode::StrLen:
+                case ir::Opcode::StrIndexOf:
+                    inferred = Ty::Int;
+                    break;
+                case ir::Opcode::StrCharAt:
+                case ir::Opcode::StrSubstr:
+                    inferred = Ty::Str;
+                    break;
+                case ir::Opcode::StrContains:
+                    inferred = Ty::Bool;
+                    break;
+                case ir::Opcode::StrSplit:
+                    inferred = Ty::Arr;
+                    break;
                 case ir::Opcode::Call:
                     if (inst.imm >= 0 && inst.imm < static_cast<int>(types.functions.size())) {
                         inferred = types.functions[static_cast<std::size_t>(inst.imm)].result;
@@ -885,6 +899,67 @@ private:
             out_ << "  " << dst << " = call double @vyxrt_read_double()\n";
             break;
 
+        case ir::Opcode::StrLen: {
+            const std::string s =
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Str);
+            out_ << "  " << dst << " = call i64 @vyxrt_str_len(ptr " << s << ")\n";
+            break;
+        }
+
+        case ir::Opcode::StrCharAt: {
+            const std::string s =
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Str);
+            const std::string idx =
+                convertInto(fresh(), reg(inst.src2), typeOf(inst.src2), Ty::Int);
+            out_ << "  " << dst << " = call ptr @vyxrt_str_char_at(ptr " << s
+                 << ", i64 " << idx << ")\n";
+            break;
+        }
+
+        case ir::Opcode::StrSubstr: {
+            const std::string s =
+                convertInto(fresh(), reg(inst.args[0]), typeOf(inst.args[0]), Ty::Str);
+            const std::string start =
+                convertInto(fresh(), reg(inst.args[1]), typeOf(inst.args[1]), Ty::Int);
+            const std::string len =
+                convertInto(fresh(), reg(inst.args[2]), typeOf(inst.args[2]), Ty::Int);
+            out_ << "  " << dst << " = call ptr @vyxrt_str_substr(ptr " << s
+                 << ", i64 " << start << ", i64 " << len << ")\n";
+            break;
+        }
+
+        case ir::Opcode::StrContains: {
+            const std::string a =
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Str);
+            const std::string b =
+                convertInto(fresh(), reg(inst.src2), typeOf(inst.src2), Ty::Str);
+            const std::string found = fresh();
+            out_ << "  " << found << " = call i32 @vyxrt_str_contains(ptr " << a
+                 << ", ptr " << b << ")\n";
+            out_ << "  " << dst << " = trunc i32 " << found << " to i1\n";
+            break;
+        }
+
+        case ir::Opcode::StrIndexOf: {
+            const std::string a =
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Str);
+            const std::string b =
+                convertInto(fresh(), reg(inst.src2), typeOf(inst.src2), Ty::Str);
+            out_ << "  " << dst << " = call i64 @vyxrt_str_index_of(ptr " << a
+                 << ", ptr " << b << ")\n";
+            break;
+        }
+
+        case ir::Opcode::StrSplit: {
+            const std::string a =
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Str);
+            const std::string b =
+                convertInto(fresh(), reg(inst.src2), typeOf(inst.src2), Ty::Str);
+            out_ << "  " << dst << " = call ptr @vyxrt_str_split(ptr " << a
+                 << ", ptr " << b << ")\n";
+            break;
+        }
+
         case ir::Opcode::Print: {
             const Ty type = typeOf(inst.src1);
             if (type == Ty::Double) {
@@ -955,7 +1030,13 @@ std::string emitLlvmIr(const ir::Module& module) {
     out << "declare ptr @vyxrt_array_format(ptr)\n";
     out << "declare ptr @vyxrt_read_line()\n";
     out << "declare i64 @vyxrt_read_int()\n";
-    out << "declare double @vyxrt_read_double()\n\n";
+    out << "declare double @vyxrt_read_double()\n";
+    out << "declare i64 @vyxrt_str_len(ptr)\n";
+    out << "declare ptr @vyxrt_str_char_at(ptr, i64)\n";
+    out << "declare ptr @vyxrt_str_substr(ptr, i64, i64)\n";
+    out << "declare i32 @vyxrt_str_contains(ptr, ptr)\n";
+    out << "declare i64 @vyxrt_str_index_of(ptr, ptr)\n";
+    out << "declare ptr @vyxrt_str_split(ptr, ptr)\n\n";
 
     for (std::size_t i = 0; i < strings.size(); ++i) {
         const std::string& text = *strings[i];

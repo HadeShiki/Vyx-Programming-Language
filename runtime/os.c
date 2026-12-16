@@ -113,3 +113,34 @@ double vyxrt_read_double(void) {
     free(line);
     return value;
 }
+
+long long vyxrt_str_len(const char* text) {
+    return text ? (long long)strlen(text) : 0;
+}
+
+char* vyxrt_str_char_at(const char* text, long long index) {
+    if (!text || index < 0 || (size_t)index >= strlen(text)) return copyRange("", 0);
+    return copyRange(text + index, 1);
+}
+
+char* vyxrt_str_substr(const char* text, long long start, long long length) {
+    if (!text) return copyRange("", 0);
+    size_t size = strlen(text);
+    if (start < 0) start = 0;
+    if ((size_t)start >= size) return copyRange("", 0);
+    size_t remaining = size - (size_t)start;
+    size_t count = length < 0 ? remaining : (size_t)length;
+    if (count > remaining) count = remaining;
+    return copyRange(text + start, count);
+}
+
+int vyxrt_str_contains(const char* text, const char* needle) {
+    if (!text || !needle) return 0;
+    return strstr(text, needle) != NULL;
+}
+
+long long vyxrt_str_index_of(const char* text, const char* needle) {
+    if (!text || !needle) return -1;
+    const char* found = strstr(text, needle);
+    return found ? (long long)(found - text) : -1;
+}
