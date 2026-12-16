@@ -19,9 +19,8 @@ Type typeFromName(std::string_view name) {
 
 bool isKnownTypeName(std::string_view name, const std::unordered_set<std::string>& knownStructs) {
     if (knownStructs.find(std::string(name)) != knownStructs.end()) return true;
-    return typeFromName(name).name == std::string(name) || name == "str" || name == "i8" || name == "i16" || name == "i32" || name == "i64"
-        || name == "u8" || name == "u16" || name == "u32" || name == "u64" || name == "isize" || name == "usize"
-        || name == "f32" || name == "f64";
+    auto t = typeFromName(name);
+    return t.kind != TypeKind::Unknown || name == "auto";
 }
 
 std::string typeName(TypeKind kind) {

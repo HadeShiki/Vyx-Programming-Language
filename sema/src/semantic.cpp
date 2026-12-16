@@ -173,7 +173,12 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
         Type initType = letStmt->initializer ? typeOf(*letStmt->initializer, table) : Type{TypeKind::Nil, "nil"};
         if (letStmt->annotation) checkAssignable(initType, declared, letStmt->location, "variable '" + letStmt->name + "'");
         Type varType = declared.kind == TypeKind::Unknown ? initType : declared;
-        if (auto existing = table.lookup(letStmt->name); existing && existing->location.line == letStmt->nameLocation.line) {
+        if (auto depth = table.lookupDepth(letStmt->name); depth && *depth == 0) {
+            diagnostics_.error(letStmt->nameLocation, "variable '" + letStmt->name + "' already declared in this scope");
+            letStmt->slot = table.declare(letStmt->name, varType, letStmt->nameLocation, letStmt->isConst);
+            return;
+        }
+        if (table.lookup(letStmt->name)) {
             diagnostics_.warning(letStmt->nameLocation, "variable '" + letStmt->name + "' shadows an earlier declaration");
         }
         letStmt->slot = table.declare(letStmt->name, varType, letStmt->nameLocation, letStmt->isConst);
