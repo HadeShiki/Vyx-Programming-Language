@@ -22,12 +22,14 @@ private:
     void analyzeBlock(ast::BlockStmt& block, SymbolTable& table, bool inFunction, bool inLoop);
     Type declaredType(const std::optional<std::string>& annotation, SourceLocation location);
     void checkAssignable(const Type& from, const Type& to, SourceLocation location, const std::string& what);
+    int resolveFieldIndex(const std::string& structName, const std::string& fieldName, SourceLocation location);
 
     DiagnosticEngine& diagnostics_;
     const ast::Module* currentModule_;
     std::string currentReturnType_;
     std::unordered_map<std::string, int> functions_;
     std::unordered_map<std::string, int> externalFunctions_;
+    std::unordered_map<std::string, StructType> structs_;
 };
 
 }

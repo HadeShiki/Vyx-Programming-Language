@@ -11,6 +11,10 @@ void SemanticAnalyzer::registerExternalFunction(const std::string& name, int ind
 
 Type SemanticAnalyzer::declaredType(const std::optional<std::string>& annotation, SourceLocation location) {
     if (!annotation) return Type{TypeKind::Unknown, "auto"};
+    auto structIt = structs_.find(*annotation);
+    if (structIt != structs_.end()) {
+        return Type{TypeKind::Struct, *annotation};
+    }
     if (!isKnownTypeName(*annotation)) {
         diagnostics_.error(location, "unknown type '" + *annotation + "'");
         return Type{TypeKind::Unknown, *annotation};
@@ -24,9 +28,41 @@ void SemanticAnalyzer::checkAssignable(const Type& from, const Type& to, SourceL
     }
 }
 
+int SemanticAnalyzer::resolveFieldIndex(const std::string& structName, const std::string& fieldName, SourceLocation location) {
+    auto it = structs_.find(structName);
+    if (it == structs_.end()) {
+        diagnostics_.error(location, "unknown struct '" + structName + "'");
+        return -1;
+    }
+    for (const auto& field : it->second.fields) {
+        if (field.name == fieldName) return field.index;
+    }
+    diagnostics_.error(location, "struct '" + structName + "' has no field '" + fieldName + "'");
+    return -1;
+}
+
 bool SemanticAnalyzer::analyze(ast::Module& module) {
     currentModule_ = &module;
 
+    // Pass 0: collect struct declarations.
+    for (auto& stmt : module.statements) {
+        if (auto* structDecl = dynamic_cast<ast::StructDecl*>(stmt.get())) {
+            if (structs_.find(structDecl->name) != structs_.end()) {
+                diagnostics_.error(structDecl->location, "duplicate struct '" + structDecl->name + "'");
+                continue;
+            }
+            StructType st;
+            st.name = structDecl->name;
+            for (std::size_t i = 0; i < structDecl->fields.size(); ++i) {
+                auto& field = structDecl->fields[i];
+                Type fieldType = declaredType(field.annotation, field.location);
+                st.fields.push_back(StructField{field.name, fieldType, static_cast<int>(i)});
+            }
+            structs_[structDecl->name] = std::move(st);
+        }
+    }
+
+    // Pass 1: collect global function indices (main module first).
     for (std::size_t i = 0; i < module.functions.size(); ++i) {
         ast::FunctionDecl& fn = module.functions[i];
         fn.index = static_cast<int>(i);
@@ -145,6 +181,27 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
         if (forStmt->body) analyzeBlock(*forStmt->body, table, inFunction, true);
         return;
     }
+    if (auto* structDecl = dynamic_cast<ast::StructDecl*>(&stmt)) {
+        // Struct declarations are resolved in Pass 0 of analyze().
+        (void)structDecl;
+        return;
+    }
+    if (auto* fieldAssign = dynamic_cast<ast::FieldAssignStmt*>(&stmt)) {
+        Type objType = typeOf(*fieldAssign->object, table);
+        if (objType.kind == TypeKind::Unknown || objType.kind != TypeKind::Struct) {
+            diagnostics_.error(fieldAssign->location, "cannot assign field of non-struct value");
+            return;
+        }
+        int fieldIdx = resolveFieldIndex(objType.name, fieldAssign->field, fieldAssign->fieldLocation);
+        if (fieldIdx < 0) return;
+        fieldAssign->resolvedFieldIndex = fieldIdx;
+        Type valueType = typeOf(*fieldAssign->value, table);
+        auto it = structs_.find(objType.name);
+        if (it != structs_.end() && fieldIdx < static_cast<int>(it->second.fields.size())) {
+            checkAssignable(valueType, it->second.fields[fieldIdx].type, fieldAssign->location, "field '" + fieldAssign->field + "'");
+        }
+        return;
+    }
     if (auto* brk = dynamic_cast<ast::BreakStmt*>(&stmt)) {
         if (!inLoop) diagnostics_.error(brk->location, "'break' outside a loop");
         return;
@@ -249,6 +306,22 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
                 std::to_string(call->arguments.size()));
         }
         call->resolvedFunction = found->second;
+        return Type{TypeKind::Unknown, "auto"};
+    }
+    if (auto* fieldAccess = dynamic_cast<ast::FieldAccessExpr*>(&expr)) {
+        Type objType = typeOf(*fieldAccess->object, table);
+        if (objType.kind == TypeKind::Unknown || objType.kind != TypeKind::Struct) {
+            diagnostics_.error(fieldAccess->location, "cannot access field of non-struct value");
+            fieldAccess->resolvedFieldIndex = -1;
+            return Type{TypeKind::Unknown, "auto"};
+        }
+        int fieldIdx = resolveFieldIndex(objType.name, fieldAccess->field, fieldAccess->fieldLocation);
+        fieldAccess->resolvedFieldIndex = fieldIdx;
+        if (fieldIdx < 0) return Type{TypeKind::Unknown, "auto"};
+        auto it = structs_.find(objType.name);
+        if (it != structs_.end() && fieldIdx < static_cast<int>(it->second.fields.size())) {
+            return it->second.fields[fieldIdx].type;
+        }
         return Type{TypeKind::Unknown, "auto"};
     }
     return Type{TypeKind::Unknown, "auto"};
