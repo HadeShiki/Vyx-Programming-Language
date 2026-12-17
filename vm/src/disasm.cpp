@@ -8,9 +8,6 @@
 
 namespace vyx::vm {
 namespace {
-
-/* ---- bytecode ------------------------------------------------------------ */
-
 const char* opName(Op op) {
     switch (op) {
     case Op::PushConst: return "const";
@@ -73,6 +70,7 @@ const char* opName(Op op) {
     case Op::SetUpvalue: return "setupvalue";
     case Op::CloseUpvalue: return "closeupvalue";
     case Op::CallClosure: return "callclosure";
+    case Op::CallNative: return "callnative";
     }
     return "?";
 }
@@ -162,6 +160,7 @@ void renderInst(const Proto& proto, std::size_t ip, std::string& out) {
     case Op::SetUpvalue: arity("uv" + a + ", r" + b); break;
     case Op::CloseUpvalue: arity(""); break;
     case Op::CallClosure: arity("r" + a + ", closure" + b + " (" + c + " args)"); break;
+    case Op::CallNative: arity("r" + c + ", native" + a + " (" + b + " args)"); break;
     case Op::Jump: arity("-> " + a); break;
     case Op::JumpIfFalse:
     case Op::JumpIfTrue:
@@ -174,8 +173,6 @@ void renderInst(const Proto& proto, std::size_t ip, std::string& out) {
     }
     out += '\n';
 }
-
-/* ---- IR ------------------------------------------------------------------ */
 
 void renderIrInst(const ir::Inst& inst, std::size_t ip, std::string& out) {
     char offset[16];
@@ -242,8 +239,6 @@ void renderIrInst(const ir::Inst& inst, std::size_t ip, std::string& out) {
     }
     out += '\n';
 }
-
-/* ---- shared statistics --------------------------------------------------- */
 
 struct Tally {
     std::size_t instructions = 0;

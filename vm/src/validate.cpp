@@ -67,6 +67,7 @@ bool isRegisterOp(Op op) {
     case Op::SetUpvalue:
     case Op::CloseUpvalue:
     case Op::CallClosure:
+    case Op::CallNative:
         return true;
     }
     return false;
@@ -279,6 +280,13 @@ struct Checker {
                     if (!reg(proto, ip, inst.a, "destination")) return false;
                     if (!reg(proto, ip, inst.b, "closure")) return false;
                     if (inst.c < 0) return fail(proto, ip, "argument count out of range");
+                    break;
+
+                case Op::CallNative:
+                    if (!reg(proto, ip, inst.c, "destination")) return false;
+                    if (inst.a < 0 || inst.a >= static_cast<std::int32_t>(proto.constants.size()))
+                        return fail(proto, ip, "native name constant index out of range");
+                    if (inst.b < 0) return fail(proto, ip, "negative argument count");
                     break;
 
                 case Op::ExitCall:
