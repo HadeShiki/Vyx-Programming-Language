@@ -4,12 +4,16 @@
 #include "vyx/vm/bytecode.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 namespace vyx::vm {
 
 struct Frame;
+
+using NativeFn = ir::Constant (*)(int argc, const ir::Constant* argv);
 
 /* Register/stack interpreter for Vyx bytecode.
  *
@@ -35,6 +39,9 @@ public:
                      const std::vector<ir::Constant>& args,
                      ir::Constant& out, std::string& error);
 
+    /* Register a C function callable from Vyx bytecode as `name`. */
+    void registerNative(const std::string& name, NativeFn fn);
+
     VyxGC* gc() const { return gc_; }
     std::optional<int> exitCode() const { return exitCode_; }
 
@@ -55,6 +62,7 @@ private:
     std::vector<Handler> handlers_;
     std::string currentError_;
     std::optional<int> exitCode_;
+    std::unordered_map<std::string, NativeFn> natives_;
 
     void collectGarbage(std::vector<Frame>& frames,
                         const std::vector<Proto>& functions);
