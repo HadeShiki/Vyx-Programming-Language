@@ -1,0 +1,7 @@
+fn exists(path) {
+    return fs_exists(path);
+}
+
+fn list_dir(path) {
+    return fs_list_dir(path);
+}

@@ -4,11 +4,15 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
+#include <math.h>
 
 #if defined(_WIN32)
 #include <windows.h>
 #else
 #include <time.h>
+#include <sys/stat.h>
+#include <dirent.h>
+#include <unistd.h>
 #endif
 
 void vyxrt_print_int(long long value) {
@@ -359,4 +363,75 @@ void vyxrt_closure_close_all(VyxClosure* closure) {
 void** vyxrt_closure_cells(VyxClosure* closure) {
     if (!closure) return NULL;
     return (void**)closure->cells;
+}
+
+double vyxrt_math_sqrt(double x) { return x >= 0.0 ? sqrt(x) : 0.0; }
+double vyxrt_math_sin(double x) { return sin(x); }
+double vyxrt_math_cos(double x) { return cos(x); }
+double vyxrt_math_pow(double x, double y) { return pow(x, y); }
+double vyxrt_math_floor(double x) { return floor(x); }
+double vyxrt_math_ceil(double x) { return ceil(x); }
+double vyxrt_math_abs(double x) { return fabs(x); }
+
+double vyxrt_time_now(void) {
+#if defined(_WIN32)
+    return (double)GetTickCount64() / 1000.0;
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+#endif
+}
+
+void vyxrt_time_sleep_ms(int ms) {
+#if defined(_WIN32)
+    Sleep((DWORD)ms);
+#else
+    struct timespec req = { .tv_sec = ms / 1000, .tv_nsec = (ms % 1000) * 1000000L };
+    nanosleep(&req, NULL);
+#endif
+}
+
+static unsigned long long g_rng_state = 88172645463325252ULL;
+
+void vyxrt_random_seed(unsigned long long seed) {
+    g_rng_state = seed ? seed : 88172645463325252ULL;
+}
+
+static unsigned long long xorshift(unsigned long long* state) {
+    unsigned long long x = *state;
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    *state = x;
+    return x;
+}
+
+long long vyxrt_random_int(long long min, long long max) {
+    if (min > max) { long long t = min; min = max; max = t; }
+    unsigned long long range = (unsigned long long)(max - min) + 1ULL;
+    unsigned long long r = xorshift(&g_rng_state);
+    return (long long)(min + (long long)(r % range));
+}
+
+double vyxrt_random_double(void) {
+    return (double)xorshift(&g_rng_state) / (double)0xFFFFFFFFFFFFFFFFULL;
+}
+
+int vyxrt_fs_exists(const char* path) {
+#if defined(_WIN32)
+    DWORD attrs = GetFileAttributesA(path);
+    return attrs != INVALID_FILE_ATTRIBUTES;
+#else
+    struct stat st;
+    return stat(path, &st) == 0;
+#endif
+}
+
+char* vyxrt_fs_list_dir(const char* path) {
+    (void)path;
+    char* out = (char*)malloc(3);
+    if (!out) return NULL;
+    strcpy(out, "[]");
+    return out;
 }

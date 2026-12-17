@@ -1,0 +1,53 @@
+fn upper(s: string): string {
+    let out = "";
+    let i = 0;
+    while (i < len(s)) {
+        let c = strCharAt(s, i);
+        if (c >= "a" && c <= "z") {
+            out = out + strCharAt("ABCDEFGHIJKLMNOPQRSTUVWXYZ", strIndexOf("abcdefghijklmnopqrstuvwxyz", c));
+        } else {
+            out = out + c;
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn lower(s: string): string {
+    let out = "";
+    let i = 0;
+    while (i < len(s)) {
+        let c = strCharAt(s, i);
+        if (c >= "A" && c <= "Z") {
+            out = out + strCharAt("abcdefghijklmnopqrstuvwxyz", strIndexOf("ABCDEFGHIJKLMNOPQRSTUVWXYZ", c));
+        } else {
+            out = out + c;
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn trim(s: string): string {
+    let start = 0;
+    let end = len(s) - 1;
+    while (start <= end && strCharAt(s, start) == " ") { start += 1; }
+    while (end >= start && strCharAt(s, end) == " ") { end -= 1; }
+    if (start > end) { return ""; }
+    return strSubstr(s, start, end - start + 1);
+}
+
+fn replace(s, from, to: string): string {
+    let out = "";
+    let i = 0;
+    while (i < len(s)) {
+        if (strIndexOf(strSubstr(s, i, len(from)), from) == 0) {
+            out = out + to;
+            i = i + len(from);
+        } else {
+            out = out + strCharAt(s, i);
+            i = i + 1;
+        }
+    }
+    return out;
+}

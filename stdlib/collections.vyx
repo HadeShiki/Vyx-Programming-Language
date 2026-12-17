@@ -1,0 +1,45 @@
+fn push(a, x) {
+    let n = len(a);
+    a[n] = x;
+    return a;
+}
+
+fn pop(a) {
+    let n = len(a);
+    if (n == 0) { return nil; }
+    let x = a[n - 1];
+    return x;
+}
+
+fn clone(a) {
+    let n = len(a);
+    let out = newArray(n);
+    let i = 0;
+    while (i < n) {
+        out[i] = a[i];
+        i = i + 1;
+    }
+    return out;
+}
+
+fn find(a, x) {
+    let i = 0;
+    while (i < len(a)) {
+        if (a[i] == x) { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn filter(a, pred) {
+    let out = newArray(0);
+    let i = 0;
+    while (i < len(a)) {
+        if (pred(a[i])) {
+            let n = len(out);
+            out[n] = a[i];
+        }
+        i = i + 1;
+    }
+    return out;
+}

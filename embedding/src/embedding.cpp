@@ -126,7 +126,22 @@ struct EmbState {
     std::string lastError;
     std::unordered_map<std::string, std::pair<VyxNativeFn, void*>> natives;
 
-    EmbState() : resolver({}) {}
+    EmbState() : resolver({}) {
+        resolver.registerNative("math_sqrt");
+        resolver.registerNative("math_sin");
+        resolver.registerNative("math_cos");
+        resolver.registerNative("math_pow");
+        resolver.registerNative("math_floor");
+        resolver.registerNative("math_ceil");
+        resolver.registerNative("math_abs");
+        resolver.registerNative("time_now");
+        resolver.registerNative("time_sleep_ms");
+        resolver.registerNative("random_seed");
+        resolver.registerNative("random_int");
+        resolver.registerNative("random_double");
+        resolver.registerNative("fs_exists");
+        resolver.registerNative("fs_list_dir");
+    }
 };
 
 }  // namespace

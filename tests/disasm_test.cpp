@@ -29,8 +29,7 @@ bool hasCount(const std::string& text, const std::string& name, std::size_t coun
     }
     return false;
 }
-
-/* ---- bytecode ------------------------------------------------------------ */
+}
 
 vm::Inst instruction(vm::Op op, int a = 0, int b = 0, int c = 0) {
     vm::Inst inst;
@@ -121,8 +120,6 @@ void testBytecodeStatistics() {
     assert(hasCount(text, "halt", 1));
 }
 
-/* ---- IR ------------------------------------------------------------------ */
-
 ir::Inst irInstruction(ir::Opcode opcode, int dst = -1, int src1 = -1, int src2 = -1, int imm = 0) {
     ir::Inst inst;
     inst.opcode = opcode;
@@ -202,8 +199,6 @@ void testIrRegistersArePerFunction() {
     assert(contains(text, "functions    2"));
     assert(contains(text, "registers    5"));
 }
-
-}  // namespace
 
 void runDisasmTests() {
     testBytecodeHeaderAndEntry();

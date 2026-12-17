@@ -1,0 +1,27 @@
+fn sqrt(x) {
+    return math_sqrt(x);
+}
+
+fn sin(x) {
+    return math_sin(x);
+}
+
+fn cos(x) {
+    return math_cos(x);
+}
+
+fn pow(x, y) {
+    return math_pow(x, y);
+}
+
+fn floor(x) {
+    return math_floor(x);
+}
+
+fn ceil(x) {
+    return math_ceil(x);
+}
+
+fn abs(x) {
+    return math_abs(x);
+}

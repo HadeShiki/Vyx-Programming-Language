@@ -1,0 +1,7 @@
+fn now() {
+    return time_now();
+}
+
+fn sleep_ms(ms) {
+    return time_sleep_ms(ms);
+}

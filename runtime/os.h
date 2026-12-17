@@ -51,6 +51,28 @@ char* vyxrt_double_to_str(double value);
 
 void vyxrt_sleep_ms(int ms);
 
+/* ----- Math ----- */
+double vyxrt_math_sqrt(double x);
+double vyxrt_math_sin(double x);
+double vyxrt_math_cos(double x);
+double vyxrt_math_pow(double x, double y);
+double vyxrt_math_floor(double x);
+double vyxrt_math_ceil(double x);
+double vyxrt_math_abs(double x);
+
+/* ----- Time ----- */
+double vyxrt_time_now(void);
+void vyxrt_time_sleep_ms(int ms);
+
+/* ----- Random ----- */
+void vyxrt_random_seed(unsigned long long seed);
+long long vyxrt_random_int(long long min, long long max);
+double vyxrt_random_double(void);
+
+/* ----- Filesystem ----- */
+int vyxrt_fs_exists(const char* path);
+char* vyxrt_fs_list_dir(const char* path);
+
 /* Upvalue cells: heap-allocated boxes shared between closures and their
    enclosing scopes.  A cell holds one boxed value (void* to a GC-managed
    Constant payload).  While open, reads/writes go through the cell

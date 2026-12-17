@@ -499,8 +499,6 @@ private:
         return addr;
     }
 
-    /* ---- value plumbing ------------------------------------------------- */
-
     /* Emit a copy of `src` into `dst`. */
     std::string copyInto(const std::string& dst, const std::string& src, Ty type) {
         switch (normalize(type)) {
@@ -769,8 +767,6 @@ private:
         const auto found = stringIds_.find(text);
         return found == stringIds_.end() ? 0 : found->second;
     }
-
-    /* ---- instructions --------------------------------------------------- */
 
     void emitInstruction(const ir::Inst& inst, std::size_t ip, bool& terminated) {
         const std::string dst =

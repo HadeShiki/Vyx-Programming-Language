@@ -31,7 +31,6 @@ static VyxValue native_concat(VyxState* state, int argc, VyxValue* argv, void* u
 int main() {
     int failures = 0;
 
-    /* ---- Test 1: compile and run main ---- */
     VyxState* state = vyx_state_create();
     if (!state) { std::fprintf(stderr, "FAIL: vyx_state_create returned null\n"); return 1; }
 
@@ -51,7 +50,6 @@ int main() {
         std::printf("Test 1 (compile + run main): PASS\n");
     }
 
-    /* ---- Test 2: call a Vyx function with arguments ---- */
     const char* source2 = R"(
         fn add(a, b) {
             return a + b
@@ -79,7 +77,6 @@ int main() {
         vyx_value_release(&argv[1]);
     }
 
-    /* ---- Test 3: register and call a native function ---- */
     const char* source3 = R"(
         let result = 0
     )";
@@ -105,7 +102,6 @@ int main() {
         vyx_value_release(&argv[0]);
     }
 
-    /* ---- Test 4: value type inspection ---- */
     {
         VyxValue vNil = vyx_value_nil();
         VyxValue vBool = vyx_value_bool(1);
@@ -133,7 +129,6 @@ int main() {
         vyx_value_release(&vStr);
     }
 
-    /* ---- Test 5: compile error handling ---- */
     {
         const char* badSource = "let x =";
         if (vyx_compile(state, badSource, "bad.vyx")) {
@@ -150,7 +145,6 @@ int main() {
         }
     }
 
-    /* ---- Test 6: simple (Python-like) API ---- */
     {
         /* vyx_exec: compile + run in one call */
         if (!vyx_exec(state, "let x = 41\nlet y = 1\nprint(x + y)\n", "simple.vyx")) {

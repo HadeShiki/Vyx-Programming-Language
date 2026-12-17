@@ -1,0 +1,11 @@
+fn seed(s) {
+    return random_seed(s);
+}
+
+fn rnd_int(min, max) {
+    return random_int(min, max);
+}
+
+fn rnd_double() {
+    return random_double();
+}
