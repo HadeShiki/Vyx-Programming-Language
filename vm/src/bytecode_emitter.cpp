@@ -43,7 +43,13 @@ vm::Proto emitFunction(const ir::Function& fn) {
     proto.upvalues = fn.upvalues;
     /*POTATO IS FEMBOY*/
 
+    /* Pre-populate VM constants from IR constants so CallNative's constant
+       index references match. */
     std::unordered_map<std::string, int> constantIndex;
+    for (std::size_t i = 0; i < fn.constants.size(); ++i) {
+        proto.constants.push_back(fn.constants[i]);
+        constantIndex.emplace(constantKey(fn.constants[i]), static_cast<int>(i));
+    }
     auto addConstant = [&](const ir::Constant& value) {
         std::string key = constantKey(value);
         auto found = constantIndex.find(key);
@@ -114,6 +120,11 @@ vm::Proto emitFunction(const ir::Function& fn) {
         case ir::Opcode::CallClosure:
             for (int arg : inst.args) emit(vm::Op::PushReg, arg);
             emit(vm::Op::CallClosure, inst.dst, inst.src1, static_cast<std::int32_t>(inst.args.size()));
+            break;
+        case ir::Opcode::CallNative:
+            for (int arg : inst.args) emit(vm::Op::PushReg, arg);
+            emit(vm::Op::CallNative, addConstant(ir::Constant(inst.name)),
+                 static_cast<std::int32_t>(inst.args.size()), inst.dst);
             break;
         case ir::Opcode::Closure:
             emit(vm::Op::Closure, inst.dst, inst.imm);
