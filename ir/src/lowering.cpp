@@ -10,6 +10,7 @@ namespace {
 struct FunctionLowerer {
     ir::Function fn;
     int nextRegister = 0;
+    const std::unordered_set<std::string>* nativeFunctions = nullptr;
 
     struct LoopContext {
         std::vector<int> breakPatches;
@@ -19,6 +20,11 @@ struct FunctionLowerer {
     std::unordered_map<std::string, int> structFieldCounts;
 
     int fresh() { return nextRegister++; }
+
+    int addConstant(const ir::Constant& value) {
+        fn.constants.push_back(value);
+        return static_cast<int>(fn.constants.size()) - 1;
+    }
 
     int emit(ir::Inst inst) {
         fn.code.push_back(inst);
@@ -428,7 +434,10 @@ struct FunctionLowerer {
             inst.name = call->callee;
             inst.args = args;
 
-            if (call->resolvedFunction >= 0) {
+            if (nativeFunctions && nativeFunctions->contains(call->callee)) {
+                inst.opcode = ir::Opcode::CallNative;
+                inst.src1 = addConstant(call->callee);
+            } else if (call->resolvedFunction >= 0) {
                 inst.opcode = ir::Opcode::Call;
                 inst.imm = call->resolvedFunction;
             } else {
@@ -924,6 +933,11 @@ struct FunctionLowerer {
 }
 
 ir::Module lowerToIr(const ast::Module& module) {
+    return lowerToIr(module, {});
+}
+
+ir::Module lowerToIr(const ast::Module& module,
+                     const std::unordered_set<std::string>& nativeFunctions) {
     ir::Module irModule;
 
     // Collect struct field counts from module-level struct declarations.
@@ -936,6 +950,7 @@ ir::Module lowerToIr(const ast::Module& module) {
 
     for (const ast::FunctionDecl& decl : module.functions) {
         FunctionLowerer lowerer;
+        lowerer.nativeFunctions = &nativeFunctions;
         lowerer.structFieldCounts = structFieldCounts;
         lowerer.fn.name = decl.name;
         lowerer.fn.paramCount = static_cast<int>(decl.parameters.size());
@@ -962,23 +977,32 @@ ir::Module lowerToIr(const ast::Module& module) {
         irModule.functions.push_back(std::move(lowerer.fn));
     }
 
-    FunctionLowerer mainLowerer;
-    mainLowerer.structFieldCounts = structFieldCounts;
-    mainLowerer.fn.name = "main";
-    mainLowerer.fn.paramCount = 0;
-    mainLowerer.fn.localCount = module.maxSlots;
-    for (const auto& stmt : module.statements) mainLowerer.lowerStmt(*stmt);
-    int nilReg = mainLowerer.fresh();
-    ir::Inst nilInst;
-    nilInst.opcode = ir::Opcode::Constant;
-    nilInst.dst = nilReg;
-    mainLowerer.emit(nilInst);
-    ir::Inst ret;
-    ret.opcode = ir::Opcode::Return;
-    ret.src1 = nilReg;
-    mainLowerer.emit(ret);
-    irModule.mainIndex = static_cast<int>(irModule.functions.size());
-    irModule.functions.push_back(std::move(mainLowerer.fn));
+    /* Only synthesize a 'main' entry point if the module doesn't already
+       define one. */
+    bool hasMain = false;
+    for (const auto& fn : irModule.functions) {
+        if (fn.name == "main") { hasMain = true; break; }
+    }
+    if (!hasMain) {
+        FunctionLowerer mainLowerer;
+        mainLowerer.nativeFunctions = &nativeFunctions;
+        mainLowerer.structFieldCounts = structFieldCounts;
+        mainLowerer.fn.name = "main";
+        mainLowerer.fn.paramCount = 0;
+        mainLowerer.fn.localCount = module.maxSlots;
+        for (const auto& stmt : module.statements) mainLowerer.lowerStmt(*stmt);
+        int nilReg = mainLowerer.fresh();
+        ir::Inst nilInst;
+        nilInst.opcode = ir::Opcode::Constant;
+        nilInst.dst = nilReg;
+        mainLowerer.emit(nilInst);
+        ir::Inst ret;
+        ret.opcode = ir::Opcode::Return;
+        ret.src1 = nilReg;
+        mainLowerer.emit(ret);
+        irModule.mainIndex = static_cast<int>(irModule.functions.size());
+        irModule.functions.push_back(std::move(mainLowerer.fn));
+    }
     return irModule;
 }
 
