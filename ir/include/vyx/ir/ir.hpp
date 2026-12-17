@@ -136,7 +136,8 @@ enum class Opcode {
     GetUpvalue,
     SetUpvalue,
     CloseUpvalue,
-    CallClosure
+    CallClosure,
+    CallNative
 };
 
 struct Inst {
@@ -155,6 +156,7 @@ struct Function {
     std::string name;
     int paramCount = 0;
     int localCount = 0;
+    std::vector<ir::Constant> constants;
     std::vector<Upvalue> upvalues;  /* upvalues this function captures from enclosing scopes */
     std::vector<Inst> code;
 };
