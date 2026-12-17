@@ -28,6 +28,8 @@ public:
 
     void addSearchPath(std::string path);
 
+    void registerNative(const std::string& name);
+
     std::string resolveSource(const std::string& importPath,
                               const std::string& importerPath) const;
 
@@ -84,6 +86,7 @@ private:
 
     std::vector<std::string> searchPaths_;
     std::unordered_set<std::string> loading_;
+    std::unordered_set<std::string> nativeFunctions_;
     ir::PassStats lastStats_;
 };
 

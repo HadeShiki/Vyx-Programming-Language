@@ -45,11 +45,17 @@ void ModuleResolver::addSearchPath(std::string path) {
     searchPaths_.push_back(std::move(path));
 }
 
+void ModuleResolver::registerNative(const std::string& name) {
+    nativeFunctions_.insert(name);
+}
+
 std::string ModuleResolver::resolveSource(const std::string& importPath,
                                           const std::string& importerPath) const {
     auto tryOpen = [](const std::string& candidate) -> bool {
         std::ifstream test(candidate);
-        return static_cast<bool>(test);
+        if (static_cast<bool>(test)) return true;
+        std::ifstream test2(candidate + ".vyx");
+        return static_cast<bool>(test2);
     };
 
     if (!importerPath.empty()) {
@@ -139,12 +145,15 @@ bool ModuleResolver::compileSource(const std::string& source, const std::string&
 
     DiagnosticEngine diagnostics(&unit.source);
     SemanticAnalyzer analyzer(diagnostics);
+    for (const std::string& name : nativeFunctions_) {
+        analyzer.registerExternalFunction(name, 0);
+    }
     if (!analyzer.analyze(unit.ast)) {
         error = diagnostics.render();
         return false;
     }
 
-    ir::Module irModule = lowerToIr(unit.ast);
+    ir::Module irModule = lowerToIr(unit.ast, nativeFunctions_);
 
     /* Build a name→index map for this module so calls between its own
        functions can be retargeted. */
@@ -184,7 +193,7 @@ bool ModuleResolver::compileModule(const std::string& sourcePath,
         return false;
     }
 
-    ir::Module irModule = lowerToIr(unit.ast);
+    ir::Module irModule = lowerToIr(unit.ast, nativeFunctions_);
 
     /* Build a name→index map for this module so calls between its own
        functions can be retargeted. */
@@ -280,12 +289,14 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
 
     const std::string mainResolved = modules[0].path;
 
-    /* Every function declared anywhere, so a module can call into a sibling
-       module: sema only needs to know that the name exists. */
+    /* Every function declared anywhere, plus every native function, so a
+       module can call into a sibling module or a C native: sema only needs
+       to know that the name exists. */
     std::unordered_set<std::string> declared;
     for (const SourceModule& unit : modules) {
         for (const auto& fn : unit.ast.functions) declared.insert(fn.name);
     }
+    for (const std::string& name : nativeFunctions_) declared.insert(name);
 
     std::vector<ir::Module> lowered;
     lowered.reserve(modules.size());
@@ -311,7 +322,7 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
             error = diagnostics.render();
             return false;
         }
-        lowered.push_back(lowerToIr(unit.ast));
+        lowered.push_back(lowerToIr(unit.ast, nativeFunctions_));
     }
 
     out = ir::Module{};
