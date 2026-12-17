@@ -10,17 +10,6 @@
 
 namespace vyx::ir {
 namespace {
-
-/* ---- operand model -------------------------------------------------------
- *
- * Most opcodes write `dst` and read `src1`/`src2`. Two encodings differ:
- *   Load        src1 is a local slot, not a register
- *   Store       src2 is a local slot, not a register
- *   ArraySet    dst  is the element value (a read), src1/sr2 are the array/index
- *   SetField    dst  is the value (a read), src1 is the object, imm the field
- * Jump targets live in `imm`.
- */
-
 bool isPure(Opcode op) {
     switch (op) {
     case Opcode::Constant:
@@ -62,6 +51,7 @@ bool isPure(Opcode op) {
 
 bool writesDst(Opcode op) {
     return isPure(op) || op == Opcode::Call || op == Opcode::CallClosure ||
+           op == Opcode::CallNative ||
            op == Opcode::ReadLine || op == Opcode::ReadInt ||
            op == Opcode::ReadDouble || op == Opcode::StrLen ||
            op == Opcode::StrCharAt || op == Opcode::StrSubstr ||
@@ -195,6 +185,10 @@ void forEachReadOperand(InstT& inst, Fn&& fn) {
         fn(inst.src1);
         for (auto& arg : inst.args) fn(arg);
         break;
+
+    case Opcode::CallNative:
+        for (auto& arg : inst.args) fn(arg);
+        break;
     }
 }
 
@@ -208,8 +202,6 @@ int maxRegisterIndex(const Function& fn) {
     }
     return maxIndex + 1;
 }
-
-/* ---- constant helpers ---------------------------------------------------- */
 
 bool asInt(const Constant& value, std::int64_t& out) {
     if (!std::holds_alternative<std::int64_t>(value)) return false;
@@ -396,8 +388,6 @@ struct Known {
     int defIndex = -1;
 };
 
-/* ---- rebuild with index remapping ---------------------------------------- */
-
 void rebuild(Function& fn, const std::vector<char>& keep) {
     const std::size_t n = fn.code.size();
     std::vector<int> oldToNew(n + 1, 0);
@@ -438,8 +428,6 @@ void rebuild(Function& fn, const std::vector<char>& keep) {
     }
     fn.code = std::move(code);
 }
-
-/* ---- individual passes --------------------------------------------------- */
 
 bool foldConstants(Function& fn, PassStats& stats) {
     const int maxIndex = maxRegisterIndex(fn);
