@@ -37,6 +37,11 @@ public:
        semantic analysis but their bodies are not compiled. */
     bool loadModule(const std::string& sourcePath, vm::BytecodeModule& out, std::string& error);
 
+    /* Compile Vyx source text (not a file) to bytecode. `filename` is used
+       only for diagnostics. No imports are resolved. */
+    bool compileSource(const std::string& source, const std::string& filename,
+                       vm::BytecodeModule& out, std::string& error);
+
     /* Compile a whole program, imports included, to bytecode. */
     vm::BytecodeModule loadProgram(const std::string& mainPath, std::string& error);
 
@@ -67,6 +72,9 @@ private:
                        vm::BytecodeModule& out, std::string& error);
 
     bool parseSource(const std::string& sourcePath, SourceModule& out) const;
+
+    bool parseSourceFromText(const std::string& source, const std::string& filename,
+                             SourceModule& out) const;
 
     void collectSources(const std::string& path, const std::string& importerPath,
                         std::vector<SourceModule>& out,

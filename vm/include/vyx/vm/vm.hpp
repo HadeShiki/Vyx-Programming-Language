@@ -29,6 +29,12 @@ public:
                     std::vector<ir::Constant>* finalLocals,
                     std::string& error);
 
+    /* Run a specific function by index with the given arguments.
+       The return value is written to `out`. Returns false on error. */
+    bool runFunction(const BytecodeModule& module, int fnIndex,
+                     const std::vector<ir::Constant>& args,
+                     ir::Constant& out, std::string& error);
+
     VyxGC* gc() const { return gc_; }
     std::optional<int> exitCode() const { return exitCode_; }
 

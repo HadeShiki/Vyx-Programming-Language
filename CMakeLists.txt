@@ -56,6 +56,22 @@ target_compile_features(vyx-core PUBLIC cxx_std_20)
 target_compile_definitions(vyx-core PRIVATE "VYX_RT_LIB_DIR=$<TARGET_FILE_DIR:vyxrt>")
 add_library(vyx::core ALIAS vyx-core)
 
+add_library(vyx-embedding
+    embedding/src/embedding.cpp
+)
+target_include_directories(vyx-embedding PUBLIC
+    runtime/include
+)
+target_link_libraries(vyx-embedding PRIVATE vyx::core vyxrt)
+add_library(vyx::embedding ALIAS vyx-embedding)
+
+if(VYX_BUILD_TESTS)
+    add_executable(vyx-embed-test embedding/test_host.cpp)
+    target_link_libraries(vyx-embed-test PRIVATE vyx::embedding)
+    add_test(NAME vyx-embed-test COMMAND vyx-embed-test)
+    set_tests_properties(vyx-embed-test PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+
 add_executable(vyx driver/src/main.cpp)
 target_link_libraries(vyx PRIVATE vyx::core vyxrt)
 

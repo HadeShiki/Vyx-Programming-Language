@@ -358,5 +358,5 @@ void vyxrt_closure_close_all(VyxClosure* closure) {
 
 void** vyxrt_closure_cells(VyxClosure* closure) {
     if (!closure) return NULL;
-    return closure->cells;
+    return (void**)closure->cells;
 }

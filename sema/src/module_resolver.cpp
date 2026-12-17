@@ -112,6 +112,61 @@ bool ModuleResolver::parseSource(const std::string& sourcePath, SourceModule& ou
     return true;
 }
 
+bool ModuleResolver::parseSourceFromText(const std::string& source, const std::string& filename,
+                                         SourceModule& out) const {
+    out.path = filename;
+    out.source = SourceBuffer(filename, source);
+
+    DiagnosticEngine diagnostics(&out.source);
+    Lexer lexer(out.source, diagnostics);
+    Parser parser(lexer.scanAll(), diagnostics);
+    out.ast = parser.parseModule();
+
+    if (diagnostics.hasErrors()) {
+        out.parseError = diagnostics.render();
+        return false;
+    }
+    return true;
+}
+
+bool ModuleResolver::compileSource(const std::string& source, const std::string& filename,
+                                   vm::BytecodeModule& out, std::string& error) {
+    SourceModule unit;
+    if (!parseSourceFromText(source, filename, unit)) {
+        error = unit.parseError;
+        return false;
+    }
+
+    DiagnosticEngine diagnostics(&unit.source);
+    SemanticAnalyzer analyzer(diagnostics);
+    if (!analyzer.analyze(unit.ast)) {
+        error = diagnostics.render();
+        return false;
+    }
+
+    ir::Module irModule = lowerToIr(unit.ast);
+
+    /* Build a name→index map for this module so calls between its own
+       functions can be retargeted. */
+    std::unordered_map<std::string, int> indexByName;
+    indexByName.reserve(irModule.functions.size());
+    for (std::size_t i = 0; i < irModule.functions.size(); ++i) {
+        indexByName[irModule.functions[i].name] = static_cast<int>(i);
+    }
+    if (!retargetCalls(irModule, indexByName, error)) return false;
+
+    lastStats_ = ir::optimizeModule(irModule);
+
+    std::string verifyError;
+    if (!ir::verifyModule(irModule, &verifyError)) {
+        error = "internal error: " + verifyError;
+        return false;
+    }
+
+    out = emitBytecode(irModule);
+    return true;
+}
+
 bool ModuleResolver::compileModule(const std::string& sourcePath,
                                    const std::unordered_map<std::string, int>& externalFunctions,
                                    vm::BytecodeModule& out, std::string& error) {
@@ -130,7 +185,15 @@ bool ModuleResolver::compileModule(const std::string& sourcePath,
     }
 
     ir::Module irModule = lowerToIr(unit.ast);
-    if (!retargetCalls(irModule, {}, error)) return false;
+
+    /* Build a name→index map for this module so calls between its own
+       functions can be retargeted. */
+    std::unordered_map<std::string, int> indexByName;
+    indexByName.reserve(irModule.functions.size());
+    for (std::size_t i = 0; i < irModule.functions.size(); ++i) {
+        indexByName[irModule.functions[i].name] = static_cast<int>(i);
+    }
+    if (!retargetCalls(irModule, indexByName, error)) return false;
 
     lastStats_ = ir::optimizeModule(irModule);
 
