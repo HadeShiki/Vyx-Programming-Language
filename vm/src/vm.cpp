@@ -44,6 +44,115 @@ void finalizeConstant(void* payload, size_t /*byteSize*/) {
     static_cast<Value*>(payload)->~Constant();
 }
 
+static Value nativeMathSqrt(int argc, const Value* argv) {
+    if (argc != 1) return Value{std::monostate{}};
+    double x = 0;
+    if (std::holds_alternative<std::int64_t>(argv[0])) x = static_cast<double>(std::get<std::int64_t>(argv[0]));
+    else if (std::holds_alternative<double>(argv[0])) x = std::get<double>(argv[0]);
+    else return Value{std::monostate{}};
+    return Value(vyxrt_math_sqrt(x));
+}
+
+static Value nativeMathSin(int argc, const Value* argv) {
+    if (argc != 1) return Value{std::monostate{}};
+    double x = 0;
+    if (std::holds_alternative<std::int64_t>(argv[0])) x = static_cast<double>(std::get<std::int64_t>(argv[0]));
+    else if (std::holds_alternative<double>(argv[0])) x = std::get<double>(argv[0]);
+    else return Value{std::monostate{}};
+    return Value(vyxrt_math_sin(x));
+}
+
+static Value nativeMathCos(int argc, const Value* argv) {
+    if (argc != 1) return Value{std::monostate{}};
+    double x = 0;
+    if (std::holds_alternative<std::int64_t>(argv[0])) x = static_cast<double>(std::get<std::int64_t>(argv[0]));
+    else if (std::holds_alternative<double>(argv[0])) x = std::get<double>(argv[0]);
+    else return Value{std::monostate{}};
+    return Value(vyxrt_math_cos(x));
+}
+
+static Value nativeMathPow(int argc, const Value* argv) {
+    if (argc != 2) return Value{std::monostate{}};
+    double x = 0, y = 0;
+    if (std::holds_alternative<std::int64_t>(argv[0])) x = static_cast<double>(std::get<std::int64_t>(argv[0]));
+    else if (std::holds_alternative<double>(argv[0])) x = std::get<double>(argv[0]);
+    else return Value{std::monostate{}};
+    if (std::holds_alternative<std::int64_t>(argv[1])) y = static_cast<double>(std::get<std::int64_t>(argv[1]));
+    else if (std::holds_alternative<double>(argv[1])) y = std::get<double>(argv[1]);
+    else return Value{std::monostate{}};
+    return Value(vyxrt_math_pow(x, y));
+}
+
+static Value nativeMathFloor(int argc, const Value* argv) {
+    if (argc != 1) return Value{std::monostate{}};
+    double x = 0;
+    if (std::holds_alternative<std::int64_t>(argv[0])) x = static_cast<double>(std::get<std::int64_t>(argv[0]));
+    else if (std::holds_alternative<double>(argv[0])) x = std::get<double>(argv[0]);
+    else return Value{std::monostate{}};
+    return Value(vyxrt_math_floor(x));
+}
+
+static Value nativeMathCeil(int argc, const Value* argv) {
+    if (argc != 1) return Value{std::monostate{}};
+    double x = 0;
+    if (std::holds_alternative<std::int64_t>(argv[0])) x = static_cast<double>(std::get<std::int64_t>(argv[0]));
+    else if (std::holds_alternative<double>(argv[0])) x = std::get<double>(argv[0]);
+    else return Value{std::monostate{}};
+    return Value(vyxrt_math_ceil(x));
+}
+
+static Value nativeMathAbs(int argc, const Value* argv) {
+    if (argc != 1) return Value{std::monostate{}};
+    double x = 0;
+    if (std::holds_alternative<std::int64_t>(argv[0])) x = static_cast<double>(std::get<std::int64_t>(argv[0]));
+    else if (std::holds_alternative<double>(argv[0])) x = std::get<double>(argv[0]);
+    else return Value{std::monostate{}};
+    return Value(vyxrt_math_abs(x));
+}
+
+static Value nativeTimeNow(int argc, const Value* argv) {
+    (void)argc; (void)argv;
+    return Value(vyxrt_time_now());
+}
+
+static Value nativeTimeSleepMs(int argc, const Value* argv) {
+    if (argc != 1 || !std::holds_alternative<std::int64_t>(argv[0])) return Value{std::monostate{}};
+    vyxrt_time_sleep_ms(static_cast<int>(std::get<std::int64_t>(argv[0])));
+    return Value{std::monostate{}};
+}
+
+static Value nativeRandomSeed(int argc, const Value* argv) {
+    if (argc != 1 || !std::holds_alternative<std::int64_t>(argv[0])) return Value{std::monostate{}};
+    vyxrt_random_seed(static_cast<unsigned long long>(std::get<std::int64_t>(argv[0])));
+    return Value{std::monostate{}};
+}
+
+static Value nativeRandomInt(int argc, const Value* argv) {
+    if (argc != 2 || !std::holds_alternative<std::int64_t>(argv[0]) || !std::holds_alternative<std::int64_t>(argv[1]))
+        return Value{std::monostate{}};
+    return Value(vyxrt_random_int(std::get<std::int64_t>(argv[0]), std::get<std::int64_t>(argv[1])));
+}
+
+static Value nativeRandomDouble(int argc, const Value* argv) {
+    (void)argc; (void)argv;
+    return Value(vyxrt_random_double());
+}
+
+static Value nativeFsExists(int argc, const Value* argv) {
+    if (argc != 1 || !std::holds_alternative<std::string>(argv[0]))
+        return Value{std::monostate{}};
+    return Value(vyxrt_fs_exists(std::get<std::string>(argv[0]).c_str()) ? 1 : 0);
+}
+
+static Value nativeFsListDir(int argc, const Value* argv) {
+    if (argc != 1 || !std::holds_alternative<std::string>(argv[0]))
+        return Value{std::monostate{}};
+    char* json = vyxrt_fs_list_dir(std::get<std::string>(argv[0]).c_str());
+    Value result(json ? std::string(json) : std::string("[]"));
+    std::free(json);
+    return result;
+}
+
 bool isTruthy(const Value& value) {
     if (std::holds_alternative<bool>(value)) return std::get<bool>(value);
     if (std::holds_alternative<std::monostate>(value)) return false;
@@ -333,6 +442,22 @@ bool dictStoreValue(VyxGC* gc, Value& dictVal, const Value& key, const Value& va
 Vm::Vm() : gc_(vyx_gc_create()) {
     if (gc_) vyx_gc_set_finalizer(gc_, VYX_GC_TYPE_CONSTANT, &finalizeConstant);
     mark_stack_.reserve(256);
+
+    /* Register stdlib native functions callable via Op::CallNative. */
+    registerNative("math_sqrt", nativeMathSqrt);
+    registerNative("math_sin", nativeMathSin);
+    registerNative("math_cos", nativeMathCos);
+    registerNative("math_pow", nativeMathPow);
+    registerNative("math_floor", nativeMathFloor);
+    registerNative("math_ceil", nativeMathCeil);
+    registerNative("math_abs", nativeMathAbs);
+    registerNative("time_now", nativeTimeNow);
+    registerNative("time_sleep_ms", nativeTimeSleepMs);
+    registerNative("random_seed", nativeRandomSeed);
+    registerNative("random_int", nativeRandomInt);
+    registerNative("random_double", nativeRandomDouble);
+    registerNative("fs_exists", nativeFsExists);
+    registerNative("fs_list_dir", nativeFsListDir);
 }
 
 Vm::~Vm() {
@@ -340,6 +465,10 @@ Vm::~Vm() {
         vyx_gc_destroy(gc_);
         gc_ = nullptr;
     }
+}
+
+void Vm::registerNative(const std::string& name, NativeFn fn) {
+    natives_[name] = fn;
 }
 
 std::string Vm::format(VyxGC* gc, const ir::Constant& value) {
@@ -805,6 +934,35 @@ bool Vm::runSession(const BytecodeModule& module,
             frame.stack.resize(base);
             const int dst = inst.a;
             if (!pushFrame(fnIndex, std::move(args), dst)) return runtimeError("invalid function call");
+            break;
+        }
+        case Op::CallNative: {
+            const int argc = inst.b;
+            if (argc < 0 || frame.stack.size() < static_cast<std::size_t>(argc)) {
+                return runtimeError("stack underflow in native call");
+            }
+            const std::size_t base = frame.stack.size() - static_cast<std::size_t>(argc);
+            std::vector<Value> args;
+            args.reserve(static_cast<std::size_t>(argc));
+            for (int i = 0; i < argc; ++i) args.push_back(std::move(frame.stack[base + static_cast<std::size_t>(i)]));
+            frame.stack.resize(base);
+            const int nameIndex = inst.a;
+            if (nameIndex < 0 || nameIndex >= static_cast<int>(proto.constants.size())) {
+                return runtimeError("invalid native function name");
+            }
+            const Value& nameVal = proto.constants[static_cast<std::size_t>(nameIndex)];
+            if (!std::holds_alternative<std::string>(nameVal)) {
+                return runtimeError("native function name must be a string");
+            }
+            const std::string& name = std::get<std::string>(nameVal);
+            auto found = natives_.find(name);
+            if (found == natives_.end()) {
+                std::string msg = "native function not found: " + name;
+                return runtimeError(msg.c_str());
+            }
+            const int dst = inst.c;
+            Value result = found->second(static_cast<int>(args.size()), args.data());
+            regAtUnchecked(frame, dst) = std::move(result);
             break;
         }
 
@@ -1588,6 +1746,35 @@ bool Vm::runFunction(const BytecodeModule& module, int fnIndex,
                 frame.stack.resize(base);
                 const int dst = inst.a;
                 if (!pushFrame(calleeIndex, std::move(fargs), dst)) return runtimeError("invalid function call");
+                break;
+            }
+            case Op::CallNative: {
+                const int argc = inst.b;
+                if (argc < 0 || frame.stack.size() < static_cast<std::size_t>(argc)) {
+                    return runtimeError("stack underflow in native call");
+                }
+                const std::size_t base = frame.stack.size() - static_cast<std::size_t>(argc);
+                std::vector<Value> args;
+                args.reserve(static_cast<std::size_t>(argc));
+                for (int i = 0; i < argc; ++i) args.push_back(std::move(frame.stack[base + static_cast<std::size_t>(i)]));
+                frame.stack.resize(base);
+                const int nameIndex = inst.a;
+                if (nameIndex < 0 || nameIndex >= static_cast<int>(proto.constants.size())) {
+                    return runtimeError("invalid native function name");
+                }
+                const Value& nameVal = proto.constants[static_cast<std::size_t>(nameIndex)];
+                if (!std::holds_alternative<std::string>(nameVal)) {
+                    return runtimeError("native function name must be a string");
+                }
+                const std::string& name = std::get<std::string>(nameVal);
+                auto found = natives_.find(name);
+                if (found == natives_.end()) {
+                    std::string msg = "native function not found: " + name;
+                    return runtimeError(msg.c_str());
+                }
+                const int dst = inst.c;
+                Value result = found->second(static_cast<int>(args.size()), args.data());
+                regAtUnchecked(frame, dst) = std::move(result);
                 break;
             }
             case Op::Print: {
