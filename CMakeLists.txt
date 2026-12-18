@@ -98,6 +98,7 @@ if(VYX_BUILD_TESTS)
     tests/disasm_test.cpp
     tests/validate_test.cpp
     tests/conformance_test.cpp
+    tests/native_parity_test.cpp
     tests/integration_test.cpp)
     target_link_libraries(vyx-tests PRIVATE vyx::core vyxrt)
     target_compile_definitions(vyx-tests PRIVATE

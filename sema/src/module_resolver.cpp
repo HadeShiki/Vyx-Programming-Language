@@ -247,9 +247,31 @@ bool ModuleResolver::loadModule(const std::string& sourcePath, vm::BytecodeModul
 
 void ModuleResolver::collectSources(const std::string& path, const std::string& importerPath,
                                     std::vector<SourceModule>& out,
-                                    std::unordered_set<std::string>& visited) const {
-    const std::string resolved = resolveSource(path, importerPath);
-    if (resolved.empty()) return;
+                                    std::unordered_set<std::string>& visited,
+                                    std::vector<std::string>& stack, std::string& error,
+                                    bool isRoot) const {
+    std::string resolved;
+    if (isRoot) {
+        std::ifstream test(path);
+        resolved = static_cast<bool>(test) ? path : resolveSource(path, importerPath);
+    } else {
+        resolved = resolveSource(path, importerPath);
+    }
+    if (resolved.empty()) {
+        error = "module '" + path + "' not found";
+        return;
+    }
+    const auto cycleStart = std::find(stack.begin(), stack.end(), resolved);
+    if (cycleStart != stack.end()) {
+        std::string cycle = resolved;
+        for (auto it = std::next(cycleStart); it != stack.end(); ++it) {
+            cycle += " -> ";
+            cycle += *it;
+        }
+        cycle += " -> " + resolved;
+        error = "circular import detected: " + cycle;
+        return;
+    }
     if (!visited.insert(resolved).second) return;
 
     SourceModule unit;
@@ -265,17 +287,26 @@ void ModuleResolver::collectSources(const std::string& path, const std::string& 
     }
 
     out.push_back(std::move(unit));
+    stack.push_back(resolved);
     for (const std::string& import : imports) {
-        collectSources(import, resolved, out, visited);
+        collectSources(import, resolved, out, visited, stack, error, false);
+        if (!error.empty()) return;
     }
+    stack.pop_back();
 }
 
 bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
                                    std::string& error) {
     std::vector<SourceModule> modules;
     std::unordered_set<std::string> visited;
-    collectSources(mainPath, "", modules, visited);
+    std::vector<std::string> stack;
+    std::string resolutionError;
+    collectSources(mainPath, "", modules, visited, stack, resolutionError, true);
 
+    if (!resolutionError.empty()) {
+        error = resolutionError;
+        return false;
+    }
     if (modules.empty()) {
         error = "cannot load program from '" + mainPath + "'";
         return false;

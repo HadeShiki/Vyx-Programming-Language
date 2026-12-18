@@ -428,10 +428,174 @@ int vyxrt_fs_exists(const char* path) {
 #endif
 }
 
+typedef struct {
+    char* data;
+    size_t length;
+    size_t capacity;
+} StringBuilder;
+
+static char* duplicateString(const char* text) {
+    const size_t length = strlen(text);
+    char* copy = (char*)malloc(length + 1);
+    if (!copy) return NULL;
+    memcpy(copy, text, length + 1);
+    return copy;
+}
+
+static int stringBuilderAppend(StringBuilder* builder, const char* text, size_t length) {
+    if (builder->length + length + 1 > builder->capacity) {
+        size_t capacity = builder->capacity ? builder->capacity : 32;
+        while (capacity < builder->length + length + 1) capacity *= 2;
+        char* resized = (char*)realloc(builder->data, capacity);
+        if (!resized) return 0;
+        builder->data = resized;
+        builder->capacity = capacity;
+    }
+    memcpy(builder->data + builder->length, text, length);
+    builder->length += length;
+    builder->data[builder->length] = '\0';
+    return 1;
+}
+
+static int stringBuilderAppendString(StringBuilder* builder, const char* text) {
+    return stringBuilderAppend(builder, text, strlen(text));
+}
+
+static int stringBuilderAppendJsonString(StringBuilder* builder, const char* text) {
+    if (!stringBuilderAppend(builder, "\"", 1)) return 0;
+    for (const unsigned char* p = (const unsigned char*)text; *p; ++p) {
+        switch (*p) {
+            case '"': if (!stringBuilderAppend(builder, "\\\"", 2)) return 0; break;
+            case '\\': if (!stringBuilderAppend(builder, "\\\\", 2)) return 0; break;
+            case '\b': if (!stringBuilderAppend(builder, "\\b", 2)) return 0; break;
+            case '\f': if (!stringBuilderAppend(builder, "\\f", 2)) return 0; break;
+            case '\n': if (!stringBuilderAppend(builder, "\\n", 2)) return 0; break;
+            case '\r': if (!stringBuilderAppend(builder, "\\r", 2)) return 0; break;
+            case '\t': if (!stringBuilderAppend(builder, "\\t", 2)) return 0; break;
+            default:
+                if (*p < 0x20) {
+                    char escape[7];
+                    snprintf(escape, sizeof(escape), "\\u%04x", *p);
+                    if (!stringBuilderAppend(builder, escape, strlen(escape))) return 0;
+                } else {
+                    if (!stringBuilderAppend(builder, (const char*)p, 1)) return 0;
+                }
+        }
+    }
+    return stringBuilderAppend(builder, "\"", 1);
+}
+
+#if defined(_WIN32)
+static int collectDirectoryEntries(const char* dir, char*** namesOut, size_t* countOut) {
+    const size_t dirLength = strlen(dir);
+    const int trailingSeparator = dirLength > 0 && (dir[dirLength - 1] == '\\' || dir[dirLength - 1] == '/');
+    char* pattern = (char*)malloc(dirLength + (trailingSeparator ? 0 : 1) + 2);
+    if (!pattern) return 0;
+    memcpy(pattern, dir, dirLength);
+    size_t offset = dirLength;
+    if (!trailingSeparator) pattern[offset++] = '\\';
+    pattern[offset++] = '*';
+    pattern[offset] = '\0';
+
+    WIN32_FIND_DATAA findData;
+    HANDLE handle = FindFirstFileA(pattern, &findData);
+    free(pattern);
+    if (handle == INVALID_HANDLE_VALUE) return 0;
+
+    size_t count = 0;
+    size_t capacity = 0;
+    char** names = NULL;
+    int failed = 0;
+    do {
+        if (strcmp(findData.cFileName, ".") != 0 && strcmp(findData.cFileName, "..") != 0) {
+            if (count == capacity) {
+                const size_t nextCapacity = capacity ? capacity * 2 : 16;
+                char** resized = (char**)realloc(names, nextCapacity * sizeof(char*));
+                if (!resized) { failed = 1; break; }
+                names = resized;
+                capacity = nextCapacity;
+            }
+            names[count] = duplicateString(findData.cFileName);
+            if (!names[count]) { failed = 1; break; }
+            ++count;
+        }
+    } while (FindNextFileA(handle, &findData));
+    FindClose(handle);
+
+    if (failed) {
+        for (size_t i = 0; i < count; ++i) free(names[i]);
+        free(names);
+        return 0;
+    }
+    *namesOut = names;
+    *countOut = count;
+    return 1;
+}
+#else
+static int collectDirectoryEntries(const char* dir, char*** namesOut, size_t* countOut) {
+    DIR* directory = opendir(dir);
+    if (!directory) return 0;
+
+    size_t count = 0;
+    size_t capacity = 0;
+    char** names = NULL;
+    int failed = 0;
+    struct dirent* entry;
+    while ((entry = readdir(directory)) != NULL) {
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+        if (count == capacity) {
+            const size_t nextCapacity = capacity ? capacity * 2 : 16;
+            char** resized = (char**)realloc(names, nextCapacity * sizeof(char*));
+            if (!resized) { failed = 1; break; }
+            names = resized;
+            capacity = nextCapacity;
+        }
+        names[count] = duplicateString(entry->d_name);
+        if (!names[count]) { failed = 1; break; }
+        ++count;
+    }
+    closedir(directory);
+
+    if (failed) {
+        for (size_t i = 0; i < count; ++i) free(names[i]);
+        free(names);
+        return 0;
+    }
+    *namesOut = names;
+    *countOut = count;
+    return 1;
+}
+#endif
+
+static int compareNames(const void* left, const void* right) {
+    return strcmp(*(const char* const*)left, *(const char* const*)right);
+}
+
 char* vyxrt_fs_list_dir(const char* path) {
-    (void)path;
-    char* out = (char*)malloc(3);
-    if (!out) return NULL;
-    strcpy(out, "[]");
-    return out;
+    StringBuilder builder;
+    builder.data = NULL;
+    builder.length = 0;
+    builder.capacity = 0;
+    char** names = NULL;
+    size_t count = 0;
+    int ok = stringBuilderAppend(&builder, "[", 1);
+
+    if (ok && path) ok = collectDirectoryEntries(path, &names, &count);
+
+    if (ok) {
+        if (count > 1) qsort(names, count, sizeof(char*), compareNames);
+        for (size_t i = 0; i < count && ok; ++i) {
+            if (i > 0 && !stringBuilderAppend(&builder, ",", 1)) { ok = 0; break; }
+            if (!stringBuilderAppendJsonString(&builder, names[i])) { ok = 0; break; }
+        }
+        if (ok && !stringBuilderAppend(&builder, "]", 1)) ok = 0;
+    }
+
+    for (size_t i = 0; i < count; ++i) free(names[i]);
+    free(names);
+    if (!ok) {
+        free(builder.data);
+        return duplicateString("[]");
+    }
+    return builder.data;
 }

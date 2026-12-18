@@ -80,7 +80,9 @@ private:
 
     void collectSources(const std::string& path, const std::string& importerPath,
                         std::vector<SourceModule>& out,
-                        std::unordered_set<std::string>& visited) const;
+                        std::unordered_set<std::string>& visited,
+                        std::vector<std::string>& stack, std::string& error,
+                        bool isRoot) const;
 
     std::string readFileText(const std::string& path) const;
 

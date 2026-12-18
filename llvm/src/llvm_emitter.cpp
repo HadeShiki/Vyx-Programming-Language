@@ -14,26 +14,6 @@
 namespace vyx {
 namespace {
 
-/* ---------------------------------------------------------------------------
- * Type model
- *
- * The Vyx IR is dynamically typed, so the emitter infers a static type per
- * register. Five types are supported end to end:
- *
- *   Int     i64
- *   Double  double
- *   Bool    i64 holding 0 or 1 (comparisons widen immediately)
- *   Str     ptr to a heap string, or to a global literal
- *   Arr     ptr (arrays are not lowered yet; they degrade to null)
- *
- * Local slots are dynamically typed, so every slot is an 8-byte i64 cell and
- * doubles/pointers are bit-cast on the way in and out. That keeps slot access
- * branch free and preserves the exact bit pattern of every value.
- *
- * Every SSA name is defined exactly once: helpers take the destination name
- * instead of returning a value to be re-assigned, which keeps the emitted
- * module valid under the LLVM verifier.
- * ------------------------------------------------------------------------- */
 
 enum class Ty : std::uint8_t { Unknown, Int, Double, Bool, Str, Arr, Dict, Closure, Void };
 
@@ -86,6 +66,70 @@ Ty constantType(const ir::Constant& value) {
     if (std::holds_alternative<ir::ClosureValue>(value)) return Ty::Closure;
     if (std::holds_alternative<ir::ArrayValue>(value)) return Ty::Arr;
     return Ty::Unknown; /* monostate: nil, adopts whatever the reader wants */
+}
+
+enum class CType : std::uint8_t { Int32, Int64, Double, Ptr, Void };
+
+struct NativeSig {
+    const char* fn;
+    std::vector<CType> params;
+    CType result;
+    Ty resultTy;
+};
+
+const NativeSig* nativeSignature(const std::string& name) {
+    static const std::unordered_map<std::string, NativeSig> table = [] {
+        std::unordered_map<std::string, NativeSig> m;
+        auto add = [&m](const char* n, const char* fn, std::vector<CType> params, CType result,
+                        Ty resultTy) { m.emplace(n, NativeSig{fn, std::move(params), result, resultTy}); };
+        add("math_sqrt", "vyxrt_math_sqrt", {CType::Double}, CType::Double, Ty::Double);
+        add("math_sin", "vyxrt_math_sin", {CType::Double}, CType::Double, Ty::Double);
+        add("math_cos", "vyxrt_math_cos", {CType::Double}, CType::Double, Ty::Double);
+        add("math_pow", "vyxrt_math_pow", {CType::Double, CType::Double}, CType::Double, Ty::Double);
+        add("math_floor", "vyxrt_math_floor", {CType::Double}, CType::Double, Ty::Double);
+        add("math_ceil", "vyxrt_math_ceil", {CType::Double}, CType::Double, Ty::Double);
+        add("math_abs", "vyxrt_math_abs", {CType::Double}, CType::Double, Ty::Double);
+        add("time_now", "vyxrt_time_now", {}, CType::Double, Ty::Double);
+        add("time_sleep_ms", "vyxrt_time_sleep_ms", {CType::Int32}, CType::Void, Ty::Void);
+        add("random_seed", "vyxrt_random_seed", {CType::Int64}, CType::Void, Ty::Void);
+        add("random_int", "vyxrt_random_int", {CType::Int64, CType::Int64}, CType::Int64, Ty::Int);
+        add("random_double", "vyxrt_random_double", {}, CType::Double, Ty::Double);
+        add("fs_exists", "vyxrt_fs_exists", {CType::Ptr}, CType::Int32, Ty::Int);
+        add("fs_list_dir", "vyxrt_fs_list_dir", {CType::Ptr}, CType::Ptr, Ty::Str);
+        return m;
+    }();
+    auto it = table.find(name);
+    return it == table.end() ? nullptr : &it->second;
+}
+
+std::string nativeNameOf(const ir::Function& fn, const ir::Inst& inst) {
+    if (inst.src1 >= 0 && inst.src1 < static_cast<int>(fn.constants.size()) &&
+        std::holds_alternative<std::string>(fn.constants[inst.src1])) {
+        return std::get<std::string>(fn.constants[inst.src1]);
+    }
+    return inst.name;
+}
+
+const char* llvmCType(CType type) {
+    switch (type) {
+    case CType::Int32: return "i32";
+    case CType::Int64: return "i64";
+    case CType::Double: return "double";
+    case CType::Ptr: return "ptr";
+    case CType::Void: return "void";
+    }
+    return "i64";
+}
+
+Ty ctypeToTy(CType type) {
+    switch (type) {
+    case CType::Int32:
+    case CType::Int64: return Ty::Int;
+    case CType::Double: return Ty::Double;
+    case CType::Ptr: return Ty::Str;
+    case CType::Void: return Ty::Void;
+    }
+    return Ty::Int;
 }
 
 int registerCount(const ir::Function& fn) {
@@ -267,6 +311,11 @@ ModuleTypes inferTypes(const ir::Module& module) {
                         inferred = types.functions[static_cast<std::size_t>(inst.imm)].result;
                     }
                     break;
+                case ir::Opcode::CallNative: {
+                    const NativeSig* sig = nativeSignature(nativeNameOf(fn, inst));
+                    inferred = sig ? sig->resultTy : Ty::Unknown;
+                    break;
+                }
                 default:
                     break;
                 }
@@ -594,6 +643,72 @@ private:
             return dst;
         }
         return copyInto(dst, src, to);
+    }
+
+    std::string convertArgToC(const std::string& value, Ty from, CType to) {
+        from = normalize(from);
+        if (to == CType::Double) {
+            if (from == Ty::Double) return value;
+            const std::string d = fresh();
+            out_ << "  " << d << " = sitofp i64 " << value << " to double\n";
+            return d;
+        }
+        if (to == CType::Int64) {
+            if (from == Ty::Int) return value;
+            const std::string i = fresh();
+            out_ << "  " << i << " = fptosi double " << value << " to i64\n";
+            return i;
+        }
+        if (to == CType::Int32) {
+            if (from == Ty::Int) {
+                const std::string s = fresh();
+                out_ << "  " << s << " = trunc i64 " << value << " to i32\n";
+                return s;
+            }
+            const std::string i = fresh();
+            out_ << "  " << i << " = fptosi double " << value << " to i64\n";
+            const std::string s = fresh();
+            out_ << "  " << s << " = trunc i64 " << i << " to i32\n";
+            return s;
+        }
+        if (from == Ty::Str) return value;
+        const std::string p = fresh();
+        out_ << "  " << p << " = inttoptr i64 " << value << " to ptr\n";
+        return p;
+    }
+
+    void emitCallNative(const ir::Inst& inst, const std::string& dst, Ty dstType) {
+        const ir::Function& fn = module_.functions[index_];
+        const std::string name = nativeNameOf(fn, inst);
+        const NativeSig* sig = nativeSignature(name);
+        if (sig == nullptr) {
+            out_ << "  ; unsupported native: " << name << "\n";
+            emitConstantInto(dst, dstType, ir::Constant{std::monostate{}});
+            return;
+        }
+
+        std::string call = std::string("call ") + llvmCType(sig->result) + " @" + sig->fn + "(";
+        for (std::size_t a = 0; a < inst.args.size(); ++a) {
+            const std::string argument =
+                convertArgToC(reg(inst.args[a]), typeOf(inst.args[a]), sig->params[a]);
+            if (a) call += ", ";
+            call += std::string(llvmCType(sig->params[a])) + " " + argument;
+        }
+        call += ")";
+
+        if (sig->result == CType::Void) {
+            out_ << "  " << call << "\n";
+            emitConstantInto(dst, dstType, ir::Constant{std::monostate{}});
+            return;
+        }
+
+        const std::string raw = fresh();
+        out_ << "  " << raw << " = " << call << "\n";
+        if (sig->result == CType::Int32) {
+            out_ << "  " << dst << " = zext i32 " << raw << " to i64\n";
+        } else {
+            convertInto(dst, raw, ctypeToTy(sig->result), dstType);
+        }
     }
 
     /* Slot traffic: box a value into an i64 cell (returns the cell name). */
@@ -1118,6 +1233,10 @@ private:
             break;
         }
 
+        case ir::Opcode::CallNative:
+            emitCallNative(inst, dst, dstType);
+            break;
+
         case ir::Opcode::ReadLine:
             out_ << "  " << dst << " = call ptr @vyxrt_read_line()\n";
             break;
@@ -1540,7 +1659,21 @@ std::string emitLlvmIr(const ir::Module& module) {
     out << "declare ptr @vyxrt_upvalue_get(ptr)\n";
     out << "declare void @vyxrt_upvalue_set(ptr, ptr)\n";
     out << "declare ptr @vyxrt_closure_fn(ptr)\n";
-    out << "declare void @vyxrt_upvalue_close(ptr)\n\n";
+    out << "declare void @vyxrt_upvalue_close(ptr)\n";
+    out << "declare double @vyxrt_math_sqrt(double)\n";
+    out << "declare double @vyxrt_math_sin(double)\n";
+    out << "declare double @vyxrt_math_cos(double)\n";
+    out << "declare double @vyxrt_math_pow(double, double)\n";
+    out << "declare double @vyxrt_math_floor(double)\n";
+    out << "declare double @vyxrt_math_ceil(double)\n";
+    out << "declare double @vyxrt_math_abs(double)\n";
+    out << "declare double @vyxrt_time_now()\n";
+    out << "declare void @vyxrt_time_sleep_ms(i32)\n";
+    out << "declare void @vyxrt_random_seed(i64)\n";
+    out << "declare i64 @vyxrt_random_int(i64, i64)\n";
+    out << "declare double @vyxrt_random_double()\n";
+    out << "declare i32 @vyxrt_fs_exists(ptr)\n";
+    out << "declare ptr @vyxrt_fs_list_dir(ptr)\n\n";
 
     for (std::size_t i = 0; i < strings.size(); ++i) {
         const std::string& text = *strings[i];

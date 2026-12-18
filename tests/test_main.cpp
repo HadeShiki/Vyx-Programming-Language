@@ -8,7 +8,10 @@
 #include "vyx/support/diagnostic.hpp"
 #include "vyx/support/source.hpp"
 
+#include "test_util.hpp"
+
 #include <cassert>
+#include <cstdio>
 #include <iostream>
 #include <string>
 
@@ -113,6 +116,7 @@ void runValidateTests();
 void runIntegrationTests();
 void runConformanceTests();
 void runLlvmParityTests();
+void runNativeParityTests();
 
 int main() {
     runLexerTests();
@@ -132,8 +136,19 @@ int main() {
     testVmForLoop();
     testVmStruct();
     testBundleRoundTrip();
+    std::cout.flush();
+    fflush(stdout);
     runConformanceTests();
+    std::cout.flush();
+    fflush(stdout);
     runLlvmParityTests();
+    std::cout.flush();
+    fflush(stdout);
+    runNativeParityTests();
+    if (testutil::failureCount() != 0) {
+        std::cout << testutil::failureCount() << " check(s) failed\n";
+        return 1;
+    }
     std::cout << "all tests passed\n";
     return 0;
 }

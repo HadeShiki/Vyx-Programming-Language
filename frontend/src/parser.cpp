@@ -59,13 +59,29 @@ void Parser::synchronize() {
 }
 
 void Parser::errorAt(const Token& token, const std::string& message) {
+    if (depthFailure_) return;
     hadError_ = true;
     diagnostics_.error(token.location, message);
+}
+
+std::unique_ptr<ast::LiteralExpr> Parser::fallbackLiteral() {
+    auto literal = std::make_unique<ast::LiteralExpr>();
+    literal->location = peek().location;
+    literal->value = std::monostate{};
+    return literal;
+}
+
+void Parser::skipToStatementEnd() {
+    while (!check(TokenKind::End)) {
+        if (peek().kind == TokenKind::Semi || peek().kind == TokenKind::RBrace) return;
+        advance();
+    }
 }
 
 ast::Module Parser::parseModule() {
     ast::Module module;
     while (!check(TokenKind::End)) {
+        depthFailure_ = false;
         if (check(TokenKind::Fn)) {
             module.functions.push_back(parseFunction());
         } else {
@@ -116,6 +132,7 @@ std::unique_ptr<ast::BlockStmt> Parser::parseBlock() {
     auto block = std::make_unique<ast::BlockStmt>();
     block->location = open.location;
     while (!check(TokenKind::RBrace) && !check(TokenKind::End)) {
+        depthFailure_ = false;
         auto stmt = parseStatement();
         if (stmt) block->statements.push_back(std::move(stmt));
         if (hadError_) synchronize();
@@ -454,14 +471,13 @@ std::unique_ptr<ast::BaseExpr> Parser::parseExpression() {
 }
 
 std::unique_ptr<ast::BaseExpr> Parser::parseConditional() {
+    if (depthFailure_) { skipToStatementEnd(); return fallbackLiteral(); }
     if (++depth_ > 512) {
         diagnostics_.error(peek().location, "expression nesting too deep");
+        depthFailure_ = true;
         --depth_;
-        advance();
-        auto fallback = std::make_unique<ast::LiteralExpr>();
-        fallback->location = peek().location;
-        fallback->value = std::monostate{};
-        return fallback;
+        skipToStatementEnd();
+        return fallbackLiteral();
     }
     auto result = parseConditionalImpl();
     --depth_;
@@ -566,12 +582,21 @@ std::unique_ptr<ast::BaseExpr> Parser::parseFactor() {
 }
 
 std::unique_ptr<ast::BaseExpr> Parser::parseUnary() {
+    if (depthFailure_) { skipToStatementEnd(); return fallbackLiteral(); }
     if (check(TokenKind::Bang) || check(TokenKind::Minus)) {
+        if (++depth_ > 512) {
+            diagnostics_.error(peek().location, "expression nesting too deep");
+            depthFailure_ = true;
+            --depth_;
+            skipToStatementEnd();
+            return fallbackLiteral();
+        }
         Token op = advance();
         auto expr = std::make_unique<ast::UnaryExpr>();
         expr->location = op.location;
         expr->op = std::string(op.lexeme);
         expr->operand = parseUnary();
+        --depth_;
         return expr;
     }
     return parseCall();

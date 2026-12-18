@@ -1,0 +1,411 @@
+#include "vyx/llvm/llvm_emitter.hpp"
+#include "vyx/sema/module_resolver.hpp"
+#include "vyx/vm/bytecode_emitter.hpp"
+#include "vyx/vm/validate.hpp"
+#include "vyx/vm/vm.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include <io.h>
+#include <fcntl.h>
+#include <process.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+namespace fs = std::filesystem;
+
+#ifndef VYX_SOURCE_DIR
+#define VYX_SOURCE_DIR "."
+#endif
+
+namespace {
+
+std::string readFile(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return "";
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+bool writeFile(const fs::path& path, const std::string& text) {
+    std::ofstream out(path, std::ios::binary);
+    if (!out) return false;
+    out << text;
+    return static_cast<bool>(out);
+}
+
+std::string captureStdout(std::function<void()> thunk) {
+    std::cout.flush();
+    fflush(stdout);
+    int pipefd[2] = {-1, -1};
+    if (_pipe(pipefd, 4096, _O_TEXT) != 0) return "";
+    int savedStdout = _dup(_fileno(stdout));
+    if (savedStdout < 0) { _close(pipefd[0]); _close(pipefd[1]); return ""; }
+    _dup2(pipefd[1], _fileno(stdout));
+    fflush(stdout);
+    thunk();
+    fflush(stdout);
+    _dup2(savedStdout, _fileno(stdout));
+    _close(savedStdout);
+    _close(pipefd[1]);
+
+    std::string output;
+    char buffer[4096];
+    int bytes = 0;
+    while ((bytes = _read(pipefd[0], buffer, static_cast<unsigned>(sizeof(buffer) - 1))) > 0) {
+        buffer[bytes] = '\0';
+        output += buffer;
+    }
+    _close(pipefd[0]);
+    return output;
+}
+
+vyx::ModuleResolver makeResolver() {
+    vyx::ModuleResolver resolver({"."});
+    resolver.addSearchPath(".");
+    resolver.addSearchPath((fs::path(VYX_SOURCE_DIR) / "stdlib").string());
+    resolver.registerNative("math_sqrt");
+    resolver.registerNative("math_sin");
+    resolver.registerNative("math_cos");
+    resolver.registerNative("math_pow");
+    resolver.registerNative("math_floor");
+    resolver.registerNative("math_ceil");
+    resolver.registerNative("math_abs");
+    resolver.registerNative("time_now");
+    resolver.registerNative("time_sleep_ms");
+    resolver.registerNative("random_seed");
+    resolver.registerNative("random_int");
+    resolver.registerNative("random_double");
+    resolver.registerNative("fs_exists");
+    resolver.registerNative("fs_list_dir");
+    return resolver;
+}
+
+struct Compiled {
+    std::string vmOutput;
+    std::string ir;
+};
+
+bool compileWithNatives(const fs::path& sourcePath, Compiled& out, std::string& error) {
+    vyx::ModuleResolver resolver = makeResolver();
+
+    vyx::ir::Module irModule;
+    if (!resolver.loadIrProgram(sourcePath.string(), irModule, error)) return false;
+
+    vyx::vm::BytecodeModule bytecode = vyx::emitBytecode(irModule);
+    if (!vyx::vm::validateBytecode(bytecode, error)) return false;
+    out.vmOutput = captureStdout([&]() {
+        vyx::vm::Vm vm;
+        vm.run(bytecode, error);
+    });
+    if (!error.empty()) return false;
+
+    out.ir = vyx::emitLlvmIr(irModule);
+    return !out.ir.empty();
+}
+
+std::string findClangPlusPlus() {
+    const std::vector<std::string> candidates = {
+        "clang++",
+        "C:/msys64/ucrt64/bin/clang++",
+    };
+    for (const auto& candidate : candidates) {
+        std::string probe = candidate + " --version >nul 2>&1";
+        if (std::system(probe.c_str()) == 0) return candidate;
+    }
+    return "";
+}
+
+#ifdef _WIN32
+std::string shellFreeCommand(const std::string& program, const std::vector<std::string>& args) {
+    std::string executable = program;
+    if (executable.find('/') != std::string::npos) {
+        for (char& c : executable) if (c == '/') c = '\\';
+    }
+    std::string command = "\"" + executable + "\"";
+    for (const auto& arg : args) command += " \"" + arg + "\"";
+    return command;
+}
+
+int runProcessNoShell(const std::string& program, const std::vector<std::string>& args,
+                      const std::string& logPath) {
+    std::string command = shellFreeCommand(program, args);
+
+    HANDLE log = CreateFileA(logPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                            FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (log == INVALID_HANDLE_VALUE) return -1;
+
+    STARTUPINFOA info{};
+    info.cb = sizeof(info);
+    info.dwFlags = STARTF_USESTDHANDLES;
+    info.hStdOutput = log;
+    info.hStdError = log;
+    info.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+
+    PROCESS_INFORMATION process{};
+    BOOL started = CreateProcessA(nullptr, command.data(), nullptr, nullptr, TRUE,
+                                 CREATE_NO_WINDOW, nullptr, nullptr, &info, &process);
+    CloseHandle(log);
+    if (!started) return -1;
+
+    WaitForSingleObject(process.hProcess, INFINITE);
+    DWORD code = 0;
+    GetExitCodeProcess(process.hProcess, &code);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return static_cast<int>(code);
+}
+
+bool runProcessCapture(const std::string& program, const std::vector<std::string>& args,
+                       std::string& output) {
+    std::string command = shellFreeCommand(program, args);
+
+    SECURITY_ATTRIBUTES security{};
+    security.nLength = sizeof(security);
+    security.bInheritHandle = TRUE;
+
+    HANDLE readPipe = nullptr;
+    HANDLE writePipe = nullptr;
+    if (!CreatePipe(&readPipe, &writePipe, &security, 0)) return false;
+    SetHandleInformation(readPipe, HANDLE_FLAG_INHERIT, 0);
+
+    STARTUPINFOA info{};
+    info.cb = sizeof(info);
+    info.dwFlags = STARTF_USESTDHANDLES;
+    info.hStdOutput = writePipe;
+    info.hStdError = writePipe;
+    info.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+
+    PROCESS_INFORMATION process{};
+    BOOL started = CreateProcessA(nullptr, command.data(), nullptr, nullptr, TRUE, 0,
+                                 nullptr, nullptr, &info, &process);
+    CloseHandle(writePipe);
+    if (!started) {
+        CloseHandle(readPipe);
+        return false;
+    }
+
+    output.clear();
+    char buffer[4096];
+    DWORD count = 0;
+    while (ReadFile(readPipe, buffer, sizeof(buffer), &count, nullptr) && count > 0)
+        output.append(buffer, count);
+    CloseHandle(readPipe);
+
+    WaitForSingleObject(process.hProcess, INFINITE);
+    DWORD code = 0;
+    GetExitCodeProcess(process.hProcess, &code);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return code == 0;
+}
+#endif
+
+bool buildAndRunNative(const std::string& ir, const std::string& compiler,
+                       const fs::path& runtimeDir, std::string& output, std::string& error) {
+    fs::path tmp = fs::temp_directory_path() /
+                   ("vyx_parity_" + std::to_string(static_cast<unsigned long>(_getpid())));
+    fs::create_directories(tmp);
+    fs::path ll = tmp / "p.ll";
+    fs::path exe = tmp / "p.exe";
+    fs::path buildLog = tmp / "build.log";
+
+    if (!writeFile(ll, ir)) { error = "cannot write " + ll.string(); fs::remove_all(tmp); return false; }
+
+#ifdef _WIN32
+    const std::vector<std::string> linkArgs = {
+        ll.string(), (runtimeDir / "os.c").string(),
+        (runtimeDir / "llvm_helpers.cpp").string(), "-static", "-o", exe.string()};
+    if (runProcessNoShell(compiler, linkArgs, buildLog.string()) != 0) {
+        error = "native build failed: " + readFile(buildLog);
+        fs::remove_all(tmp);
+        return false;
+    }
+    if (!runProcessCapture(exe.string(), {}, output)) {
+        error = "native executable failed to run";
+        fs::remove_all(tmp);
+        return false;
+    }
+#else
+    std::string cmd = "\"" + compiler + "\" \"" + ll.string() + "\" \"" +
+                      (runtimeDir / "os.c").string() + "\" \"" +
+                      (runtimeDir / "llvm_helpers.cpp").string() +
+                      "\" -static -o \"" + exe.string() + "\" 2> \"" + buildLog.string() + "\"";
+    if (std::system(cmd.c_str()) != 0) {
+        error = "native build failed: " + readFile(buildLog);
+        fs::remove_all(tmp);
+        return false;
+    }
+
+    FILE* pipe = _popen(exe.string().c_str(), "r");
+    if (!pipe) {
+        error = "failed to run native executable";
+        fs::remove_all(tmp);
+        return false;
+    }
+    output.clear();
+    char buffer[4096];
+    std::size_t n = 0;
+    while ((n = std::fread(buffer, 1, sizeof(buffer), pipe)) > 0) output.append(buffer, n);
+    _pclose(pipe);
+#endif
+
+    fs::remove_all(tmp);
+    return true;
+}
+
+std::string normalizeEol(const std::string& text) {
+    std::string out;
+    out.reserve(text.size());
+    for (char c : text) if (c != '\r') out.push_back(c);
+    return out;
+}
+
+void runNativeParityCase(const fs::path& sourcePath, const std::string& compiler,
+                         const fs::path& runtimeDir, int& failures) {
+    Compiled compiled;
+    std::string error;
+    if (!compileWithNatives(sourcePath, compiled, error)) {
+        std::cerr << "FAIL: " << sourcePath.filename() << " compile error: " << error << "\n";
+        ++failures;
+        return;
+    }
+
+    std::string nativeOutput;
+    if (!buildAndRunNative(compiled.ir, compiler, runtimeDir, nativeOutput, error)) {
+        std::cerr << "FAIL: " << sourcePath.filename() << " native error: " << error << "\n";
+        ++failures;
+        return;
+    }
+
+    if (normalizeEol(nativeOutput) != normalizeEol(compiled.vmOutput)) {
+        std::cerr << "FAIL: " << sourcePath.filename() << " VM/native mismatch\n"
+                  << "  VM:     [" << compiled.vmOutput << "]\n"
+                  << "  native: [" << nativeOutput << "]\n";
+        ++failures;
+        return;
+    }
+
+    std::cout << "  ok: " << sourcePath.filename() << "\n";
+}
+
+const char* kNativeMathSource =
+    "print(math_sqrt(16));\n"
+    "print(math_pow(2, 10));\n"
+    "print(math_sin(0));\n"
+    "print(math_cos(0));\n"
+    "print(math_abs(-7));\n"
+    "print(math_floor(3.7));\n"
+    "print(math_ceil(3.2));\n";
+
+std::string forwardSlashes(const fs::path& path) {
+    std::string text = path.string();
+    for (char& c : text) if (c == '\\') c = '/';
+    return text;
+}
+
+std::string nativeMoreSource() {
+    const std::string existing = forwardSlashes(fs::path(VYX_SOURCE_DIR) / "runtime" / "os.c");
+    return "random_seed(12345);\n"
+           "print(random_int(1, 100));\n"
+           "print(random_int(1, 100));\n"
+           "print(random_double() >= 0);\n"
+           "print(fs_exists(\"" +
+           existing +
+           "\"));\n"
+           "print(fs_exists(\"tests/native_parity/definitely_missing.vyx\"));\n";
+}
+
+int runFsListDirTest(const std::string& compiler, const fs::path& runtimeDir) {
+    const fs::path base =
+        fs::temp_directory_path() / ("vyx_fsdir_" + std::to_string(static_cast<unsigned long>(_getpid())));
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    fs::create_directories(base, ec);
+    if (ec) {
+        std::cerr << "FAIL: cannot create temp directory for fs_list_dir test\n";
+        return 1;
+    }
+
+    for (const auto& name : {"alpha.txt", "beta.txt", "gamma file.txt"}) writeFile(base / name, "x");
+    fs::create_directory(base / "subdir");
+
+    const std::string expected =
+        "[\"alpha.txt\",\"beta.txt\",\"gamma file.txt\",\"subdir\"]\n";
+    const fs::path casePath = fs::path(
+        "vyx_fsdir_case_" + std::to_string(static_cast<unsigned long>(_getpid())) + ".vyx");
+    if (!writeFile(casePath, "print(fs_list_dir(\"" + forwardSlashes(base) + "\"));\n")) {
+        std::cerr << "FAIL: cannot write fs_list_dir test case\n";
+        fs::remove_all(base, ec);
+        return 1;
+    }
+
+    Compiled compiled;
+    std::string error;
+    int failures = 0;
+    if (!compileWithNatives(casePath, compiled, error)) {
+        std::cerr << "FAIL: fs_list_dir compile error: " << error << "\n";
+        failures = 1;
+    } else {
+        std::string nativeOutput;
+        if (!buildAndRunNative(compiled.ir, compiler, runtimeDir, nativeOutput, error)) {
+            std::cerr << "FAIL: fs_list_dir native build/run: " << error << "\n";
+            failures = 1;
+        } else if (normalizeEol(compiled.vmOutput) != expected ||
+                   normalizeEol(nativeOutput) != expected) {
+            std::cerr << "FAIL: fs_list_dir listing mismatch\n"
+                      << "  expected: [" << expected << "]\n"
+                      << "  VM:       [" << compiled.vmOutput << "]\n"
+                      << "  native:   [" << nativeOutput << "]\n";
+            failures = 1;
+        }
+    }
+
+    fs::remove_all(base, ec);
+    fs::remove(casePath, ec);
+    if (failures == 0) std::cout << "  ok: fs_list_dir listing\n";
+    return failures;
+}
+
+}  // namespace
+
+void runNativeParityTests() {
+    const std::string compiler = findClangPlusPlus();
+    if (compiler.empty()) {
+        std::cout << "native parity: skipped (no clang++ found to execute LLVM IR)\n";
+        return;
+    }
+
+    const fs::path runtimeDir = fs::path(VYX_SOURCE_DIR) / "runtime";
+    const std::vector<std::string> sources = {kNativeMathSource, nativeMoreSource()};
+
+    int failures = 0;
+    for (const auto& source : sources) {
+        fs::path casePath = fs::path("vyx_parity_case_" +
+                                     std::to_string(static_cast<unsigned long>(_getpid())) + ".vyx");
+        if (!writeFile(casePath, source)) {
+            std::cerr << "FAIL: cannot write temp case\n";
+            ++failures;
+            continue;
+        }
+        runNativeParityCase(casePath, compiler, runtimeDir, failures);
+        fs::remove(casePath);
+    }
+
+    failures += runFsListDirTest(compiler, runtimeDir);
+
+    if (failures != 0) {
+        std::cerr << failures << " native parity case(s) failed\n";
+        std::exit(1);
+    }
+    std::cout << "native parity: " << (sources.size() + 1) << "/" << (sources.size() + 1)
+              << " cases passed\n";
+}

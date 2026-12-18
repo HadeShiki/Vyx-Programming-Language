@@ -3,8 +3,12 @@
 #include "vyx/support/diagnostic.hpp"
 #include "vyx/support/source.hpp"
 
+#include "test_util.hpp"
+
 #include <cassert>
+#include <random>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -14,6 +18,24 @@ vyx::ast::Module parseSource(const std::string& text) {
     vyx::Lexer lexer(source, diagnostics);
     vyx::Parser parser(lexer.scanAll(), diagnostics);
     return parser.parseModule();
+}
+
+struct Parsed {
+    vyx::ast::Module module;
+    bool hasErrors = false;
+    std::string rendered;
+};
+
+Parsed parseSourceChecked(const std::string& text) {
+    vyx::SourceBuffer source("t.vyx", text);
+    vyx::DiagnosticEngine diagnostics(&source);
+    vyx::Lexer lexer(source, diagnostics);
+    vyx::Parser parser(lexer.scanAll(), diagnostics);
+    Parsed result;
+    result.module = parser.parseModule();
+    result.hasErrors = diagnostics.hasErrors();
+    result.rendered = diagnostics.render();
+    return result;
 }
 
 void testLetAndPrint() {
@@ -95,6 +117,64 @@ void testFieldAccess() {
     assert(fieldAccess->field == "x");
 }
 
+void testDeepUnaryNestingReportsCleanly() {
+    const std::string source = std::string(100000, '!') + "true;";
+    const Parsed parsed = parseSourceChecked(source);
+    testutil::check(parsed.hasErrors, "deep unary chain reports an error");
+    testutil::check(parsed.rendered.find("expression nesting too deep") != std::string::npos,
+                    "deep unary chain reports an expression nesting error");
+    testutil::check(parsed.module.statements.size() == 1, "deep unary chain yields one statement");
+}
+
+void testDeepParenNestingReportsCleanly() {
+    const std::string source = "let x = " + std::string(100000, '(') + "1" +
+                              std::string(100000, ')') + ";";
+    const Parsed parsed = parseSourceChecked(source);
+    testutil::check(parsed.hasErrors, "deep paren chain reports an error");
+    testutil::check(parsed.rendered.find("expression nesting too deep") != std::string::npos,
+                    "deep paren chain reports an expression nesting error");
+    testutil::check(parsed.module.statements.size() == 1, "deep paren chain yields one statement");
+}
+
+void testModerateNestingParses() {
+    std::string expression = "1";
+    for (int i = 0; i < 400; ++i) expression = "(" + expression + ")";
+    const Parsed parsed = parseSourceChecked("let x = " + expression + ";\nprint(x);");
+    testutil::check(!parsed.hasErrors, "moderate nesting parses without errors");
+    testutil::check(parsed.module.statements.size() == 2, "moderate nesting yields two statements");
+}
+
+void testSyntaxErrorRecoversCleanly() {
+    const Parsed parsed = parseSourceChecked("let x = ;\nprint(2);");
+    testutil::check(parsed.hasErrors, "syntax error reports an error");
+    testutil::check(parsed.rendered.find("expected an expression") != std::string::npos,
+                    "syntax error reports a precise message");
+    testutil::check(parsed.module.statements.size() == 2,
+                    "parsing resumes after a syntax error");
+}
+
+void testFuzzParsing() {
+    std::mt19937 rng(0x5EED1234u);
+    const std::vector<std::string> tokens = {
+        "fn", "let", "if", "else", "while", "for", "return", "print", "struct",
+        "(", ")", "{", "}", ";", ",", ":", "+", "-", "*", "/", "%",
+        "=", "==", "!=", "<", ">", "<=", ">=", "!", "&", "|", "&&", "||",
+        "i32", "string", "bool", "true", "false", "x", "y", "1", "0", "2",
+        "import", "\"s\""};
+
+    for (int iteration = 0; iteration < 300; ++iteration) {
+        const int length = static_cast<int>(rng() % 80);
+        std::string input;
+        input.reserve(static_cast<std::size_t>(length) + 2004);
+        for (int i = 0; i < length; ++i) input += tokens[rng() % tokens.size()];
+        if (iteration % 25 == 0) input.append(2000, '!');
+        if (iteration % 37 == 0) input.append(2000, '(');
+
+        const Parsed parsed = parseSourceChecked(input);
+        if (parsed.hasErrors) (void)parsed.rendered;
+    }
+}
+
 }
 
 void runParserTests() {
@@ -106,4 +186,9 @@ void runParserTests() {
     testBreakContinue();
     testStructDecl();
     testFieldAccess();
+    testDeepUnaryNestingReportsCleanly();
+    testDeepParenNestingReportsCleanly();
+    testModerateNestingParses();
+    testSyntaxErrorRecoversCleanly();
+    testFuzzParsing();
 }

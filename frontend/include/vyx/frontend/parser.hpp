@@ -25,6 +25,8 @@ private:
     Token matchOrError(TokenKind kind, const char* message);
     void synchronize();
     void errorAt(const Token& token, const std::string& message);
+    std::unique_ptr<ast::LiteralExpr> fallbackLiteral();
+    void skipToStatementEnd();
 
     std::unique_ptr<ast::BaseStmt> parseStatement();
     std::unique_ptr<ast::BaseStmt> parseLet(bool isConst = false);
@@ -61,6 +63,7 @@ private:
     DiagnosticEngine& diagnostics_;
     std::size_t current_ = 0;
     bool hadError_ = false;
+    bool depthFailure_ = false;
     int depth_ = 0;
 };
 

@@ -67,6 +67,10 @@ long long vyxrt_random_int(long long min, long long max);
 double vyxrt_random_double(void);
 
 int vyxrt_fs_exists(const char* path);
+/* Lists a directory as a JSON array of its entry names (files and
+   subdirectories), sorted, with each name JSON-escaped. Returns "[]" when
+   the path cannot be opened. The returned buffer is heap allocated and
+   owned by the caller. */
 char* vyxrt_fs_list_dir(const char* path);
 
 /* Upvalue cells: heap-allocated boxes shared between closures and their
