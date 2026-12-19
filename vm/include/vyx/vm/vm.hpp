@@ -31,6 +31,7 @@ public:
     bool runSession(const BytecodeModule& module,
                     const std::vector<ir::Constant>& initialLocals,
                     std::vector<ir::Constant>* finalLocals,
+                    std::vector<ir::Constant>* finalRegs,
                     std::string& error);
 
     /* Run a specific function by index with the given arguments.

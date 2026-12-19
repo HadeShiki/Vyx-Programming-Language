@@ -10,6 +10,7 @@ namespace {
 struct FunctionLowerer {
     ir::Function fn;
     int nextRegister = 0;
+    int lastExprReg = -1;
     const std::unordered_set<std::string>* nativeFunctions = nullptr;
 
     struct LoopContext {
@@ -714,7 +715,7 @@ struct FunctionLowerer {
             return;
         }
         if (const auto* exprStmt = dynamic_cast<const ast::ExprStmt*>(&stmt)) {
-            (void)lowerExpr(*exprStmt->expression);
+            lastExprReg = lowerExpr(*exprStmt->expression);
             return;
         }
         if (const auto* ifStmt = dynamic_cast<const ast::IfStmt*>(&stmt)) {
@@ -933,11 +934,12 @@ struct FunctionLowerer {
 }
 
 ir::Module lowerToIr(const ast::Module& module) {
-    return lowerToIr(module, {});
+    return lowerToIr(module, {}, nullptr);
 }
 
 ir::Module lowerToIr(const ast::Module& module,
-                     const std::unordered_set<std::string>& nativeFunctions) {
+                     const std::unordered_set<std::string>& nativeFunctions,
+                     int* lastExprReg) {
     ir::Module irModule;
 
     // Collect struct field counts from module-level struct declarations.
@@ -1002,6 +1004,7 @@ ir::Module lowerToIr(const ast::Module& module,
         mainLowerer.emit(ret);
         irModule.mainIndex = static_cast<int>(irModule.functions.size());
         irModule.functions.push_back(std::move(mainLowerer.fn));
+        if (lastExprReg) *lastExprReg = mainLowerer.lastExprReg;
     }
     return irModule;
 }
