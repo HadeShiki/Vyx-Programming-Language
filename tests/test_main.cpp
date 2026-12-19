@@ -118,6 +118,7 @@ void runConformanceTests();
 void runLlvmParityTests();
 void runNativeParityTests();
 void runNativeParityConformanceTests();
+void runNativeModuleTest();
 void runMemoryStressTests();
 
 int main() {
@@ -148,6 +149,7 @@ int main() {
     fflush(stdout);
     runNativeParityTests();
     runNativeParityConformanceTests();
+    runNativeModuleTest();
     runMemoryStressTests();
     if (testutil::failureCount() != 0) {
         std::cout << testutil::failureCount() << " check(s) failed\n";

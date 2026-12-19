@@ -1,5 +1,9 @@
 #include "vyx/llvm/llvm_emitter.hpp"
 #include "vyx/sema/module_resolver.hpp"
+#include "vyx/sema/semantic.hpp"
+#include "vyx/frontend/lexer.hpp"
+#include "vyx/frontend/parser.hpp"
+#include "vyx/ir/lowering.hpp"
 #include "vyx/vm/bytecode_emitter.hpp"
 #include "vyx/vm/validate.hpp"
 #include "vyx/vm/vm.hpp"
@@ -118,8 +122,8 @@ bool compileWithNatives(const fs::path& sourcePath, Compiled& out, std::string& 
 
 std::string findClangPlusPlus() {
     const std::vector<std::string> candidates = {
-        "clang++",
         "C:/msys64/ucrt64/bin/clang++",
+        "clang++",
     };
     for (const auto& candidate : candidates) {
         std::string probe = candidate + " --version >nul 2>&1";
@@ -486,4 +490,102 @@ void runNativeParityTests() {
     }
     std::cout << "native parity: " << (sources.size() + 1) << "/" << (sources.size() + 1)
               << " cases passed\n";
+}
+
+void runNativeModuleTest() {
+    const std::string compiler = findClangPlusPlus();
+    if (compiler.empty()) {
+        std::cout << "native module: skipped (no clang++ found)\n";
+        return;
+    }
+
+    const fs::path moduleSrc =
+        fs::path(VYX_SOURCE_DIR) / "tests" / "native_modules" / "test_module.c";
+    if (!fs::exists(moduleSrc)) {
+        std::cerr << "FAIL: native module source not found: " << moduleSrc << "\n";
+        std::exit(1);
+    }
+
+    fs::path tmp = fs::temp_directory_path() /
+                   ("vyx_native_mod_" + std::to_string(static_cast<unsigned long>(_getpid())));
+    fs::create_directories(tmp);
+    fs::path dllPath = tmp / "test_module";
+#if defined(_WIN32)
+    dllPath += ".dll";
+#else
+    dllPath += ".so";
+#endif
+
+    /* Compile the C source into a shared library. */
+    bool buildOk = false;
+#if defined(_WIN32)
+    /* Write a batch file to avoid cmd.exe quoting pitfalls. */
+    fs::path buildBat = tmp / "build.bat";
+    std::string batCmd = "@echo off\r\n" + compiler + " -shared -O2 -x c -I\"" +
+        fs::path(VYX_SOURCE_DIR).string() + "/runtime/include\" \"" +
+        moduleSrc.string() + "\" -o \"" + dllPath.string() + "\"\r\n";
+    if (writeFile(buildBat, batCmd)) {
+        buildOk = (std::system(buildBat.string().c_str()) == 0);
+        if (!buildOk) {
+            std::cerr << "FAIL: cannot build native module\n";
+        }
+    }
+#else
+    std::string buildCmd =
+        "\"" + compiler + "\" -shared -fPIC -O2 -x c -I\"" +
+        fs::path(VYX_SOURCE_DIR).string() + "/runtime/include\" \"" +
+        moduleSrc.string() + "\" -o \"" + dllPath.string() + "\"";
+    buildOk = (std::system(buildCmd.c_str()) == 0);
+#endif
+    if (!buildOk) {
+        std::string buildLog = readFile(tmp / "build.log");
+        std::cerr << "FAIL: cannot build native module: " << buildLog << "\n";
+        fs::remove_all(tmp);
+        std::exit(1);
+    }
+
+    /* Load the module and register its natives, run a call, then destroy
+       the Vm (freeing the DLL) before cleaning up the temp directory. */
+    {
+        vyx::vm::Vm vm;
+        std::string error;
+        if (!vm.loadNativeModule(dllPath.string(), error)) {
+            std::cerr << "FAIL: cannot load native module: " << error << "\n";
+            fs::remove_all(tmp);
+            std::exit(1);
+        }
+
+        /* Call native_add(21, 21) via Vyx bytecode. */
+        const std::string source = "print(native_add(21, 21));\n";
+        vyx::SourceBuffer buf("native_module_test.vyx", source);
+        vyx::DiagnosticEngine diagnostics(&buf);
+        vyx::Lexer lexer(buf, diagnostics);
+        vyx::Parser parser(lexer.scanAll(), diagnostics);
+        auto module = parser.parseModule();
+        vyx::SemanticAnalyzer analyzer(diagnostics);
+        analyzer.registerExternalFunction("native_add", 0);
+        if (!analyzer.analyze(module)) {
+            std::cerr << "FAIL: semantic analysis: " << source << "\n";
+            fs::remove_all(tmp);
+            std::exit(1);
+        }
+        auto irModule = vyx::lowerToIr(module, {"native_add"});
+        auto bytecode = vyx::emitBytecode(irModule);
+        std::string runError;
+        std::string output = captureStdout([&]() {
+            if (!vm.run(bytecode, runError)) {
+                std::cerr << "FAIL: VM run error: " << runError << "\n";
+                std::exit(1);
+            }
+        });
+
+        if (output.find("42") == std::string::npos) {
+            std::cerr << "FAIL: native_add(21, 21) expected 42, got [" << output << "]\n";
+            fs::remove_all(tmp);
+            std::exit(1);
+        }
+    }
+
+    fs::remove_all(tmp);
+    std::cout << "  ok: native module loaded and native_add(21, 21) = 42\n";
 }

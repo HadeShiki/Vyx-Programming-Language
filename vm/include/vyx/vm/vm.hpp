@@ -1,6 +1,7 @@
 #pragma once
 
 #include "vyx/gc.h"
+#include "vyx/native_abi.h"
 #include "vyx/vm/bytecode.hpp"
 
 #include <cstdint>
@@ -9,11 +10,12 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <unordered_set>
 namespace vyx::vm {
 
 struct Frame;
 
-using NativeFn = ir::Constant (*)(int argc, const ir::Constant* argv);
+using NativeFn = std::function<ir::Constant(int argc, const ir::Constant* argv)>;
 
 /* Register/stack interpreter for Vyx bytecode.
  *
@@ -43,6 +45,14 @@ public:
     /* Register a C function callable from Vyx bytecode as `name`. */
     void registerNative(const std::string& name, NativeFn fn);
 
+    /* Register a native-module C function (VyxNativeFn calling convention)
+       callable from Vyx bytecode as `name`. */
+    void registerNativeC(const std::string& name, VyxNativeFn fn, void* user_data);
+
+    /* Load a native module (.dll/.so) from `path`, verify its ABI version,
+       and register all of its exported natives. Returns false on error. */
+    bool loadNativeModule(const std::string& path, std::string& error);
+
     VyxGC* gc() const { return gc_; }
     std::optional<int> exitCode() const { return exitCode_; }
 
@@ -64,6 +74,8 @@ private:
     std::string currentError_;
     std::optional<int> exitCode_;
     std::unordered_map<std::string, NativeFn> natives_;
+    /* Loaded native module handles, freed when the Vm is destroyed. */
+    std::vector<void*> loadedModules_;
 
     void collectGarbage(std::vector<Frame>& frames,
                         const std::vector<Proto>& functions);
