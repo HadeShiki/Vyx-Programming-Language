@@ -27,23 +27,7 @@ pub fn run() {
         }
     }
 
-    let source = match std::fs::read_to_string(input_path) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("error: cannot read '{}': {}", input_path, e);
-            exit(1);
-        }
-    };
-
-    let ast = match lexer_and_parse(&source, input_path) {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("{}", e);
-            exit(1);
-        }
-    };
-
-    let ir_module = match sema_and_lower(&ast) {
+    let module = match compile_file(input_path) {
         Ok(m) => m,
         Err(e) => {
             eprintln!("{}", e);
@@ -51,22 +35,104 @@ pub fn run() {
         }
     };
 
-    let bytecode = bytecode::ir_to_bytecode(&ir_module);
-
     let out_path = output_path.unwrap_or_else(|| {
         let p = std::path::Path::new(input_path);
         let stem = p.file_stem().unwrap_or_default().to_string_lossy();
         format!("{}.vxx", stem)
     });
 
-    if let Err(e) = bundle::write_bundle(&bytecode, &out_path) {
+    if let Err(e) = compile_and_bundle(&module, &out_path) {
         eprintln!("error: {}", e);
         exit(1);
     }
 }
 
-fn lexer_and_parse(source: &str, path: &str) -> Result<ast::Module, String> {
-    let tokens = lexer::Lexer::new(source, path).tokenize()?;
+pub fn compile_file(path: &str) -> Result<ir::Module, String> {
+    compile_file_with_externals(path, &[])
+}
+
+pub fn compile_files(paths: &[&str]) -> Result<ir::Module, String> {
+    if paths.is_empty() {
+        return Err("no input files".into());
+    }
+
+    /* Parse every file into an AST module. */
+    let mut asts: Vec<ast::Module> = Vec::new();
+    for path in paths {
+        asts.push(parse_file(path)?);
+    }
+
+    /* Merge ASTs: concatenate all function declarations; top-level
+       statements come from the first (main) file. */
+    let mut merged = ast::Module::new();
+    for ast in &asts {
+        merged.functions.extend(ast.functions.clone());
+    }
+    merged.statements = asts[0].statements.clone();
+
+    /* Semantic analysis on the merged module — all functions are now
+       visible to every call site, so cross-module calls resolve. */
+    let checked = sema::SemanticAnalyzer::analyze(&merged)?;
+
+    /* Lower to IR. */
+    lower::lower_module(&checked)
+}
+
+pub fn compile_file_with_externals(path: &str, external_fns: &[&str]) -> Result<ir::Module, String> {
+    let ast = match parse_file(path) {
+        Ok(a) => a,
+        Err(e) => return Err(e),
+    };
+
+    let checked = match sema::SemanticAnalyzer::analyze_with_externals(&ast, external_fns) {
+        Ok(m) => m,
+        Err(e) => return Err(e),
+    };
+
+    lower::lower_module(&checked)
+}
+
+pub fn merge_modules(modules: Vec<ir::Module>) -> Result<ir::Module, String> {
+    if modules.is_empty() {
+        return Err("no modules to merge".into());
+    }
+
+    let mut functions: Vec<ir::Function> = Vec::new();
+    let mut seen_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut main_index: Option<i32> = None;
+
+    for (mi, module) in modules.iter().enumerate() {
+        for (fi, func) in module.functions.iter().enumerate() {
+        if seen_names.contains(&func.name) {
+            return Err(format!("duplicate function '{}' across modules", func.name));
+        }
+            seen_names.insert(func.name.clone());
+        }
+
+        if mi == 0 {
+            main_index = Some(functions.len() as i32 + module.main_index);
+        }
+
+        functions.extend(module.functions.clone());
+    }
+
+    Ok(ir::Module {
+        functions,
+        main_index: main_index.unwrap_or(-1),
+    })
+}
+
+pub fn compile_and_bundle(module: &ir::Module, output_path: &str) -> Result<(), String> {
+    let bytecode = bytecode::ir_to_bytecode(module);
+    bundle::write_bundle(&bytecode, output_path)
+}
+
+pub fn parse_file(path: &str) -> Result<ast::Module, String> {
+    let source = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => return Err(format!("cannot read '{}': {}", path, e)),
+    };
+    let tokens = lexer::Lexer::new(&source, path).tokenize()?;
     parser::Parser::new(tokens).parse_module()
 }
 
