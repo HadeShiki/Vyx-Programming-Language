@@ -75,33 +75,37 @@ pub fn lower_module(ast: &crate::ast::Module) -> Result<Module, String> {
         ctx.register_fn_name(&fn_decl.name);
     }
 
-    // Lower top-level statements into a synthetic "main" function
-    let mut main_code = Vec::new();
-    for stmt in &ast.statements {
-        lower_stmt(&mut ctx, stmt, &mut main_code, &mut functions)?;
-    }
-    main_code.push(Inst {
-        opcode: Opcode::Return,
-        dst: -1,
-        src1: -1,
-        src2: -1,
-        imm: 0,
-        constant: crate::ir::Constant::nil(),
-        name: String::new(),
-        elem_type: String::new(),
-        args: Vec::new(),
-    });
+    // Lower top-level statements into a synthetic "main" function,
+    // but only if there are statements and no user-defined main.
+    let has_user_main = ast.functions.iter().any(|f| f.name == "main");
+    if !ast.statements.is_empty() && !has_user_main {
+        let mut main_code = Vec::new();
+        for stmt in &ast.statements {
+            lower_stmt(&mut ctx, stmt, &mut main_code, &mut functions)?;
+        }
+        main_code.push(Inst {
+            opcode: Opcode::Return,
+            dst: -1,
+            src1: -1,
+            src2: -1,
+            imm: 0,
+            constant: crate::ir::Constant::nil(),
+            name: String::new(),
+            elem_type: String::new(),
+            args: Vec::new(),
+        });
 
-    let main_fn = Function {
-        name: "main".into(),
-        param_count: 0,
-        param_names: Vec::new(),
-        local_count: 0,
-        constants: Vec::new(),
-        upvalues: Vec::new(),
-        code: main_code,
-    };
-    functions.push(main_fn);
+        let main_fn = Function {
+            name: "main".into(),
+            param_count: 0,
+            param_names: Vec::new(),
+            local_count: 0,
+            constants: Vec::new(),
+            upvalues: Vec::new(),
+            code: main_code,
+        };
+        functions.push(main_fn);
+    }
 
     // Lower user functions
     for fn_decl in &ast.functions {

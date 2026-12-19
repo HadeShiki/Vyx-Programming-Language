@@ -117,6 +117,10 @@ impl SemanticAnalyzer {
         }
     }
 
+    pub fn declare_external_fn(&mut self, name: &str) {
+        let _ = self.table.declare(name.to_string(), Type::Function, false);
+    }
+
     pub fn analyze(module: &Module) -> Result<Module, String> {
         let mut analyzer = SemanticAnalyzer::new();
         // Register built-in functions
@@ -131,6 +135,29 @@ impl SemanticAnalyzer {
         analyzer.table.declare("strIndexOf".to_string(), Type::Function, false)?;
         analyzer.table.declare("strCharAt".to_string(), Type::Function, false)?;
         analyzer.table.declare("strSubstr".to_string(), Type::Function, false)?;
+        analyzer.check_module(module)?;
+        if !analyzer.errors.is_empty() {
+            return Err(analyzer.errors.join("\n"));
+        }
+        Ok(module.clone())
+    }
+
+    pub fn analyze_with_externals(module: &Module, external_fns: &[&str]) -> Result<Module, String> {
+        let mut analyzer = SemanticAnalyzer::new();
+        analyzer.table.declare("print".to_string(), Type::Function, false)?;
+        analyzer.table.declare("len".to_string(), Type::Function, false)?;
+        analyzer.table.declare("dict".to_string(), Type::Function, false)?;
+        analyzer.table.declare("dictSet".to_string(), Type::Function, false)?;
+        analyzer.table.declare("dictGet".to_string(), Type::Function, false)?;
+        analyzer.table.declare("dictHas".to_string(), Type::Function, false)?;
+        analyzer.table.declare("dictLen".to_string(), Type::Function, false)?;
+        analyzer.table.declare("strContains".to_string(), Type::Function, false)?;
+        analyzer.table.declare("strIndexOf".to_string(), Type::Function, false)?;
+        analyzer.table.declare("strCharAt".to_string(), Type::Function, false)?;
+        analyzer.table.declare("strSubstr".to_string(), Type::Function, false)?;
+        for fn_name in external_fns {
+            analyzer.declare_external_fn(fn_name);
+        }
         analyzer.check_module(module)?;
         if !analyzer.errors.is_empty() {
             return Err(analyzer.errors.join("\n"));
