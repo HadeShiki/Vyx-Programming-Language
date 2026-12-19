@@ -227,6 +227,7 @@ bool ModuleResolver::compileModule(const std::string& sourcePath,
     DiagnosticEngine diagnostics(&unit.source);
     SemanticAnalyzer analyzer(diagnostics);
     for (const auto& kv : externalFunctions) analyzer.registerExternalFunction(kv.first, kv.second);
+    for (const std::string& name : nativeFunctions_) analyzer.registerExternalFunction(name, 0);
     if (!analyzer.analyze(unit.ast)) {
         error = diagnostics.render();
         return false;

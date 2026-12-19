@@ -20,6 +20,7 @@ add_library(vyx-core
     support/src/utf8.cpp
     support/src/config.cpp
     support/src/diagnostic.cpp
+    support/src/toml.cpp
     support/src/version.cpp
     frontend/src/token.cpp
     frontend/src/lexer.cpp

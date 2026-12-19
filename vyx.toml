@@ -1,0 +1,6 @@
+[package]
+name = "vyx"
+version = "0.1.0"
+main = "src/main.vyx"
+
+[dependencies]
