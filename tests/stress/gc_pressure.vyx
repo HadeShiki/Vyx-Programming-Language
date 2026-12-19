@@ -1,0 +1,23 @@
+fn makeArray(n) {
+    let a = newArray(n);
+    let i = 0;
+    while (i < n) {
+        a[i] = i;
+        i = i + 1;
+    }
+    return a;
+}
+
+let total = 0;
+let round = 0;
+while (round < 5000) {
+    let a = makeArray(100);
+    let i = 0;
+    while (i < 100) {
+        total = total + a[i];
+        i = i + 1;
+    }
+    round = round + 1;
+}
+if (total != 24750000) { exit(1); }
+print("gc pressure ok");

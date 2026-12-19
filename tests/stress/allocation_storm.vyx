@@ -1,0 +1,25 @@
+fn sumArray(a) {
+    let total = 0;
+    let i = 0;
+    while (i < len(a)) {
+        total = total + a[i];
+        i = i + 1;
+    }
+    return total;
+}
+
+let grandTotal = 0;
+let round = 0;
+while (round < 2000) {
+    let n = 50;
+    let a = newArray(n);
+    let i = 0;
+    while (i < n) {
+        a[i] = i + 1;
+        i = i + 1;
+    }
+    grandTotal = grandTotal + sumArray(a);
+    round = round + 1;
+}
+if (grandTotal != 2550000) { exit(1); }
+print("allocation storm ok");

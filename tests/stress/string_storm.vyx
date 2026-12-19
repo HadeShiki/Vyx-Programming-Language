@@ -1,0 +1,15 @@
+let s = "";
+let i = 0;
+while (i < 10000) {
+    s = s + "x";
+    i = i + 1;
+}
+if (len(s) != 10000) { exit(1); }
+let j = 0;
+let matchCount = 0;
+while (j < 10000) {
+    if (s[j] == "x") { matchCount = matchCount + 1; }
+    j = j + 1;
+}
+if (matchCount != 10000) { exit(1); }
+print("string storm ok");

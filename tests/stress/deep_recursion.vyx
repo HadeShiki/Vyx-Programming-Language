@@ -1,0 +1,8 @@
+fn countDown(n) {
+    if (n <= 0) { return 0; }
+    return 1 + countDown(n - 1);
+}
+
+let result = countDown(5000);
+if (result != 5000) { exit(1); }
+print("deep recursion ok");

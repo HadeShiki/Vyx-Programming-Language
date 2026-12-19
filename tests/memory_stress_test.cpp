@@ -1,0 +1,170 @@
+#include "vyx/vm/vm.hpp"
+#include "vyx/vm/bytecode_emitter.hpp"
+#include "vyx/frontend/lexer.hpp"
+#include "vyx/frontend/parser.hpp"
+#include "vyx/ir/lowering.hpp"
+#include "vyx/sema/semantic.hpp"
+#include "vyx/support/diagnostic.hpp"
+#include "vyx/support/source.hpp"
+
+#include "test_util.hpp"
+
+#include <algorithm>
+#include <cassert>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+
+using namespace vyx;
+using namespace testutil;
+
+namespace {
+
+std::string readFile(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    assert(in.is_open());
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+std::filesystem::path findStressDir() {
+    const std::vector<std::filesystem::path> candidates = {
+        "tests/stress",
+        "../tests/stress",
+        "../../tests/stress",
+        "../../../tests/stress",
+    };
+    for (const auto& candidate : candidates) {
+        if (std::filesystem::is_directory(candidate)) return candidate;
+    }
+    return "tests/stress";
+}
+
+bool runVyxSource(const std::string& source, std::string& error) {
+    SourceBuffer buf("stress.vyx", source);
+    DiagnosticEngine diagnostics(&buf);
+    Lexer lexer(buf, diagnostics);
+    Parser parser(lexer.scanAll(), diagnostics);
+    ast::Module module = parser.parseModule();
+
+    SemanticAnalyzer analyzer(diagnostics);
+    if (!analyzer.analyze(module)) {
+        error = "semantic analysis failed";
+        return false;
+    }
+
+    auto irModule = lowerToIr(module);
+    auto bytecode = emitBytecode(irModule);
+
+    vm::Vm vm;
+    return vm.run(bytecode, error);
+}
+
+void runStressFile(const std::filesystem::path& path) {
+    std::string source = readFile(path);
+    std::string error;
+    bool ok = runVyxSource(source, error);
+    check(ok, "stress test '" + path.filename().string() + "' failed: " + error);
+    if (!ok) {
+        std::cerr << "stress FAILED: " << path.filename().string() << " error=" << error << '\n';
+    }
+}
+
+/* Direct GC API stress: allocate, release, reallocate in tight loops to
+   exercise handle reuse and generation checks. */
+void testGcApiStress() {
+    VyxGC* gc = vyx_gc_create();
+    assert(gc != nullptr);
+
+    std::vector<VyxGCHandle> live;
+    live.reserve(256);
+
+    for (int round = 0; round < 200; ++round) {
+        /* Allocate a batch. */
+        for (int i = 0; i < 128; ++i) {
+            const VyxGCHandle h = vyx_gc_alloc(gc, VYX_GC_TYPE_CONSTANT, 32);
+            assert(h != VYX_GC_HANDLE_NULL);
+            auto* p = static_cast<unsigned char*>(vyx_gc_payload(gc, h));
+            assert(p != nullptr);
+            p[0] = static_cast<unsigned char>(round & 0xFF);
+            live.push_back(h);
+        }
+
+        /* Drop half of them. */
+        for (std::size_t i = 0; i < live.size(); i += 2) {
+            vyx_gc_release(gc, live[i]);
+        }
+
+        /* Compact the live list. */
+        std::vector<VyxGCHandle> survivors;
+        survivors.reserve(live.size() / 2);
+        for (std::size_t i = 1; i < live.size(); i += 2) survivors.push_back(live[i]);
+        live = std::move(survivors);
+
+        /* Verify survivors still hold their data. */
+        for (const VyxGCHandle h : live) {
+            assert(vyx_gc_is_valid(gc, h));
+        }
+
+        /* Force a collection with nothing extra marked: unreleased but
+           unmarked objects from previous rounds should already be gone;
+           the ones we hold in `live` are rooted by our vector but not
+           marked by the GC API (we call mark explicitly below). */
+        for (const VyxGCHandle h : live) vyx_gc_mark(gc, h);
+        vyx_gc_collect(gc);
+
+        for (const VyxGCHandle h : live) assert(vyx_gc_is_valid(gc, h));
+    }
+
+    /* Release everything and collect to zero. */
+    for (const VyxGCHandle h : live) vyx_gc_release(gc, h);
+    vyx_gc_collect(gc);
+    assert(vyx_gc_count(gc) == 0);
+
+    vyx_gc_destroy(gc);
+}
+
+/* Large payload stress: allocate many oversized objects that bypass size
+   classes, then collect and verify they are freed. */
+void testLargePayloadStress() {
+    VyxGC* gc = vyx_gc_create();
+
+    std::vector<VyxGCHandle> large;
+    for (int i = 0; i < 64; ++i) {
+        const VyxGCHandle h = vyx_gc_alloc(gc, VYX_GC_TYPE_CONSTANT, 50000);
+        assert(h != VYX_GC_HANDLE_NULL);
+        auto* bytes = static_cast<unsigned char*>(vyx_gc_payload(gc, h));
+        assert(bytes != nullptr);
+        bytes[0] = 1;
+        bytes[49999] = 2;
+        large.push_back(h);
+    }
+
+    assert(vyx_gc_count(gc) == 64);
+
+    /* Mark none, collect: all large payloads die. */
+    vyx_gc_collect(gc);
+    assert(vyx_gc_count(gc) == 0);
+    assert(vyx_gc_allocated(gc) == 0);
+
+    vyx_gc_destroy(gc);
+}
+
+}  // namespace
+
+void runMemoryStressTests() {
+    const std::filesystem::path dir = findStressDir();
+    std::vector<std::filesystem::path> files;
+    for (const auto& entry : std::filesystem::directory_iterator(dir)) {
+        if (entry.path().extension() == ".vyx") files.push_back(entry.path());
+    }
+    std::sort(files.begin(), files.end());
+    check(!files.empty(), "no stress test files found in " + dir.generic_string());
+    for (const auto& file : files) runStressFile(file);
+
+    testGcApiStress();
+    testLargePayloadStress();
+
+    std::cout << "memory stress: " << files.size() << " programs ok\n";
+}

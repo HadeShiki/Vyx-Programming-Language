@@ -117,6 +117,7 @@ void runIntegrationTests();
 void runConformanceTests();
 void runLlvmParityTests();
 void runNativeParityTests();
+void runMemoryStressTests();
 
 int main() {
     runLexerTests();
@@ -145,6 +146,7 @@ int main() {
     std::cout.flush();
     fflush(stdout);
     runNativeParityTests();
+    runMemoryStressTests();
     if (testutil::failureCount() != 0) {
         std::cout << testutil::failureCount() << " check(s) failed\n";
         return 1;
