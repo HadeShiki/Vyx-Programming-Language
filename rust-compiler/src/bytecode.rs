@@ -159,15 +159,15 @@ pub fn ir_to_bytecode(ir: &Module) -> BytecodeModule {
                 // Writes dst only
                 Opcode::Constant | Opcode::Load | Opcode::Negate | Opcode::Not
                 | Opcode::ArrayLen | Opcode::StrLen | Opcode::DictNew | Opcode::DictLen
-                => vec![ir_inst.dst],
+                | Opcode::Closure | Opcode::GetUpvalue => vec![ir_inst.dst],
                 // Writes dst, reads src1 (object/array)
                 Opcode::ArrayGet | Opcode::GetField => {
                     vec![ir_inst.dst, ir_inst.src1]
                 }
                 // NewArray: writes dst, reads src1 (size register)
                 Opcode::NewArray => vec![ir_inst.dst, ir_inst.src1],
-                // Store: reads src1 (value)
-                Opcode::Store => vec![ir_inst.src1],
+                // Store / SetUpvalue: reads src1 (value)
+                Opcode::Store | Opcode::SetUpvalue => vec![ir_inst.src1],
                 // Binary / ArraySet: dst, src1, src2 all registers
                 Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::Div | Opcode::Mod
                 | Opcode::Equal | Opcode::NotEqual | Opcode::Less | Opcode::Greater
@@ -181,8 +181,8 @@ pub fn ir_to_bytecode(ir: &Module) -> BytecodeModule {
                 Opcode::Move => vec![ir_inst.dst, ir_inst.src1],
                 // JumpIfFalse/JumpIfTrue: dst is the condition register
                 Opcode::JumpIfFalse | Opcode::JumpIfTrue => vec![ir_inst.dst],
-                // Call/CallNative: writes dst
-                Opcode::Call | Opcode::CallNative => vec![ir_inst.dst],
+                // Call/CallNative/CallClosure: writes dst
+                Opcode::Call | Opcode::CallNative | Opcode::CallClosure => vec![ir_inst.dst],
                 // Print: reads src1
                 Opcode::Print => vec![ir_inst.src1],
                 // String ops
@@ -370,6 +370,25 @@ fn lower_inst(ir: &crate::ir::Inst, ctx: &mut LowerCtx, code: &mut Vec<Inst>) {
                 code.push(Inst { op: Op::PushReg, a: arg, b: 0, c: 0 });
             }
             code.push(Inst { op: Op::Call, a: ir.dst, b: fn_idx, c: argc });
+        }
+        Opcode::Closure => {
+            code.push(Inst { op: Op::Closure, a: ir.dst, b: ir.src1, c: ir.src2 });
+        }
+        Opcode::GetUpvalue => {
+            code.push(Inst { op: Op::GetUpvalue, a: ir.dst, b: ir.src1, c: 0 });
+        }
+        Opcode::SetUpvalue => {
+            code.push(Inst { op: Op::SetUpvalue, a: ir.src1, b: ir.dst, c: 0 });
+        }
+        Opcode::CloseUpvalue => {
+            code.push(Inst { op: Op::CloseUpvalue, a: -1, b: 0, c: 0 });
+        }
+        Opcode::CallClosure => {
+            let argc = ir.src2;
+            for &arg in &ir.args {
+                code.push(Inst { op: Op::PushReg, a: arg, b: 0, c: 0 });
+            }
+            code.push(Inst { op: Op::CallClosure, a: ir.dst, b: ir.src1, c: argc });
         }
         Opcode::Return => {
             if ir.dst >= 0 {

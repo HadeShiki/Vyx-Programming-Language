@@ -20,6 +20,7 @@ pub enum Stmt {
     Try { try_body: Vec<Stmt>, catch_body: Vec<Stmt> },
     Struct { name: String, fields: Vec<(String, String)> },
     Enum { name: String, variants: Vec<String> },
+    Function { name: String, parameters: Vec<(String, Option<String>)>, return_annotation: Option<String>, body: Vec<Stmt> },
 }
 
 #[derive(Debug, Clone)]

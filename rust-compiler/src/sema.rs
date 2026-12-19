@@ -158,14 +158,16 @@ impl SemanticAnalyzer {
 
         // Third pass: check function bodies
         for fn_decl in &module.functions {
-            self.check_function(fn_decl)?;
+            self.check_function(fn_decl, false)?;
         }
 
         Ok(())
     }
 
-    fn check_function(&mut self, fn_decl: &FunctionDecl) -> Result<(), String> {
-        self.table.push_scope();
+    fn check_function(&mut self, fn_decl: &FunctionDecl, is_nested: bool) -> Result<(), String> {
+        if !is_nested {
+            self.table.push_scope();
+        }
         let ret_type = fn_decl.return_annotation.as_ref()
             .map(|a| self.type_from_annotation(a))
             .unwrap_or(Type::Unknown);
@@ -183,7 +185,9 @@ impl SemanticAnalyzer {
         }
 
         self.current_return_type = old_return;
-        self.table.pop_scope();
+        if !is_nested {
+            self.table.pop_scope();
+        }
         Ok(())
     }
 
@@ -291,6 +295,17 @@ impl SemanticAnalyzer {
             }
             Stmt::Struct { name: _, fields: _ } => {}
             Stmt::Enum { name: _, variants: _ } => {}
+            Stmt::Function { name, parameters, return_annotation, body } => {
+                self.table.declare(name.clone(), Type::Function, false)?;
+                self.table.set_initialized(name)?;
+                let fn_decl = FunctionDecl {
+                    name: name.clone(),
+                    parameters: parameters.clone(),
+                    return_annotation: return_annotation.clone(),
+                    body: body.clone(),
+                };
+                self.check_function(&fn_decl, true)?;
+            }
         }
         Ok(())
     }
@@ -403,7 +418,21 @@ impl SemanticAnalyzer {
                 for arg in arguments {
                     self.infer_expr_type(arg)?;
                 }
-                Ok(Type::Unknown)
+                // Built-in return types
+                let builtin_ty = match callee.as_str() {
+                    "len" => Type::Int,
+                    "dict" => Type::Unknown,
+                    "dictGet" => Type::Unknown,
+                    "dictHas" => Type::Bool,
+                    "dictLen" => Type::Int,
+                    "strContains" => Type::Bool,
+                    "strIndexOf" => Type::Int,
+                    "strCharAt" => Type::String,
+                    "strSubstr" => Type::String,
+                    "print" => Type::Nil,
+                    _ => Type::Unknown,
+                };
+                Ok(builtin_ty)
             }
             Expr::FieldAccess { object, field: _ } => {
                 self.infer_expr_type(object)?;

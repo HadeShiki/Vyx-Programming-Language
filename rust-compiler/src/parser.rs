@@ -17,11 +17,12 @@ impl Parser {
     pub fn parse_module(mut self) -> Result<Module, String> {
         let mut module = Module::new();
         while !self.check(TokenKind::End) {
-            if self.check(TokenKind::Fn) {
-                module.functions.push(self.parse_function()?);
-            } else {
-                let stmt = self.parse_statement()?;
-                module.statements.push(stmt);
+            let stmt = self.parse_statement()?;
+            match stmt {
+                Stmt::Function { name, parameters, return_annotation, body } => {
+                    module.functions.push(FunctionDecl { name, parameters, return_annotation, body });
+                }
+                _ => module.statements.push(stmt),
             }
         }
         Ok(module)
@@ -40,6 +41,7 @@ impl Parser {
             TokenKind::Struct => self.parse_struct(),
             TokenKind::Enum => self.parse_enum(),
             TokenKind::Try => self.parse_try(),
+            TokenKind::Fn => self.parse_function(),
             TokenKind::LBrace => Ok(Stmt::Block { statements: self.parse_block_body()? }),
             TokenKind::Break => {
                 self.advance();
@@ -216,7 +218,7 @@ impl Parser {
         Ok(Stmt::Assign { name, value })
     }
 
-    fn parse_function(&mut self) -> Result<FunctionDecl, String> {
+    fn parse_function(&mut self) -> Result<Stmt, String> {
         self.advance(); // fn
         let name = self.expect_identifier()?;
         self.expect(TokenKind::LParen, "expected '(' after function name")?;
@@ -243,7 +245,7 @@ impl Parser {
             None
         };
         let body = self.parse_block_body()?;
-        Ok(FunctionDecl { name, parameters, return_annotation, body })
+        Ok(Stmt::Function { name, parameters, return_annotation, body })
     }
 
     fn parse_body(&mut self) -> Result<Vec<Stmt>, String> {

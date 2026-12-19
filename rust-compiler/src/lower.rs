@@ -1,5 +1,5 @@
 use crate::ir::{Function, Inst, Module, Opcode};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum VarType {
@@ -13,14 +13,22 @@ enum VarType {
 #[derive(Debug, Clone)]
 pub struct IRContext {
     next_reg: i32,
+    next_slot: i32,
     var_types: HashMap<String, VarType>,
+    var_slots: HashMap<String, i32>,
+    fn_names: HashSet<String>,
+    upvalue_slots: HashMap<String, i32>,
 }
 
 impl IRContext {
     pub fn new() -> Self {
         IRContext {
             next_reg: 0,
+            next_slot: 0,
             var_types: HashMap::new(),
+            var_slots: HashMap::new(),
+            fn_names: HashSet::new(),
+            upvalue_slots: HashMap::new(),
         }
     }
 
@@ -37,16 +45,40 @@ impl IRContext {
     pub fn var_type(&self, name: &str) -> VarType {
         self.var_types.get(name).copied().unwrap_or(VarType::Unknown)
     }
+
+    pub fn var_slot(&mut self, name: &str) -> i32 {
+        if let Some(&slot) = self.var_slots.get(name) {
+            return slot;
+        }
+        let slot = self.next_slot;
+        self.var_slots.insert(name.to_string(), slot);
+        self.next_slot += 1;
+        slot
+    }
+
+    pub fn register_fn_name(&mut self, name: &str) {
+        self.fn_names.insert(name.to_string());
+    }
+
+    pub fn is_named_function(&self, name: &str) -> bool {
+        self.fn_names.contains(name)
+    }
 }
 
 pub fn lower_module(ast: &crate::ast::Module) -> Result<Module, String> {
     let mut ctx = IRContext::new();
     let mut functions = Vec::new();
 
+    // Register function names before lowering statements so calls to
+    // user functions resolve to Op::Call instead of Op::CallClosure.
+    for fn_decl in &ast.functions {
+        ctx.register_fn_name(&fn_decl.name);
+    }
+
     // Lower top-level statements into a synthetic "main" function
     let mut main_code = Vec::new();
     for stmt in &ast.statements {
-        lower_stmt(&mut ctx, stmt, &mut main_code)?;
+        lower_stmt(&mut ctx, stmt, &mut main_code, &mut functions)?;
     }
     main_code.push(Inst {
         opcode: Opcode::Return,
@@ -80,7 +112,7 @@ pub fn lower_module(ast: &crate::ast::Module) -> Result<Module, String> {
             local_count += 1;
         }
         for stmt in &fn_decl.body {
-            lower_stmt(&mut ctx, stmt, &mut code)?;
+            lower_stmt(&mut ctx, stmt, &mut code, &mut functions)?;
         }
         code.push(Inst {
             opcode: Opcode::Return,
@@ -103,6 +135,7 @@ pub fn lower_module(ast: &crate::ast::Module) -> Result<Module, String> {
             upvalues: Vec::new(),
             code,
         });
+        ctx.register_fn_name(&fn_decl.name);
     }
 
     // Find main index
@@ -112,7 +145,7 @@ pub fn lower_module(ast: &crate::ast::Module) -> Result<Module, String> {
     Ok(Module { functions, main_index })
 }
 
-fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>) -> Result<(), String> {
+fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>, functions: &mut Vec<Function>) -> Result<(), String> {
     match stmt {
         crate::ast::Stmt::Let { name, annotation: _, initializer, is_const: _ } => {
             if let Some(init) = initializer {
@@ -178,7 +211,7 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
                 args: Vec::new(),
             });
             for s in then_branch {
-                lower_stmt(ctx, s, code)?;
+                lower_stmt(ctx, s, code, functions)?;
             }
             let jump_idx = code.len() as i32;
             code.push(Inst {
@@ -197,7 +230,7 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
             code[jump_false_idx as usize].src1 = else_start;
             if let Some(eb) = else_branch {
                 for s in eb {
-                    lower_stmt(ctx, s, code)?;
+                    lower_stmt(ctx, s, code, functions)?;
                 }
             }
             // Patch jump target to end
@@ -220,7 +253,7 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
                 args: Vec::new(),
             });
             for s in body {
-                lower_stmt(ctx, s, code)?;
+                lower_stmt(ctx, s, code, functions)?;
             }
             code.push(Inst {
                 opcode: Opcode::Jump,
@@ -238,7 +271,7 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
         }
         crate::ast::Stmt::For { init, condition, update, body } => {
             if let Some(init) = init {
-                lower_stmt(ctx, init, code)?;
+                lower_stmt(ctx, init, code, functions)?;
             }
             let loop_start = code.len() as i32;
             if let Some(cond) = condition {
@@ -256,7 +289,7 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
                     args: Vec::new(),
                 });
                 for s in body {
-                    lower_stmt(ctx, s, code)?;
+                    lower_stmt(ctx, s, code, functions)?;
                 }
                 if let Some(upd) = update {
                     lower_expr(ctx, upd, code)?;
@@ -276,7 +309,7 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
                 code[exit_idx as usize].src1 = exit;
             } else {
                 for s in body {
-                    lower_stmt(ctx, s, code)?;
+                    lower_stmt(ctx, s, code, functions)?;
                 }
                 if let Some(upd) = update {
                     lower_expr(ctx, upd, code)?;
@@ -296,22 +329,37 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
         }
         crate::ast::Stmt::Block { statements } => {
             for s in statements {
-                lower_stmt(ctx, s, code)?;
+                lower_stmt(ctx, s, code, functions)?;
             }
         }
         crate::ast::Stmt::Assign { name, value } => {
-            let reg = lower_expr(ctx, value, code)?;
-            code.push(Inst {
-                opcode: Opcode::Store,
-                dst: reg,
-                src1: reg,
-                src2: -1,
-                imm: 0,
-                constant: crate::ir::Constant::nil(),
-                name: name.clone(),
-                elem_type: String::new(),
-                args: Vec::new(),
-            });
+            if let Some(&uv_idx) = ctx.upvalue_slots.get(name) {
+                let val_reg = lower_expr(ctx, value, code)?;
+                code.push(Inst {
+                    opcode: Opcode::SetUpvalue,
+                    dst: uv_idx,
+                    src1: val_reg,
+                    src2: -1,
+                    imm: 0,
+                    constant: crate::ir::Constant::nil(),
+                    name: String::new(),
+                    elem_type: String::new(),
+                    args: Vec::new(),
+                });
+            } else {
+                let reg = lower_expr(ctx, value, code)?;
+                code.push(Inst {
+                    opcode: Opcode::Store,
+                    dst: reg,
+                    src1: reg,
+                    src2: -1,
+                    imm: 0,
+                    constant: crate::ir::Constant::nil(),
+                    name: name.clone(),
+                    elem_type: String::new(),
+                    args: Vec::new(),
+                });
+            }
         }
         crate::ast::Stmt::Expr { expression } => {
             lower_expr(ctx, expression, code)?;
@@ -321,11 +369,117 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
         }
         crate::ast::Stmt::Try { try_body, catch_body } => {
             // No-op in MVP lowering (try/catch not lowered)
-            for s in try_body { lower_stmt(ctx, s, code)?; }
-            for s in catch_body { lower_stmt(ctx, s, code)?; }
+            for s in try_body { lower_stmt(ctx, s, code, functions)?; }
+            for s in catch_body { lower_stmt(ctx, s, code, functions)?; }
         }
         crate::ast::Stmt::Struct { name: _, fields: _ } => {}
         crate::ast::Stmt::Enum { name: _, variants: _ } => {}
+        crate::ast::Stmt::Function { name, parameters, return_annotation: _, body } => {
+            // --- Upvalue analysis: find outer variables referenced in body ---
+            let mut upvar_names: Vec<String> = Vec::new();
+            let param_names_set: HashSet<String> = parameters.iter().map(|(n, _)| n.clone()).collect();
+            let mut inner_let_names: HashSet<String> = HashSet::new();
+            let mut all_idents: Vec<String> = Vec::new();
+            collect_idents(body, &mut all_idents, &mut inner_let_names);
+            for ident in all_idents {
+                if !param_names_set.contains(&ident) && !inner_let_names.contains(&ident) {
+                    if !upvar_names.contains(&ident) {
+                        upvar_names.push(ident);
+                    }
+                }
+            }
+
+            // Build Upvalue descriptors (reg_or_slot = upvalue index, is_local = true for MVP)
+            let mut upvalues: Vec<crate::ir::Upvalue> = Vec::new();
+            let mut upvalue_slots: HashMap<String, i32> = HashMap::new();
+            for (idx, var_name) in upvar_names.iter().enumerate() {
+                upvalues.push(crate::ir::Upvalue {
+                    index: idx as i32,
+                    is_local: true,
+                    reg_or_slot: idx as i32,
+                });
+                upvalue_slots.insert(var_name.clone(), idx as i32);
+            }
+
+            // Inner context with upvalue slots and parameter slots
+            let mut inner_ctx = IRContext {
+                next_reg: 0,
+                next_slot: parameters.len() as i32,
+                var_types: HashMap::new(),
+                var_slots: HashMap::new(),
+                fn_names: HashSet::new(),
+                upvalue_slots,
+            };
+            for (j, param_name) in parameters.iter().enumerate() {
+                inner_ctx.var_slots.insert(param_name.0.clone(), j as i32);
+            }
+
+            let mut inner_code = Vec::new();
+            let local_count = parameters.len() as i32;
+            let param_names: Vec<String> = parameters.iter().map(|(n, _)| n.clone()).collect();
+            for stmt in body {
+                lower_stmt(&mut inner_ctx, stmt, &mut inner_code, functions)?;
+            }
+            if !upvalues.is_empty() {
+                inner_code.push(Inst {
+                    opcode: Opcode::CloseUpvalue,
+                    dst: -1,
+                    src1: -1,
+                    src2: -1,
+                    imm: 0,
+                    constant: crate::ir::Constant::nil(),
+                    name: String::new(),
+                    elem_type: String::new(),
+                    args: Vec::new(),
+                });
+            }
+            inner_code.push(Inst {
+                opcode: Opcode::Return,
+                dst: -1,
+                src1: -1,
+                src2: -1,
+                imm: 0,
+                constant: crate::ir::Constant::nil(),
+                name: String::new(),
+                elem_type: String::new(),
+                args: Vec::new(),
+            });
+            let fn_idx = functions.len() as i32;
+            let upvalue_count = upvalues.len() as i32;
+            functions.push(Function {
+                name: name.clone(),
+                param_count: parameters.len() as i32,
+                param_names,
+                local_count,
+                constants: Vec::new(),
+                upvalues,
+                code: inner_code,
+            });
+            ctx.register_fn_name(name);
+            let closure_reg = ctx.fresh();
+            code.push(Inst {
+                opcode: Opcode::Closure,
+                dst: closure_reg,
+                src1: fn_idx,
+                src2: upvalue_count,
+                imm: 0,
+                constant: crate::ir::Constant::nil(),
+                name: String::new(),
+                elem_type: String::new(),
+                args: Vec::new(),
+            });
+            code.push(Inst {
+                opcode: Opcode::Store,
+                dst: closure_reg,
+                src1: closure_reg,
+                src2: -1,
+                imm: 0,
+                constant: crate::ir::Constant::nil(),
+                name: name.clone(),
+                elem_type: String::new(),
+                args: Vec::new(),
+            });
+        }
     }
     Ok(())
 }
@@ -355,19 +509,35 @@ fn lower_expr(ctx: &mut IRContext, expr: &crate::ast::Expr, code: &mut Vec<Inst>
             Ok(reg)
         }
         crate::ast::Expr::Identifier { name } => {
-            let reg = ctx.fresh();
-            code.push(Inst {
-                opcode: Opcode::Load,
-                dst: reg,
-                src1: 0, // slot index, placeholder
-                src2: -1,
-                imm: 0,
-                constant: crate::ir::Constant::nil(),
-                name: name.clone(),
-                elem_type: String::new(),
-                args: Vec::new(),
-            });
-            Ok(reg)
+            if let Some(&uv_idx) = ctx.upvalue_slots.get(name) {
+                let reg = ctx.fresh();
+                code.push(Inst {
+                    opcode: Opcode::GetUpvalue,
+                    dst: reg,
+                    src1: uv_idx,
+                    src2: -1,
+                    imm: 0,
+                    constant: crate::ir::Constant::nil(),
+                    name: String::new(),
+                    elem_type: String::new(),
+                    args: Vec::new(),
+                });
+                Ok(reg)
+            } else {
+                let reg = ctx.fresh();
+                code.push(Inst {
+                    opcode: Opcode::Load,
+                    dst: reg,
+                    src1: 0, // slot index, placeholder
+                    src2: -1,
+                    imm: 0,
+                    constant: crate::ir::Constant::nil(),
+                    name: name.clone(),
+                    elem_type: String::new(),
+                    args: Vec::new(),
+                });
+                Ok(reg)
+            }
         }
         crate::ast::Expr::Unary { op, operand } => {
             let operand_reg = lower_expr(ctx, operand, code)?;
@@ -622,17 +792,44 @@ fn lower_expr(ctx: &mut IRContext, expr: &crate::ast::Expr, code: &mut Vec<Inst>
                         arg_regs.push(lower_expr(ctx, arg, code)?);
                     }
                     let reg = ctx.fresh();
-                    code.push(Inst {
-                        opcode: Opcode::Call,
-                        dst: reg,
-                        src1: 0, // function index, placeholder
-                        src2: arg_regs.len() as i32,
-                        imm: 0,
-                        constant: crate::ir::Constant::nil(),
-                        name: callee.clone(),
-                        elem_type: String::new(),
-                        args: arg_regs,
-                    });
+                    if ctx.is_named_function(callee) {
+                        code.push(Inst {
+                            opcode: Opcode::Call,
+                            dst: reg,
+                            src1: 0, // function index, placeholder
+                            src2: arg_regs.len() as i32,
+                            imm: 0,
+                            constant: crate::ir::Constant::nil(),
+                            name: callee.clone(),
+                            elem_type: String::new(),
+                            args: arg_regs,
+                        });
+                    } else {
+                        // CallClosure: load closure value from variable slot, then call
+                        let closure_reg = ctx.fresh();
+                        code.push(Inst {
+                            opcode: Opcode::Load,
+                            dst: closure_reg,
+                            src1: ctx.var_slot(callee),
+                            src2: -1,
+                            imm: 0,
+                            constant: crate::ir::Constant::nil(),
+                            name: callee.clone(),
+                            elem_type: String::new(),
+                            args: Vec::new(),
+                        });
+                        code.push(Inst {
+                            opcode: Opcode::CallClosure,
+                            dst: reg,
+                            src1: closure_reg,
+                            src2: arg_regs.len() as i32,
+                            imm: 0,
+                            constant: crate::ir::Constant::nil(),
+                            name: String::new(),
+                            elem_type: String::new(),
+                            args: arg_regs,
+                        });
+                    }
                     Ok(reg)
                 }
             }
@@ -809,5 +1006,98 @@ fn infer_var_type(ctx: &IRContext, init: &crate::ast::Expr) -> VarType {
             VarType::Unknown
         }
         _ => VarType::Unknown,
+    }
+}
+
+fn collect_idents(stmts: &[crate::ast::Stmt], idents: &mut Vec<String>, let_names: &mut HashSet<String>) {
+    for stmt in stmts {
+        match stmt {
+            crate::ast::Stmt::Let { name, initializer, .. } => {
+                let_names.insert(name.clone());
+                if let Some(init) = initializer {
+                    collect_expr_idents(init, idents);
+                }
+            }
+            crate::ast::Stmt::Assign { value, .. } => {
+                collect_expr_idents(value, idents);
+            }
+            crate::ast::Stmt::Expr { expression } => {
+                collect_expr_idents(expression, idents);
+            }
+            crate::ast::Stmt::Return { value } => {
+                if let Some(v) = value {
+                    collect_expr_idents(v, idents);
+                }
+            }
+            crate::ast::Stmt::If { condition, then_branch, else_branch } => {
+                collect_expr_idents(condition, idents);
+                collect_idents(then_branch, idents, let_names);
+                if let Some(eb) = else_branch {
+                    collect_idents(eb, idents, let_names);
+                }
+            }
+            crate::ast::Stmt::While { condition, body } => {
+                collect_expr_idents(condition, idents);
+                collect_idents(body, idents, let_names);
+            }
+            crate::ast::Stmt::For { init, condition, update, body } => {
+                if let Some(init) = init {
+                    collect_idents(std::slice::from_ref(init), idents, let_names);
+                }
+                if let Some(cond) = condition {
+                    collect_expr_idents(cond, idents);
+                }
+                if let Some(upd) = update {
+                    collect_expr_idents(upd, idents);
+                }
+                collect_idents(body, idents, let_names);
+            }
+            crate::ast::Stmt::Block { statements } => {
+                collect_idents(statements, idents, let_names);
+            }
+            crate::ast::Stmt::Try { try_body, catch_body } => {
+                collect_idents(try_body, idents, let_names);
+                collect_idents(catch_body, idents, let_names);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn collect_expr_idents(expr: &crate::ast::Expr, idents: &mut Vec<String>) {
+    match expr {
+        crate::ast::Expr::Identifier { name } => {
+            idents.push(name.clone());
+        }
+        crate::ast::Expr::Unary { operand, .. } => {
+            collect_expr_idents(operand, idents);
+        }
+        crate::ast::Expr::Binary { left, right, .. } => {
+            collect_expr_idents(left, idents);
+            collect_expr_idents(right, idents);
+        }
+        crate::ast::Expr::Call { arguments, .. } => {
+            for arg in arguments {
+                collect_expr_idents(arg, idents);
+            }
+        }
+        crate::ast::Expr::FieldAccess { object, .. } => {
+            collect_expr_idents(object, idents);
+        }
+        crate::ast::Expr::Index { object, index } => {
+            collect_expr_idents(object, idents);
+            collect_expr_idents(index, idents);
+        }
+        crate::ast::Expr::Array { elements } => {
+            for e in elements {
+                collect_expr_idents(e, idents);
+            }
+        }
+        crate::ast::Expr::Ternary { condition, then_branch, else_branch } => {
+            collect_expr_idents(condition, idents);
+            collect_expr_idents(then_branch, idents);
+            collect_expr_idents(else_branch, idents);
+        }
+        _ => {}
     }
 }
