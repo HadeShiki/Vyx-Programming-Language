@@ -38,11 +38,11 @@ impl IRContext {
         r
     }
 
-    pub fn set_var_type(&mut self, name: &str, ty: VarType) {
+    fn set_var_type(&mut self, name: &str, ty: VarType) {
         self.var_types.insert(name.to_string(), ty);
     }
 
-    pub fn var_type(&self, name: &str) -> VarType {
+    fn var_type(&self, name: &str) -> VarType {
         self.var_types.get(name).copied().unwrap_or(VarType::Unknown)
     }
 
@@ -393,14 +393,15 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
                 }
             }
 
-            // Build Upvalue descriptors (reg_or_slot = upvalue index, is_local = true for MVP)
+            // Build Upvalue descriptors (reg_or_slot = enclosing variable's slot index)
             let mut upvalues: Vec<crate::ir::Upvalue> = Vec::new();
             let mut upvalue_slots: HashMap<String, i32> = HashMap::new();
             for (idx, var_name) in upvar_names.iter().enumerate() {
+                let slot = ctx.var_slots.get(var_name).copied().unwrap_or(idx as i32);
                 upvalues.push(crate::ir::Upvalue {
                     index: idx as i32,
                     is_local: true,
-                    reg_or_slot: idx as i32,
+                    reg_or_slot: slot,
                 });
                 upvalue_slots.insert(var_name.clone(), idx as i32);
             }
