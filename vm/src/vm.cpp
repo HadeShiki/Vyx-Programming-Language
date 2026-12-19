@@ -1,17 +1,40 @@
 #include "vyx/vm/vm.hpp"
 
 #include "os.h"
+#include "vyx/embedding.h"
 #include "vyx/gc.h"
+#include "vyx/native_abi.h"
 
 #include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
+
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
+extern "C" {
+
+uint32_t vyx_native_abi_version(void) {
+    return VYX_NATIVE_ABI_VERSION;
+}
+
+void vyx_native_register(VyxState* state, const char* name, VyxNativeFn fn,
+                         void* user_data) {
+    auto* vm = reinterpret_cast<vyx::vm::Vm*>(state);
+    vm->registerNativeC(name ? name : "", fn, user_data);
+}
+
+}  // extern "C"
 
 namespace vyx::vm {
 
@@ -490,6 +513,11 @@ Vm::Vm() : gc_(vyx_gc_create()) {
 }
 
 Vm::~Vm() {
+#if defined(_WIN32)
+    for (void* mod : loadedModules_) FreeLibrary(static_cast<HMODULE>(mod));
+#else
+    for (void* mod : loadedModules_) dlclose(mod);
+#endif
     if (gc_) {
         vyx_gc_destroy(gc_);
         gc_ = nullptr;
@@ -498,6 +526,142 @@ Vm::~Vm() {
 
 void Vm::registerNative(const std::string& name, NativeFn fn) {
     natives_[name] = fn;
+}
+
+/* ------------------------------------------------------------------ */
+/* VyxValue <-> ir::Constant conversion (C ABI bridge)                */
+/* ------------------------------------------------------------------ */
+
+namespace {
+
+/* The VyxValue slot convention mirrors embedding.cpp's toC/fromC:
+   slot 0 = type tag (VyxValueType), slot 1 = payload. */
+
+VyxValueType constantVyType(const ir::Constant& c) {
+    if (std::holds_alternative<std::monostate>(c)) return VYX_NIL;
+    if (std::holds_alternative<bool>(c)) return VYX_BOOL;
+    if (std::holds_alternative<std::int64_t>(c)) return VYX_INT;
+    if (std::holds_alternative<double>(c)) return VYX_DOUBLE;
+    if (std::holds_alternative<std::string>(c)) return VYX_STRING;
+    return VYX_NIL; /* arrays, dicts, closures not yet supported via C ABI */
+}
+
+void constantToVyxValue(const ir::Constant& c, VyxValue& out) {
+    out._slots[0] = static_cast<uintptr_t>(constantVyType(c));
+    out._slots[1] = 0;
+    out._slots[2] = 0;
+    out._slots[3] = 0;
+    if (std::holds_alternative<bool>(c))
+        out._slots[1] = static_cast<uintptr_t>(std::get<bool>(c) ? 1 : 0);
+    else if (std::holds_alternative<std::int64_t>(c))
+        out._slots[1] = static_cast<uintptr_t>(std::get<std::int64_t>(c));
+    else if (std::holds_alternative<double>(c))
+        std::memcpy(&out._slots[1], &std::get<double>(c), sizeof(double));
+    else if (std::holds_alternative<std::string>(c))
+        out._slots[1] = reinterpret_cast<uintptr_t>(
+            const_cast<char*>(std::get<std::string>(c).c_str()));
+}
+
+ir::Constant vyxValueToConstant(const VyxValue& v) {
+    const VyxValueType type = static_cast<VyxValueType>(v._slots[0]);
+    switch (type) {
+        case VYX_NIL: return ir::Constant{std::monostate{}};
+        case VYX_BOOL: return ir::Constant{static_cast<bool>(v._slots[1] != 0)};
+        case VYX_INT: return ir::Constant{static_cast<std::int64_t>(v._slots[1])};
+        case VYX_DOUBLE: {
+            double d = 0.0;
+            std::memcpy(&d, &v._slots[1], sizeof(double));
+            return ir::Constant{d};
+        }
+        case VYX_STRING: {
+            const char* s = reinterpret_cast<const char*>(v._slots[1]);
+            return ir::Constant{s ? std::string(s) : std::string()};
+        }
+        default: return ir::Constant{std::monostate{}};
+    }
+}
+
+}  // namespace
+
+void Vm::registerNativeC(const std::string& name, VyxNativeFn fn, void* user_data) {
+    /* Wrap the C ABI calling convention into the VM's NativeFn. */
+    natives_[name] = [this, fn, user_data](int argc, const ir::Constant* argv) -> ir::Constant {
+        /* Build VyxValue argument array. Arguments live in argv which points
+           into VM registers/stack, valid for the duration of this call. */
+        std::vector<VyxValue> cargs(static_cast<std::size_t>(argc));
+        for (int i = 0; i < argc; ++i)
+            constantToVyxValue(argv[static_cast<std::size_t>(i)], cargs[static_cast<std::size_t>(i)]);
+
+        /* VyxState is just the Vm pointer cast to the opaque C type. */
+        VyxValue result = fn(reinterpret_cast<VyxState*>(this), argc,
+                             argc > 0 ? cargs.data() : nullptr, user_data);
+        return vyxValueToConstant(result);
+    };
+}
+
+bool Vm::loadNativeModule(const std::string& path, std::string& error) {
+    void* mod = nullptr;
+#if defined(_WIN32)
+    mod = LoadLibraryA(path.c_str());
+    if (!mod) {
+        error = "cannot load native module '" + path + "'";
+        return false;
+    }
+    auto init = reinterpret_cast<VyxNativeModuleInit>(
+        GetProcAddress(static_cast<HMODULE>(mod), VYX_NATIVE_INIT_SYMBOL));
+    if (!init) {
+        FreeLibrary(static_cast<HMODULE>(mod));
+        error = "native module '" + path + "' missing symbol '" VYX_NATIVE_INIT_SYMBOL "'";
+        return false;
+    }
+#else
+    mod = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!mod) {
+        error = "cannot load native module '" + path + "': " + std::string(dlerror());
+        return false;
+    }
+    dlerror(); /* clear */
+    auto init = reinterpret_cast<VyxNativeModuleInit>(
+        dlsym(mod, VYX_NATIVE_INIT_SYMBOL));
+    const char* dlErr = dlerror();
+    if (dlErr || !init) {
+        dlclose(mod);
+        error = "native module '" + path + "' missing symbol '" VYX_NATIVE_INIT_SYMBOL "'";
+        return false;
+    }
+#endif
+
+    const VyxNativeModuleTable* table = init(VYX_NATIVE_ABI_VERSION);
+    if (!table) {
+#if defined(_WIN32)
+        FreeLibrary(static_cast<HMODULE>(mod));
+#else
+        dlclose(mod);
+#endif
+        error = "native module '" + path + "' rejected ABI version " +
+                std::to_string(VYX_NATIVE_ABI_VERSION);
+        return false;
+    }
+    if (table->abi_version != VYX_NATIVE_ABI_VERSION) {
+#if defined(_WIN32)
+        FreeLibrary(static_cast<HMODULE>(mod));
+#else
+        dlclose(mod);
+#endif
+        error = "native module '" + path + "' ABI version " +
+                std::to_string(table->abi_version) +
+                ", VM expects " + std::to_string(VYX_NATIVE_ABI_VERSION);
+        return false;
+    }
+
+    for (uint32_t i = 0; i < table->entry_count; ++i) {
+        const VyxNativeEntry& entry = table->entries[i];
+        registerNativeC(entry.name ? entry.name : "", entry.fn, entry.user_data);
+    }
+
+    /* Keep the module loaded so registered natives remain valid. Freed in ~Vm(). */
+    loadedModules_.push_back(mod);
+    return true;
 }
 
 std::string Vm::format(VyxGC* gc, const ir::Constant& value) {
