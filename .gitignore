@@ -25,6 +25,7 @@ docs/
 [Rr]eleases/
 .kilo/
 x64/
+compiler/target/
 x86/
 [Ww][Ii][Nn]32/
 [Aa][Rr][Mm]/
