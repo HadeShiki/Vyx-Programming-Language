@@ -55,7 +55,7 @@ bool isAssignableTo(const Type& from, const Type& to) {
     if (from.kind == TypeKind::Unknown) return true;
     if (from.kind == to.kind) return true;
     if (from.kind == TypeKind::Int && to.kind == TypeKind::Float) return true;
-    if (from.kind == TypeKind::Nil) return true;
+    if (from.kind == TypeKind::Nil && (to.kind == TypeKind::Struct || to.kind == TypeKind::Enum)) return true;
     return false;
 }
 
