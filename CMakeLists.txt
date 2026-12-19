@@ -70,6 +70,11 @@ if(VYX_BUILD_TESTS)
     target_link_libraries(vyx-embed-test PRIVATE vyx::embedding)
     add_test(NAME vyx-embed-test COMMAND vyx-embed-test)
     set_tests_properties(vyx-embed-test PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
+    add_executable(vyx-embed-example embedding/example.c)
+    target_link_libraries(vyx-embed-example PRIVATE vyx::embedding)
+    add_test(NAME vyx-embed-example COMMAND vyx-embed-example)
+    set_tests_properties(vyx-embed-example PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
 
 add_executable(vyx driver/src/main.cpp)

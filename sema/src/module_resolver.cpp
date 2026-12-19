@@ -176,6 +176,45 @@ bool ModuleResolver::compileSource(const std::string& source, const std::string&
     return true;
 }
 
+bool ModuleResolver::lowerSourceToIr(const std::string& source, const std::string& filename,
+                                     ir::Module& out, std::string& error) {
+    SourceModule unit;
+    if (!parseSourceFromText(source, filename, unit)) {
+        error = unit.parseError;
+        return false;
+    }
+
+    DiagnosticEngine diagnostics(&unit.source);
+    SemanticAnalyzer analyzer(diagnostics);
+    for (const std::string& name : nativeFunctions_) {
+        analyzer.registerExternalFunction(name, 0);
+    }
+    if (!analyzer.analyze(unit.ast)) {
+        error = diagnostics.render();
+        return false;
+    }
+
+    ir::Module irModule = lowerToIr(unit.ast, nativeFunctions_);
+
+    std::unordered_map<std::string, int> indexByName;
+    indexByName.reserve(irModule.functions.size());
+    for (std::size_t i = 0; i < irModule.functions.size(); ++i) {
+        indexByName[irModule.functions[i].name] = static_cast<int>(i);
+    }
+    if (!retargetCalls(irModule, indexByName, error)) return false;
+
+    lastStats_ = ir::optimizeModule(irModule);
+
+    std::string verifyError;
+    if (!ir::verifyModule(irModule, &verifyError)) {
+        error = "internal error: " + verifyError;
+        return false;
+    }
+
+    out = std::move(irModule);
+    return true;
+}
+
 bool ModuleResolver::compileModule(const std::string& sourcePath,
                                    const std::unordered_map<std::string, int>& externalFunctions,
                                    vm::BytecodeModule& out, std::string& error) {

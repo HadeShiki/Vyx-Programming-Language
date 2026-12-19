@@ -29,6 +29,16 @@ typedef enum {
     VYX_CLOSURE = 7,
 } VyxValueType;
 
+/* Structured error codes returned by embedding API functions. */
+typedef enum {
+    VYX_ERROR_NONE = 0,           /* no error */
+    VYX_ERROR_INVALID_ARGUMENT,   /* null pointer or bad argument */
+    VYX_ERROR_COMPILE,            /* parse/sema/compile failure */
+    VYX_ERROR_RUNTIME,            /* VM execution failure */
+    VYX_ERROR_NOT_FOUND,          /* function or variable not found */
+    VYX_ERROR_OUT_OF_MEMORY,      /* allocation failure */
+} VyxError;
+
 /* C-callable native function signature.  `argc`/`argv` hold the arguments;
    the return value becomes the call result.  `user_data` is the pointer
    passed to vyx_register_native. */
@@ -66,6 +76,11 @@ const char* vyx_state_last_error(const VyxState* state);
 /* Compile Vyx source text into the state.  `filename` is used only for
    diagnostics.  Returns 1 on success, 0 on error (call vyx_state_last_error). */
 int vyx_compile(VyxState* state, const char* source, const char* filename);
+
+/* Load (parse + sema-check) Vyx source text into the state without emitting
+   bytecode.  A later call to vyx_compile will emit bytecode from the loaded
+   IR.  Returns 1 on success, 0 on error (call vyx_state_last_error). */
+int vyx_load_source(VyxState* state, const char* source, const char* filename);
 
 /* Run the compiled program's `main`.  Returns 1 on success, 0 on error. */
 int vyx_run(VyxState* state);

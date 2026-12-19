@@ -44,6 +44,12 @@ public:
     bool compileSource(const std::string& source, const std::string& filename,
                        vm::BytecodeModule& out, std::string& error);
 
+    /* Parse + sema + lower `source` to an ir::Module (no bytecode emission).
+       Returns false on parse/sema/verify error. `filename` is used only for
+       diagnostics. No imports are resolved. */
+    bool lowerSourceToIr(const std::string& source, const std::string& filename,
+                         ir::Module& out, std::string& error);
+
     /* Compile a whole program, imports included, to bytecode. */
     vm::BytecodeModule loadProgram(const std::string& mainPath, std::string& error);
 

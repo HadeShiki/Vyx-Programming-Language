@@ -1,10 +1,13 @@
 #include "vyx/embedding.h"
 
+#include "vyx/ir/ir.hpp"
 #include "vyx/sema/module_resolver.hpp"
-#include "vyx/vm/vm.hpp"
 #include "vyx/vm/bytecode.hpp"
+#include "vyx/vm/bytecode_emitter.hpp"
+#include "vyx/vm/vm.hpp"
 
 #include <cstring>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -123,6 +126,7 @@ struct EmbState {
     vyx::vm::Vm vm;
     vyx::ModuleResolver resolver;
     vyx::vm::BytecodeModule module;
+    std::optional<vyx::ir::Module> loadedIr;
     std::string lastError;
     std::unordered_map<std::string, std::pair<VyxNativeFn, void*>> natives;
 
@@ -172,9 +176,30 @@ int vyx_compile(VyxState* s, const char* source, const char* filename) {
         st->lastError = "invalid arguments to vyx_compile";
         return 0;
     }
+    if (st->loadedIr.has_value()) {
+        st->module = vyx::emitBytecode(*st->loadedIr);
+        st->loadedIr.reset();
+        return 1;
+    }
     if (!st->resolver.compileSource(source, filename, st->module, st->lastError)) {
         return 0;
     }
+    return 1;
+}
+
+int vyx_load_source(VyxState* s, const char* source, const char* filename) {
+    EmbState* st = reinterpret_cast<EmbState*>(s);
+    st->lastError.clear();
+    if (!source || !filename) {
+        st->lastError = "invalid arguments to vyx_load_source";
+        return 0;
+    }
+    st->loadedIr.reset();
+    vyx::ir::Module irModule;
+    if (!st->resolver.lowerSourceToIr(source, filename, irModule, st->lastError)) {
+        return 0;
+    }
+    st->loadedIr = std::move(irModule);
     return 1;
 }
 
