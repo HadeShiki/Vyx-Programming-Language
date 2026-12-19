@@ -144,12 +144,6 @@ bool SemanticAnalyzer::analyze(ast::Module& module) {
         }
         if (fn.body) analyzeBlock(*fn.body, table, true, false);
         fn.maxSlots = table.maxSlots();
-        if (fn.returnAnnotation == "void" && fn.body) {
-            // fallthrough return is fine for void functions
-        } else if (!fn.returnAnnotation.empty() && fn.returnAnnotation != "auto") {
-            Type expected = declaredType(fn.returnAnnotation, fn.location);
-            (void)expected;
-        }
         currentReturnType_.clear();
     }
 
@@ -743,6 +737,18 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
             diagnostics_.error(call->location, "function '" + callee.name + "' expects " +
                 std::to_string(callee.parameters.size()) + " arguments, got " +
                 std::to_string(call->arguments.size()));
+        } else {
+            for (std::size_t i = 0; i < call->arguments.size(); ++i) {
+                Type argType = typeOf(*call->arguments[i], table);
+                const Type& paramType = callee.parameters[i].annotation ?
+                    declaredType(callee.parameters[i].annotation, call->arguments[i]->location) :
+                    Type{TypeKind::Unknown, "auto"};
+                if (!isAssignableTo(argType, paramType)) {
+                    diagnostics_.error(call->arguments[i]->location,
+                        "argument " + std::to_string(i + 1) + " to '" + callee.name +
+                        "' cannot be " + typeName(argType) + " as " + typeName(paramType));
+                }
+            }
         }
         call->resolvedFunction = found->second;
         return Type{TypeKind::Unknown, "auto"};
