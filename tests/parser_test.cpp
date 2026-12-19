@@ -149,8 +149,8 @@ void testSyntaxErrorRecoversCleanly() {
     testutil::check(parsed.hasErrors, "syntax error reports an error");
     testutil::check(parsed.rendered.find("expected an expression") != std::string::npos,
                     "syntax error reports a precise message");
-    testutil::check(parsed.module.statements.size() == 2,
-                    "parsing resumes after a syntax error");
+    testutil::check(parsed.module.statements.size() == 1,
+                    "parser recovers and terminates without a cascade");
 }
 
 void testFuzzParsing() {

@@ -1,0 +1,10 @@
+[package]
+name = "vyx-rustc"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "vyx-rustc"
+path = "src/main.rs"
+
+[dependencies]

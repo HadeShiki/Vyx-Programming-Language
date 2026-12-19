@@ -19,7 +19,7 @@
 
 Each `Inst` = `{op (uint8), a (int32), b (int32), c (int32)}`. Each `Proto` = `{name, paramCount, localCount, regCount, constants (vector<Constant>), code (vector<Inst>)}`. `BytecodeModule` = `{functions, mainIndex}`.
 
-### 1.3 Opcodes (32)
+### 1.3 Opcodes (61 defined, up to `CallNative = 65`)
 
 | Op | Operands | Semantics |
 |----|----------|-----------|
@@ -37,12 +37,16 @@ Each `Inst` = `{op (uint8), a (int32), b (int32), c (int32)}`. Each `Proto` = `{
 | ArrayGet | a=dst, b=array, c=index | Read array element |
 | ArraySet | a=array, b=index, c=value | Write array element |
 | ArrayLen | a=dst, b=array | Array length |
-| GetField | a=dst, b=obj, c=field | Read struct field by index (struct = array of fields) |
+| ArraySlice | a=dst, b=array, c=... | Slice subrange |
+| GetField | a=dst, b=obj, c=field | Read struct field by index |
 | SetField | a=obj, b=field, c=value | Write struct field by index |
+| Move | a=dst, b=src | Register-to-register move |
+| DictNew/DictGet/DictSet/DictHas/DictLen/DictKeys | ... | Dictionary operations |
 | Jump | a=target | Unconditional jump |
 | JumpIfFalse | a=cond, b=target | Conditional jump on falsy |
 | JumpIfTrue | a=cond, b=target | Conditional jump on truthy |
 | Call | a=dst, b=fnIndex, c=argc | Call function (args pre-pushed on stack) |
+| CallNative | a=dst, b=..., c=... | Call a registered C native |
 | Closure | a=dst, b=fnIndex | Create closure value capturing upvalue cells |
 | GetUpvalue | a=dst, b=uvIndex | Read upvalue cell into register |
 | SetUpvalue | a=uvIndex, b=valueReg | Write register into upvalue cell |
@@ -51,6 +55,11 @@ Each `Inst` = `{op (uint8), a (int32), b (int32), c (int32)}`. Each `Proto` = `{
 | Print | a=value | Print via runtime |
 | Return | a=valueReg | Return to caller; pop frame |
 | Halt | — | Stop execution, return true |
+| ReadLine/ReadInt/ReadDouble | ... | Input builtins |
+| StrLen/StrCharAt/StrSubstr/StrContains/StrIndexOf/StrSplit | ... | String builtins |
+| ExitCall | ... | Process exit |
+| ReadFile/WriteFile | ... | File builtins |
+| PushHandler/PopHandler/LoadError | ... | `try`/`catch` handler opcodes |
 
 ### 1.4 Runtime error format
 
@@ -63,6 +72,7 @@ Each `Inst` = `{op (uint8), a (int32), b (int32), c (int32)}`. Each `Proto` = `{
 - `int64_t`: nonzero = true
 - `double`: nonzero = true
 - `string`: non-empty = true
+- `array`, `struct`/`dict`, `closure`: always true (any non-nil, non-false value is truthy)
 
 ### 1.6 Gaps
 
@@ -73,8 +83,6 @@ Each `Inst` = `{op (uint8), a (int32), b (int32), c (int32)}`. Each `Proto` = `{
 5. **No read/write barriers on upvalue cells** — GC roots mark open cells pointing into live frames.
 
 GC, mark-and-sweep, upvalue cells, and bytecode validation (`passes.cpp`) are implemented.
-
-
 ---
 
 ## 2. Target VM Design (proposed)

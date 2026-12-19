@@ -1,6 +1,6 @@
 # Repository Audit — Vyx Compiler
 
-**Status:** Verified against working tree (commit `e5d4343`). Build and `ctest` pass.
+**Status:** Verified against working tree (commit `8afc9f0`). Build and `ctest` pass.
 **Audience:** Language architect, compiler engineers.
 **Purpose:** Establish the factual baseline before any design decisions or major rewrites.
 
@@ -15,7 +15,7 @@ Vyx/
 ├── .vcpkg.json                  # llvm-core, lld, tomlplusplus, tl-expected, doctest, tsl-robin-map
 ├── build/                       # build/release (Ninja, Release)
 ├── docs/                        # architecture/, language/, roadmap/ (10 design documents)
-├── driver/                      # CLI: run, build, run-bundle, --ast/--ir/--tokens/--emit-llvm/--version
+├── driver/                      # CLI: run, build, run-bundle, check, disasm, stats, --ast/--ir/--tokens/--emit-llvm/--emit-native/--version, fmt, repl
 ├── examples/                    # hello.vyx, greet.vyx, import_test.vyx, stdlib_demo.vyx
 ├── frontend/                    # lexer, parser, AST, ast_printer
 ├── ir/                          # Vyx IR, lowering, IR printer
@@ -29,7 +29,7 @@ Vyx/
 └── .kilo/plans/                 # 1797345511679-vyx-compiler-blueprint.md
 ```
 
-No `AGENTS.md`, no `DESIGN.md`, no `README`-level design doc beyond `README.md`. `docs/` subdirectories exist but are empty.
+No `AGENTS.md`, no `DESIGN.md`. `docs/` contains 10 reviewed design documents under `docs/architecture/`, `docs/language/`, `docs/roadmap/`.
 
 ---
 
@@ -103,17 +103,17 @@ No `AGENTS.md`, no `DESIGN.md`, no `README`-level design doc beyond `README.md`.
 | `bundle.hpp/cpp` | `.vxx` binary format (magic `VYX1`), save/load | Implemented |
 | `vm.cpp` | Register-based VM interpreter, stack frames, runtime errors | Implemented |
 
-**VM capabilities:** Integer/float/bool/string/array values, array ops (NewArray/Get/Set/Len), function calls with argument passing, `print` via runtime, jump-based control flow.
+**VM capabilities:** Integer/float/bool/string/array/dict values, array/dict ops, function calls with argument passing, closures with upvalue cells, `try`/`catch` handlers, `print` via runtime, mark-and-sweep GC with generation-aware handles.
 
-**VM gaps:** No garbage collector (values are variant copies, `shared_ptr` for array elements only), no bytecode validation, no bytecode versioning, no computed-goto dispatch (switch-based), no stack overflow protection, no debugger hooks.
+**VM gaps:** No stack overflow protection, no debugger hooks, no coroutines, no computed-goto dispatch, no bytecode versioning.
 
 ### 2.6 `llvm/` — Stub / partially implemented
 
 | File | Purpose | State |
 |------|---------|-------|
-| `llvm_emitter.hpp/cpp` | `emitLlvmIr(ir::Module)` → LLVM IR text | Partial |
+| `llvm_emitter.hpp/cpp` | `emitLlvmIr(ir::Module)` → LLVM IR text | Fully working text emitter |
 
-**State:** Text-based LLVM IR emitter (not using LLVM C++ API). Only `main` function is meaningfully emitted; all other functions are emitted as `define i64 @name() { ret i64 0 }`. Integer constants and string constants supported; floats truncated to `add i64 0, 0`. Arrays, structs, calls to non-main functions, and control flow beyond straight-line code are not supported. **Not production-ready.**
+**State:** Text-based LLVM IR emitter (not using LLVM C++ API). Emits all IR opcodes: scalars (`i64`, `double`, `i1`), strings (globals + `vyxrt_concat`), arrays/dicts/closures via `vyxrt_*` helpers, control flow, calls, recursion, closures (upvalue cells, close-all), try/catch (`vyxrt_handler_*` + `_setjmp`), and `CallNative`. Output is valid IR accepted by `clang`/`clang-cl`. Native `.exe` emission (`--emit-native`) is Windows-only (clang-cl + `cl.exe`/`link.exe`).
 
 **LLVM backend flag:** `VYX_BACKEND_LLVM=ON` finds LLVM via `find_package(LLVM CONFIG)` but the emitter does not link against LLVM libraries at all.
 
@@ -130,7 +130,7 @@ No `AGENTS.md`, no `DESIGN.md`, no `README`-level design doc beyond `README.md`.
 | `vyx --tokens <file.vyx>` | Works |
 | `vyx --emit-llvm <file.vyx>` | Works (text emitter, subset) |
 
-**Missing:** `vyx check`, `vyx fmt`, `vyx test`, `vyx repl`, `vyx disasm`, `vyx compile` (per Section 12 tooling list, several are not implemented but listed in README).
+**Missing:** `vyx test`, `vyx compile` (per Section 12 tooling list, not implemented). All other listed commands (`run`, `build`, `run-bundle`, `check`, `disasm`, `stats`, `--ast`, `--ir`, `--tokens`, `--emit-llvm`, `--emit-native`, `--version`, `fmt`, `repl`) are implemented.
 
 ### 2.8 `runtime/` — Verified, minimal, Windows-specific
 
@@ -159,7 +159,7 @@ No `AGENTS.md`, no `DESIGN.md`, no `README`-level design doc beyond `README.md`.
 | `stdlib_test.cpp` | core.vyx exports (max/min/abs/sign) | Implemented |
 | `test_main.cpp` | Runner + type error, VM run, bundle round-trip | Implemented |
 
-**ctest:** 2 tests (`vyx-tests`, `hello-vm`), both pass. **Missing:** sema type tests, IR tests, VM execution tests beyond smoke, LLVM backend tests, error-message tests, boundary-case tests.
+**ctest:** 3 tests (`vyx-embed-test`, `vyx-tests`, `hello-vm`), all pass.
 
 ### 2.11 `examples/` — Verified
 
@@ -201,22 +201,27 @@ No `AGENTS.md`, no `DESIGN.md`, no `README`-level design doc beyond `README.md`.
 ## 5. Incomplete / Broken / Missing Features
 
 ### Critical gaps (block language completeness)
-1. **Loops now complete:** `while`, `do-while`, `for`, `break`, `continue` all implemented end-to-end.
-2. **Enums now complete:** `enum Name { V1, V2, ... }` with `Enum.Variant` access implemented end-to-end (parser → sema → IR lowering → VM).
-3. **No `union` types:** Only `struct` and `enum` composite types exist.
-3. **No generics, unions, or optionals:** Type system is monomorphic primitives plus structs/arrays.
-4. **No dictionary literals:** Arrays have surface syntax (`[a, b, c]`); dictionaries do not.
-5. **LLVM backend is a stub:** Non-main functions return 0; floats broken; no calls/control flow.
+1. **No `union` types:** Only `struct` and `enum` composite types exist.
+2. **No generics, unions, or optionals:** Type system is monomorphic primitives plus structs/arrays.
+3. **No dictionary literals:** Arrays have surface syntax (`[a, b, c]`); dictionaries do not.
 
 ### Quality gaps
-6. **No garbage collector:** Bump allocator (1 MiB), `free` is a no-op. Memory leaks on long-running programs.
-7. **No bytecode validation or versioning:** `.vxx` has magic only; no version field, no instruction verification.
-8. **Runtime is Windows-only:** `os.c` uses `<windows.h>` and `Sleep`; no POSIX fallback.
-9. **Missing tests:** No sema type tests, no IR tests, no VM execution tests, no LLVM tests, no error-message tests.
-10. **Missing tooling:** `vyx check`, `vyx fmt`, `vyx test`, `vyx repl`, `vyx disasm`, `vyx compile` are listed in README but not implemented.
+4. **No bytecode versioning:** `.vxx` has magic `VYX1` only; no version field, incompatible versions not rejected on load.
+5. **Missing test categories:** No sema type tests, no IR tests, no VM execution tests beyond smoke, no LLVM backend tests, no error-message tests, no boundary-case tests.
+6. **Missing tooling:** `vyx test` and `vyx compile` are not implemented.
 
 ### Documentation gaps
-11. **Design docs exist but need review:** All 10 documents under `docs/architecture/`, `docs/language/`, `docs/roadmap/` are written but have not been architecturally reviewed or approved.
+7. **Design docs exist but need review:** All 10 documents under `docs/architecture/`, `docs/language/`, `docs/roadmap/` are written but have not been architecturally reviewed or approved.
+
+### Technical debt (carried over)
+| Item | Detail |
+|------|--------|
+| `Type::operator==` | Compares only `kind`, ignores `name`. |
+| Semantic `currentReturnType_` | Stored as `std::string`; comparison against `"void"`/`"auto"` is string-based, fragile. |
+| IR `Constant` derivation | Derives from `std::variant`; works but non-idiomatic (slicing risk if copied by base). |
+| `semantic.cpp` `print` handling | Hardcoded `call->callee == "print"` special case; not a general external-function mechanism. |
+| LLVM emitter | Text-based, not LLVM C++ API; floats collapsed to `double`; `--emit-native` Windows-only. |
+| `alloc.c` | 1 MiB fixed pool, no reclamation, not thread-safe. |
 
 ---
 

@@ -38,7 +38,7 @@ Bytecode Emitter                    (IR → VM opcodes + constant pool)
 Two backends consume the same IR:
 
 - **Backend A (VM):** IR → bytecode → `.vxx` → register-based C++ VM interpreter (working).
-- **Backend B (LLVM):** IR → LLVM IR text (stub; non-main functions return 0; floats broken).
+- **Backend B (LLVM):** IR → LLVM IR text (fully working text emitter; all scalar, control flow, strings, arrays, dicts, closures, upvalues, try/catch opcodes lowered; links against `vyxrt` natives; `--emit-native` builds a `.exe` on Windows via clang-cl + MSVC link).
 
 ---
 
@@ -96,17 +96,19 @@ Two backends consume the same IR:
 | `bundle` | `.vxx` binary format (magic `VYX1`); save/load | Working |
 | `vm` | Register-based interpreter; stack frames; runtime values; runtime errors | Working |
 
-**Bytecode `Op` (37):** PushConst, PushReg, LoadLocal, StoreLocal, Add/Sub/Mul/Div/Mod, Negate, Not, Equal/NotEqual, Less/Greater/LessEqual/GreaterEqual, And/Or, NewArray, ArrayGet/ArraySet/ArrayLen, GetField/SetField, Jump/JumpIfFalse/JumpIfTrue, Call, Print, Return, Halt, Closure, GetUpvalue, SetUpvalue, CloseUpvalue, CallClosure.
+**Bytecode `Op` (61 defined, up to `CallNative = 65`):** PushConst, PushReg, LoadLocal, StoreLocal, Add/Sub/Mul/Div/Mod, Negate, Not, Equal/NotEqual, Less/Greater/LessEqual/GreaterEqual, And/Or, NewArray, ArrayGet/ArraySet/ArrayLen, GetField/SetField, Jump/JumpIfFalse/JumpIfTrue, Call, Print, Return, Halt, ReadLine/ReadInt/ReadDouble, StrLen/StrCharAt/StrSubstr/StrContains/StrIndexOf/StrSplit, ArraySlice, Move, DictNew/DictGet/DictSet/DictHas/DictLen/DictKeys, PushHandler/PopHandler/LoadError, ExitCall, ReadFile/WriteFile, Closure/GetUpvalue/SetUpvalue/CloseUpvalue/CallClosure, CallNative.
 
 **VM values:** `ir::Constant` = `variant<monostate,bool,int64,double,string,ClosureValue,ArrayValue,DictValue>`. `ClosureValue` is a function index plus upvalue cells; frames may hold upvalue cell vectors shared with creating frames.
 
-### 2.6 `llvm/` — IR → LLVM IR (stub)
+### 2.6 `llvm/` — IR → LLVM IR text
 
 | Module | Responsibility | State |
 |--------|----------------|-------|
-| `llvm_emitter` | `emitLlvmIr(ir::Module)` → LLVM IR text | Stub |
+| `llvm_emitter` | `emitLlvmIr(ir::Module)` → LLVM IR text | Fully working text emitter |
 
-**State:** Text-based emitter (not LLVM C++ API). Only `main` is meaningfully emitted; all other functions are `ret i64 0` stubs. Closures are emitted as skeleton only (`vyxrt_closure_*` runtime stubs return NULL). Floats truncated. Not linked against LLVM libraries. `VYX_BACKEND_LLVM=ON` finds LLVM via `find_package` but does not use it.
+**State:** Text-based emitter (not LLVM C++ API); does not link against LLVM libraries. Emits all IR opcodes: scalars (`i64`, `double`, `i1`), strings (private globals + `vyxrt_concat`), arrays/dicts/closures via `vyxrt_*` helpers, control flow (`br`, `JumpIfFalse`/`JumpIfTrue`), calls, recursion, closures (upvalue cells, close-all), try/catch (`vyxrt_handler_*` + `_setjmp`), and `CallNative` for Vyx-registered native functions. Integers are `i64`, floats are `double`, booleans are `i1`. Output is valid IR accepted by `clang`/`clang-cl`.
+
+Native `.exe` emission (`--emit-native`) is Windows-only: `clang-cl -c` the IR to an object, compile `runtime/os.c` + `runtime/llvm_helpers.cpp` with `cl.exe`, link with `link.exe`. Known limitations: every float is `double`; integers always `i64`; strings are caller-owned buffers that leak (matching the VM model); `--emit-native` is Windows-only.
 
 ### 2.7 `driver/` — CLI
 
@@ -126,10 +128,10 @@ Two backends consume the same IR:
 ## 3. Data Flow (verified)
 
 1. `driver::commandRun(path)` creates `ModuleResolver` with search paths `{".", "stdlib/"}`.
-2. `resolver.loadProgram(path)` collects modules via DFS (`collectModules`), parsing each import.
+2. `resolver.loadProgram(path)` → `loadIrProgram` collects modules via DFS (`collectSources`), parsing each import.
 3. Pass 1 assigns global function indices across all modules (main module first).
 4. Pass 2 compiles each module: lex → parse → sema → lower → emit bytecode, with external function indices.
-5. Bytecodes are merged; `Call` instruction indices are remapped via `globalToMerged`.
+5. Bytecodes are merged; `Call` instruction indices are remapped by name via `indexByName` + `retargetCalls`.
 6. `vm::Vm::run(merged)` executes from `mainIndex` with stack frames.
 
 ---

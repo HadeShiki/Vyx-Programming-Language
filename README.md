@@ -14,17 +14,21 @@ build/release/vyx.exe run examples/hello.vyx
 ## Usage
 
 ```
+vyx --version
+vyx --help
 vyx run <file.vyx>
 vyx build <file.vyx> [-o <out.vxx>]
 vyx run-bundle <file.vxx>
+vyx check <file.vyx>          (type-check without emitting)
+vyx disasm <file.vyx|.vxx>    (dump IR or bytecode)
+vyx stats <file.vyx>          (function/IR/bytecode/instruction counts)
 vyx --ast <file.vyx>
 vyx --ir <file.vyx>
 vyx --tokens <file.vyx>
 vyx --emit-llvm <file.vyx> [-o <out.ll>]
-vyx --version
+vyx --emit-native <file.vyx> [-o <out.exe>]  (Windows only; clang-cl + MSVC link)
 vyx fmt <file.vyx> [-o <out.vyx>]
 vyx repl
-vyx disasm <file.vxx>
 ```
 
 ## vcpkg
@@ -33,10 +37,10 @@ vyx disasm <file.vxx>
 
 ## Layout
 
-- `src/frontend` lexer/parser/AST, `src/sema` types/symbols/checking, `src/ir` Vyx IR + lowering
-- `src/backend/vm` bytecode emitter, `.vxx` bundle, VM interpreter (register-based, GC)
-- `src/backend/llvm` LLVM IR text emitter (integers, floats, booleans, strings, calls, closures)
-- `src/driver` CLI, `include/vyx` public API
+- `frontend/` lexer/parser/AST, `sema/` types/symbols/checking/module resolver, `ir/` Vyx IR + lowering + passes
+- `vm/` bytecode emitter, `.vxx` bundle, VM interpreter (register-based, GC), `llvm/` LLVM IR text emitter
+- `runtime/` C17 runtime (print, sleep, GC ABI, fs/math/time/random natives), `driver/` CLI, `support/` SourceBuffer/DiagnosticEngine
+- `stdlib/` Vyx standard library sources, `tests/` test suite, `examples/` sample programs, `embedding/` host API, `docs/` design documents
 
 ## Features
 
@@ -45,9 +49,10 @@ vyx disasm <file.vxx>
 - **Arrays:** `[a, b, c]` literals, `arr[i]` access, `ArrayLen` opcode
 - **Closures:** `fn (params) { body }` captures enclosing scope variables by reference
 - **String/Int/Float/Bool:** primitives with UTF-8 strings
+- **Error handling:** `try`/`catch` with located diagnostics
 - **Module System:** `import "path.vyx";` with `.vxx` bundle caching
-- **LLVM Backend:** `--emit-llvm` produces IR text; links with `runtime/os.c`
-- **Mark-Sweep GC:** handle-based, adaptive threshold
-- **Bytecode Validation:** `vyx --ast`/`-b` validate `.vxx` bundles
+- **LLVM Backend:** `--emit-llvm` produces IR text; `--emit-native` builds a native `.exe` (Windows, clang-cl + MSVC link)
+- **Mark-Sweep GC:** generation-aware handles, adaptive threshold
+- **Bytecode Validation:** opcodes and operands validated before execution
 - **Formatter:** `vyx fmt` pretty-prints source
 - **REPL:** `vyx repl` interactive evaluation

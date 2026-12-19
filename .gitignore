@@ -21,6 +21,7 @@ mono_crash.*
 [Dd]ebugPublic/
 docs/
 [Rr]elease/
+.vscode/
 [Rr]eleases/
 .kilo/
 x64/

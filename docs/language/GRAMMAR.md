@@ -22,14 +22,15 @@ keyword      ::= 'let' | 'const' | 'fn' | 'import' | 'return' | 'if' | 'else' | 
 
 ### Tokens
 
-`End, Identifier, IntLiteral, FloatLiteral, StringLiteral, Let, Fn, Import, Return, If, Else, While, Do, Enum, Struct, For, Break, Continue, True, False, Nil, LParen, RParen, LBrace, RBrace, Lbracket, Rbracket, Semi, Comma, Colon, Equal, EqualEqual, BangEqual, Lt, Gt, LtEqual, GtEqual, Plus, Minus, Star, Slash, Percent, Bang, AndAnd, OrOr, Dot`
+`End, Identifier, IntLiteral, FloatLiteral, StringLiteral, Let, Const, Fn, Import, Return, If, Else, While, Do, Enum, Struct, For, Break, Continue, True, False, Nil, Try, Catch, LParen, RParen, LBrace, RBrace, Lbracket, Rbracket, Semi, Comma, Colon, Equal, EqualEqual, BangEqual, Lt, Gt, LtEqual, GtEqual, Plus, Minus, Star, Slash, Percent, Bang, AndAnd, OrOr, Dot`
 
 ### Statement grammar
 
 ```
 module        ::= statement* function*
 statement     ::= let_stmt | import_stmt | return_stmt | if_stmt | while_stmt | do_while_stmt | for_stmt | enum_decl | struct_decl | block_stmt
-                | assign_stmt | expr_stmt | break_stmt | continue_stmt
+                | assign_stmt | expr_stmt | break_stmt | continue_stmt | try_stmt
+try_stmt      ::= 'try' block_stmt 'catch' block_stmt
 let_stmt      ::= ('let' | 'const') identifier (':' type_name)? '=' expression ';'
 import_stmt   ::= 'import' string_literal ';'
 return_stmt   ::= 'return' expression? ';'
@@ -76,9 +77,9 @@ expression_list ::= expression (',' expression)*
 
 - `loop`, `switch`
 - `union`, `type` alias
-- `const`, `var`, `match`
+- `var`, `match`
 - `await`, `async`, `yield`
-- `try`/`catch`/`throw`
+- `throw`
 - Type annotations on anything other than `let` initializers, parameters, and function returns
 
 ---

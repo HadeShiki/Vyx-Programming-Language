@@ -68,9 +68,11 @@
 
 ## 3. Variable Declaration Behavior
 
-- `let` is the only declaration keyword (current implementation).
+- `let` and `const` are the declaration keywords; `let` is mutable, `const` is immutable.
 - Variables are mutable by default: `let x = 1; x = 2;` is valid.
-- `const` (immutable) is not yet implemented.
+- Redeclaration in the same scope is a compile error.
+- Shadowing in nested scopes is permitted with a warning.
+- Assignment `name = expr;` requires the name to be declared in an enclosing scope; otherwise a compile error. Reassignment of a `const` binding is a compile error.
 - Uninitialized `let x;` (no initializer) defaults to `nil` in current lowering.
 
 ---
