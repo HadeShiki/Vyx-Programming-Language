@@ -49,6 +49,7 @@ struct Upvalue {
     int index = 0;          /* upvalue slot index within the enclosing closure */
     bool isLocal = true;    /* true: capture a local register; false: capture an upvalue from the parent closure */
     int regOrSlot = 0;      /* register index (isLocal) or parent upvalue index (!isLocal) */
+    int typeKind = 0;       /* TypeKind of the captured value (0=Unknown, 1=Nil, 2=Bool, 3=Int, 4=Float, 5=String, ...) */
 };
 
 struct ArrayValue {

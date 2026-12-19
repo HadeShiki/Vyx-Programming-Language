@@ -404,27 +404,7 @@ void runNativeParityConformanceTests() {
     std::sort(cases.begin(), cases.end());
 
     int failures = 0;
-    int skipped = 0;
     for (const auto& casePath : cases) {
-        /* Closure-capturing cases cannot yet run through the native path:
-           the LLVM emitter's upvalue boxing passes an i64 where a ptr is
-           expected (@vyxrt_upvalue_set).  Track separately, skip here. */
-        std::string source = readFile(casePath);
-        bool usesClosure = false;
-        std::size_t pos = 0;
-        while ((pos = source.find("fn ", pos)) != std::string::npos) {
-            if (pos + 3 < source.size() && source[pos + 3] == '(') {
-                usesClosure = true;
-                break;
-            }
-            pos += 3;
-        }
-        if (usesClosure) {
-            ++skipped;
-            std::cout << "  skip: " << casePath.filename() << " (closure)\n";
-            continue;
-        }
-
         Compiled compiled;
         std::string error;
         if (!compileWithNatives(casePath, compiled, error)) {
@@ -455,8 +435,8 @@ void runNativeParityConformanceTests() {
         std::cerr << failures << " native parity conformance case(s) failed\n";
         std::exit(1);
     }
-    std::cout << "native parity conformance: " << (cases.size() - skipped) << "/"
-              << (cases.size() - skipped) << " cases passed (" << skipped << " skipped)\n";
+    std::cout << "native parity conformance: " << cases.size() << "/" << cases.size()
+              << " cases passed\n";
 }
 
 void runNativeParityTests() {

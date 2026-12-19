@@ -32,6 +32,20 @@ Ty tyFromTypeName(const std::string& name) {
     return Ty::Unknown;
 }
 
+/* Convert sema TypeKind to LLVM Ty. */
+Ty tyFromTypeKind(int kind) {
+    switch (kind) {
+        case 2: return Ty::Bool;   /* Bool */
+        case 3: return Ty::Int;    /* Int */
+        case 4: return Ty::Double; /* Float */
+        case 5: return Ty::Str;    /* String */
+        case 7: return Ty::Closure;/* Function */
+        case 9: return Ty::Arr;    /* Array */
+        case 11: return Ty::Dict;  /* Dict */
+        default: return Ty::Int;   /* Unknown, Nil, Void, Struct, Enum → Int */
+    }
+}
+
 Ty normalize(Ty type) { return type == Ty::Unknown ? Ty::Int : type; }
 
 const char* llvmType(Ty type) {
@@ -411,21 +425,21 @@ public:
         const FunctionTypes& fnTypes = types_.functions[index_];
         const Ty resultType = normalize(fnTypes.result);
 
+        const bool isMain = fn.name == "main";
         const bool hasUpvalues = !fn.upvalues.empty();
 
         out_ << "define " << llvmType(resultType) << " @" << fn.name << '(';
-        if (hasUpvalues) {
+        if (!isMain) {
             out_ << "ptr %upvalues";
         }
         for (std::size_t i = 0; i < fnTypes.params.size(); ++i) {
-            if (hasUpvalues || i) out_ << ", ";
+            if (!isMain || i) out_ << ", ";
             out_ << llvmType(fnTypes.params[i]) << " %arg" << i;
         }
         out_ << ") uwtable {\nentry:\n";
 
-        if (hasUpvalues) {
-            currentUpvalues_ = fresh();
-            out_ << "  " << currentUpvalues_ << " = load ptr, ptr %upvalues\n";
+        if (!isMain) {
+            currentUpvalues_ = "%upvalues";
         }
 
         const int slots = slotCount(fn);
@@ -575,7 +589,10 @@ private:
     std::string boxRegForUpvalue(const ir::Upvalue& uv) {
         std::string src;
         if (uv.isLocal) {
-            src = reg(uv.regOrSlot);
+            const std::string cell = fresh();
+            out_ << "  " << cell << " = load i64, ptr %s" << uv.regOrSlot << ", align 8\n";
+            src = fresh();
+            out_ << "  " << src << " = add i64 " << cell << ", 0\n";
         } else {
             const std::string cell = fresh();
             out_ << "  " << cell << " = call ptr @vyxrt_closure_upvalue(ptr "
@@ -583,7 +600,7 @@ private:
             src = fresh();
             out_ << "  " << src << " = call ptr @vyxrt_upvalue_get(ptr " << cell << ")\n";
         }
-        const Ty type = typeOf(uv.regOrSlot);
+        const Ty type = tyFromTypeKind(uv.typeKind);
         if (isPointer(type)) return src;
         const std::string boxed = fresh();
         out_ << "  " << boxed << " = inttoptr i64 " << src << " to ptr\n";
@@ -1210,12 +1227,13 @@ private:
             std::string call = "call " +
                                std::string(llvmType(normalize(calleeTypes.result))) + " @" +
                                callee.name + "(";
+            if (callee.name != "main") call += "ptr null";
             for (std::size_t a = 0; a < inst.args.size(); ++a) {
                 const Ty want = a < calleeTypes.params.size() ? normalize(calleeTypes.params[a])
                                                               : Ty::Int;
                 const std::string argument =
                     convertInto(fresh(), reg(inst.args[a]), typeOf(inst.args[a]), want);
-                if (a) call += ", ";
+                if (callee.name != "main" || a) call += ", ";
                 call += std::string(llvmType(want)) + " " + argument;
             }
             call += ")";
@@ -1361,14 +1379,17 @@ private:
                 out_ << "  " << cell << " = call ptr @vyxrt_upvalue_new()\n";
                 const std::string boxed = boxRegForUpvalue(upvalues[static_cast<std::size_t>(u)]);
                 out_ << "  call void @vyxrt_upvalue_set(ptr " << cell << ", ptr " << boxed << ")\n";
-                out_ << "  store ptr " << cell << ", ptr " << cells << ", i64 " << u << "\n";
+                out_ << "  store ptr " << cell << ", ptr " << cells << ", align 8\n";
             }
             const std::string closure = fresh();
-            out_ << "  " << closure << " = call ptr @vyxrt_closure_new(i32 " << fnIndex
+            const std::string fnName = module_.functions[static_cast<std::size_t>(fnIndex)].name;
+            out_ << "  " << closure << " = call ptr @vyxrt_closure_new(ptr @" << fnName
                  << ", i64 " << numUv << ", ptr " << cells << ")\n";
             currentClosure_ = closure;
-            currentUpvalues_ = cells;
-            if (!dst.empty()) copyInto(dst, closure, Ty::Closure);
+            currentUpvalues_ = closure;
+            if (!dst.empty()) {
+                out_ << "  " << dst << " = ptrtoint ptr " << closure << " to i64\n";
+            }
             break;
         }
 
@@ -1388,7 +1409,15 @@ private:
                  << ", i64 " << inst.src1 << ")\n";
             const std::string value = fresh();
             copyInto(value, reg(inst.src2), dstType);
-            out_ << "  call void @vyxrt_upvalue_set(ptr " << cell << ", ptr " << value << ")\n";
+            /* upvalue_set stores a boxed (ptr) value; non-pointer values need
+               inttoptr to convert the i64 cell to a ptr. */
+            if (isPointer(dstType)) {
+                out_ << "  call void @vyxrt_upvalue_set(ptr " << cell << ", ptr " << value << ")\n";
+            } else {
+                const std::string boxed = fresh();
+                out_ << "  " << boxed << " = inttoptr i64 " << value << " to ptr\n";
+                out_ << "  call void @vyxrt_upvalue_set(ptr " << cell << ", ptr " << boxed << ")\n";
+            }
             break;
         }
 
@@ -1399,21 +1428,19 @@ private:
 
         case ir::Opcode::CallClosure: {
             const std::string closure = fresh();
-            copyInto(closure, reg(inst.src1), Ty::Closure);
+            out_ << "  " << closure << " = inttoptr i64 " << reg(inst.src1) << " to ptr\n";
             const std::string fnPtr = fresh();
             out_ << "  " << fnPtr << " = call ptr @vyxrt_closure_fn(ptr " << closure << ")\n";
-            const std::string cells = fresh();
-            out_ << "  " << cells << " = call ptr @vyxrt_closure_cells(ptr " << closure << ")\n";
 
             /* Bitcast to i64 (ptr, i64 x8)* for the generic calling convention.
-               First argument is the upvalues cells array pointer. */
+               First argument is the closure pointer; its upvalues are accessed via vyxrt_closure_upvalue. */
             const std::string typedFn = fresh();
             out_ << "  " << typedFn << " = bitcast ptr " << fnPtr
                  << " to i64 (ptr, i64, i64, i64, i64, i64, i64, i64, i64)*\n";
 
-            /* Build argument list: cells array first, then boxed args. */
+            /* Build argument list: closure pointer first, then boxed args. */
             std::string args;
-            args += "ptr " + cells;
+            args += "ptr " + closure;
             for (int a = 0; a < 8; ++a) {
                 args += ", ";
                 if (a < static_cast<int>(inst.args.size())) {

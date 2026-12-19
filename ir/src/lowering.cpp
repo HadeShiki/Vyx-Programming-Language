@@ -973,6 +973,7 @@ ir::Module lowerToIr(const ast::Module& module,
                 u.index = uv.index;
                 u.isLocal = uv.isLocal;
                 u.regOrSlot = uv.regOrSlot;
+                u.typeKind = static_cast<int>(uv.type.kind);
                 lowerer.fn.upvalues.push_back(u);
             }
         }
