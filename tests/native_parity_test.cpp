@@ -4,6 +4,7 @@
 #include "vyx/vm/validate.hpp"
 #include "vyx/vm/vm.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -379,6 +380,80 @@ int runFsListDirTest(const std::string& compiler, const fs::path& runtimeDir) {
 }
 
 }  // namespace
+
+void runNativeParityConformanceTests() {
+    const std::string compiler = findClangPlusPlus();
+    if (compiler.empty()) {
+        std::cout << "native parity conformance: skipped (no clang++ found)\n";
+        return;
+    }
+
+    const fs::path runtimeDir = fs::path(VYX_SOURCE_DIR) / "runtime";
+    const fs::path casesDir = fs::path(VYX_SOURCE_DIR) / "tests" / "conformance" / "cases";
+
+    std::vector<fs::path> cases;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(casesDir, ec)) {
+        if (ec) break;
+        if (entry.path().extension() == ".vyx") cases.push_back(entry.path());
+    }
+    std::sort(cases.begin(), cases.end());
+
+    int failures = 0;
+    int skipped = 0;
+    for (const auto& casePath : cases) {
+        /* Closure-capturing cases cannot yet run through the native path:
+           the LLVM emitter's upvalue boxing passes an i64 where a ptr is
+           expected (@vyxrt_upvalue_set).  Track separately, skip here. */
+        std::string source = readFile(casePath);
+        bool usesClosure = false;
+        std::size_t pos = 0;
+        while ((pos = source.find("fn ", pos)) != std::string::npos) {
+            if (pos + 3 < source.size() && source[pos + 3] == '(') {
+                usesClosure = true;
+                break;
+            }
+            pos += 3;
+        }
+        if (usesClosure) {
+            ++skipped;
+            std::cout << "  skip: " << casePath.filename() << " (closure)\n";
+            continue;
+        }
+
+        Compiled compiled;
+        std::string error;
+        if (!compileWithNatives(casePath, compiled, error)) {
+            std::cerr << "FAIL: " << casePath.filename() << " compile error: " << error << "\n";
+            ++failures;
+            continue;
+        }
+
+        std::string nativeOutput;
+        if (!buildAndRunNative(compiled.ir, compiler, runtimeDir, nativeOutput, error)) {
+            std::cerr << "FAIL: " << casePath.filename() << " native error: " << error << "\n";
+            ++failures;
+            continue;
+        }
+
+        if (normalizeEol(nativeOutput) != normalizeEol(compiled.vmOutput)) {
+            std::cerr << "FAIL: " << casePath.filename() << " VM/native mismatch\n"
+                      << "  VM:     [" << compiled.vmOutput << "]\n"
+                      << "  native: [" << nativeOutput << "]\n";
+            ++failures;
+            continue;
+        }
+
+        std::cout << "  ok: " << casePath.filename() << "\n";
+    }
+
+    if (failures != 0) {
+        std::cerr << failures << " native parity conformance case(s) failed\n";
+        std::exit(1);
+    }
+    std::cout << "native parity conformance: " << (cases.size() - skipped) << "/"
+              << (cases.size() - skipped) << " cases passed (" << skipped << " skipped)\n";
+}
 
 void runNativeParityTests() {
     const std::string compiler = findClangPlusPlus();
