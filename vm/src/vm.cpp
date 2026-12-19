@@ -1387,7 +1387,17 @@ bool Vm::runSession(const BytecodeModule& module,
             }
             Handler handler = handlers_.back();
             handlers_.pop_back();
-            while (frames.size() > handler.frameDepth) frames.pop_back();
+            while (frames.size() > handler.frameDepth) {
+                Frame& dying = frames.back();
+                for (auto& cell : dying.upvalues) {
+                    if (!cell->closed && cell->ref) {
+                        cell->closedValue = new Value(*cell->ref);
+                        cell->closed = true;
+                        cell->ref = nullptr;
+                    }
+                }
+                frames.pop_back();
+            }
             if (frames.empty()) {
                 error = fault.message;
                 return false;
@@ -2166,7 +2176,17 @@ bool Vm::runFunction(const BytecodeModule& module, int fnIndex,
         }
         Handler handler = handlers_.back();
         handlers_.pop_back();
-        while (frames.size() > handler.frameDepth) frames.pop_back();
+        while (frames.size() > handler.frameDepth) {
+            Frame& dying = frames.back();
+            for (auto& cell : dying.upvalues) {
+                if (!cell->closed && cell->ref) {
+                    cell->closedValue = new Value(*cell->ref);
+                    cell->closed = true;
+                    cell->ref = nullptr;
+                }
+            }
+            frames.pop_back();
+        }
         if (frames.empty()) {
             error = fault.message;
             return false;
