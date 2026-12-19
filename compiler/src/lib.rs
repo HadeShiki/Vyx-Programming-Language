@@ -56,25 +56,18 @@ pub fn compile_files(paths: &[&str]) -> Result<ir::Module, String> {
         return Err("no input files".into());
     }
 
-    /* Parse every file into an AST module. */
     let mut asts: Vec<ast::Module> = Vec::new();
     for path in paths {
         asts.push(parse_file(path)?);
     }
 
-    /* Merge ASTs: concatenate all function declarations; top-level
-       statements come from the first (main) file. */
     let mut merged = ast::Module::new();
     for ast in &asts {
         merged.functions.extend(ast.functions.clone());
     }
     merged.statements = asts[0].statements.clone();
 
-    /* Semantic analysis on the merged module — all functions are now
-       visible to every call site, so cross-module calls resolve. */
     let checked = sema::SemanticAnalyzer::analyze(&merged)?;
-
-    /* Lower to IR. */
     lower::lower_module(&checked)
 }
 
@@ -102,10 +95,10 @@ pub fn merge_modules(modules: Vec<ir::Module>) -> Result<ir::Module, String> {
     let mut main_index: Option<i32> = None;
 
     for (mi, module) in modules.iter().enumerate() {
-        for (fi, func) in module.functions.iter().enumerate() {
-        if seen_names.contains(&func.name) {
-            return Err(format!("duplicate function '{}' across modules", func.name));
-        }
+        for func in &module.functions {
+            if seen_names.contains(&func.name) {
+                return Err(format!("duplicate function '{}' across modules", func.name));
+            }
             seen_names.insert(func.name.clone());
         }
 
@@ -134,9 +127,4 @@ pub fn parse_file(path: &str) -> Result<ast::Module, String> {
     };
     let tokens = lexer::Lexer::new(&source, path).tokenize()?;
     parser::Parser::new(tokens).parse_module()
-}
-
-fn sema_and_lower(ast: &ast::Module) -> Result<ir::Module, String> {
-    let checked = sema::SemanticAnalyzer::analyze(ast)?;
-    lower::lower_module(&checked)
 }

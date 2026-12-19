@@ -26,7 +26,7 @@ struct Manifest {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 2 {
-        eprintln!("usage: vyx-pkg <init|build|run> [options]");
+        eprintln!("usage: mew <init|build|run> [options]");
         std::process::exit(1);
     }
 
@@ -86,7 +86,6 @@ fn cmd_build() {
         }
     };
 
-    /* Collect all .vyx files from main package and all dependencies. */
     let mut all_files: Vec<PathBuf> = Vec::new();
 
     let src_dir = manifest.root.join("src");
@@ -94,7 +93,6 @@ fn cmd_build() {
         collect_vyx_files(&src_dir, &mut all_files);
     }
 
-    /* Also add the explicit main entry point if it's outside src/. */
     let main_path = manifest.root.join(&manifest.package.main);
     let main_key = main_path.to_string_lossy().replace('/', "\\");
     if main_path.exists() && !all_files.iter().any(|p| p.to_string_lossy().replace('/', "\\") == main_key) {
@@ -111,7 +109,6 @@ fn cmd_build() {
         }
     }
 
-    /* Dedup while preserving order, comparing normalized path strings. */
     let mut seen: HashMap<String, bool> = HashMap::new();
     all_files.retain(|p| {
         let key = p.to_string_lossy().replace('/', "\\");
@@ -123,15 +120,13 @@ fn cmd_build() {
         }
     });
 
-    /* Compile all files together as one merged module so cross-module
-       calls resolve. */
     let path_strings: Vec<String> = all_files.iter()
         .map(|p| p.to_string_lossy().into_owned())
         .collect();
     let path_strs: Vec<&str> = path_strings.iter()
         .map(|s| s.as_str())
         .collect();
-    let merged = match vyx_rustc::compile_files(&path_strs) {
+    let merged = match compile_files(&path_strs) {
         Ok(m) => m,
         Err(e) => {
             eprintln!("error: {}", e);
@@ -142,7 +137,7 @@ fn cmd_build() {
     let out_name = format!("{}.vxx", manifest.package.name);
     let out_path = root.join(&out_name);
 
-    if let Err(e) = vyx_rustc::compile_and_bundle(&merged, &out_path.to_string_lossy()) {
+    if let Err(e) = compile_and_bundle(&merged, &out_path.to_string_lossy()) {
         eprintln!("error: {}", e);
         std::process::exit(1);
     }
@@ -164,10 +159,8 @@ fn cmd_run() {
     let out_name = format!("{}.vxx", manifest.package.name);
     let out_path = root.join(&out_name);
 
-    /* Build first. */
     cmd_build();
 
-    /* Run via the Vyx VM. */
     let vm_bin = find_vyx_binary();
     let status = Command::new(&vm_bin)
         .arg("run-bundle")
@@ -184,7 +177,6 @@ fn cmd_run() {
 }
 
 fn find_vyx_binary() -> String {
-    /* Look for vyx.exe next to the pkg binary, or on PATH. */
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             for candidate in &["vyx.exe", "vyx"] {
