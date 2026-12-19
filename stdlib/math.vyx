@@ -21,7 +21,3 @@ fn floor(x) {
 fn ceil(x) {
     return math_ceil(x);
 }
-
-fn abs(x) {
-    return math_abs(x);
-}

@@ -121,6 +121,16 @@ impl SemanticAnalyzer {
         let mut analyzer = SemanticAnalyzer::new();
         // Register built-in functions
         analyzer.table.declare("print".to_string(), Type::Function, false)?;
+        analyzer.table.declare("len".to_string(), Type::Function, false)?;
+        analyzer.table.declare("dict".to_string(), Type::Function, false)?;
+        analyzer.table.declare("dictSet".to_string(), Type::Function, false)?;
+        analyzer.table.declare("dictGet".to_string(), Type::Function, false)?;
+        analyzer.table.declare("dictHas".to_string(), Type::Function, false)?;
+        analyzer.table.declare("dictLen".to_string(), Type::Function, false)?;
+        analyzer.table.declare("strContains".to_string(), Type::Function, false)?;
+        analyzer.table.declare("strIndexOf".to_string(), Type::Function, false)?;
+        analyzer.table.declare("strCharAt".to_string(), Type::Function, false)?;
+        analyzer.table.declare("strSubstr".to_string(), Type::Function, false)?;
         analyzer.check_module(module)?;
         if !analyzer.errors.is_empty() {
             return Err(analyzer.errors.join("\n"));
@@ -330,10 +340,25 @@ impl SemanticAnalyzer {
                 let right_ty = self.infer_expr_type(right)?;
                 match op {
                     BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
-                        if left_ty != Type::Int && left_ty != Type::Float && left_ty != Type::Unknown {
+                        if *op == BinaryOp::Add {
+                            // String concatenation is allowed
+                            if left_ty == Type::String && right_ty == Type::String {
+                                return Ok(Type::String);
+                            }
+                            if left_ty == Type::String || right_ty == Type::String {
+                                if left_ty != Type::Unknown && left_ty != Type::String {
+                                    self.errors.push(format!("left operand must be string or numeric for +, got {}", left_ty.name()));
+                                }
+                                if right_ty != Type::Unknown && right_ty != Type::String {
+                                    self.errors.push(format!("right operand must be string or numeric for +, got {}", right_ty.name()));
+                                }
+                                return Ok(Type::String);
+                            }
+                        }
+                        if left_ty != Type::Int && left_ty != Type::Float && left_ty != Type::Unknown && left_ty != Type::Auto {
                             self.errors.push(format!("left operand must be numeric, got {}", left_ty.name()));
                         }
-                        if right_ty != Type::Int && right_ty != Type::Float && right_ty != Type::Unknown {
+                        if right_ty != Type::Int && right_ty != Type::Float && right_ty != Type::Unknown && right_ty != Type::Auto {
                             self.errors.push(format!("right operand must be numeric, got {}", right_ty.name()));
                         }
                         if left_ty == Type::Float || right_ty == Type::Float {
@@ -344,10 +369,10 @@ impl SemanticAnalyzer {
                     }
                     BinaryOp::Equal | BinaryOp::NotEqual => Ok(Type::Bool),
                     BinaryOp::Less | BinaryOp::Greater | BinaryOp::LessEqual | BinaryOp::GreaterEqual => {
-                        if left_ty != Type::Int && left_ty != Type::Float && left_ty != Type::Unknown {
+                        if left_ty != Type::Int && left_ty != Type::Float && left_ty != Type::Unknown && left_ty != Type::Auto {
                             self.errors.push(format!("left operand must be numeric, got {}", left_ty.name()));
                         }
-                        if right_ty != Type::Int && right_ty != Type::Float && right_ty != Type::Unknown {
+                        if right_ty != Type::Int && right_ty != Type::Float && right_ty != Type::Unknown && right_ty != Type::Auto {
                             self.errors.push(format!("right operand must be numeric, got {}", right_ty.name()));
                         }
                         Ok(Type::Bool)
@@ -390,6 +415,15 @@ impl SemanticAnalyzer {
             }
             Expr::Array { elements } => {
                 for e in elements { self.infer_expr_type(e)?; }
+                Ok(Type::Unknown)
+            }
+            Expr::Ternary { condition, then_branch, else_branch } => {
+                let cond_ty = self.infer_expr_type(condition)?;
+                if cond_ty != Type::Bool && cond_ty != Type::Unknown {
+                    self.errors.push(format!("ternary condition must be bool, got {}", cond_ty.name()));
+                }
+                self.infer_expr_type(then_branch)?;
+                self.infer_expr_type(else_branch)?;
                 Ok(Type::Unknown)
             }
         }

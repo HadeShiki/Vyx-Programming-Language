@@ -43,3 +43,37 @@ fn filter(a, pred) {
     }
     return out;
 }
+
+fn slice(a, start, end) {
+    let n = len(a);
+    if (start < 0) { start = start + n; }
+    if (end < 0) { end = end + n; }
+    if (start < 0) { start = 0; }
+    if (end > n) { end = n; }
+    if (start >= end) { return newArray(0); }
+    let out = newArray(end - start);
+    let i = 0;
+    while (start < end) {
+        out[i] = a[start];
+        start = start + 1;
+        i = i + 1;
+    }
+    return out;
+}
+
+fn concat(a, b) {
+    let na = len(a);
+    let nb = len(b);
+    let out = newArray(na + nb);
+    let i = 0;
+    while (i < na) {
+        out[i] = a[i];
+        i = i + 1;
+    }
+    let j = 0;
+    while (j < nb) {
+        out[na + j] = b[j];
+        j = j + 1;
+    }
+    return out;
+}

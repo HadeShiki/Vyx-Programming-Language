@@ -11,7 +11,7 @@
 
 - Register-based virtual machine with stack frames.
 - Each frame: `proto` (function being executed), `ip` (instruction pointer), `locals`, `regs`, `stack` (operand stack for calls), `returnReg`.
-- Values: `ir::Constant` = `variant<monostate,bool,int64,double,string,ArrayValue>`.
+- Values: `ir::Constant` = `variant<monostate,bool,int64,double,string,ClosureValue,ArrayValue,DictValue>`.
 - Dispatch: `switch` on `Op` opcode (not computed-goto).
 - Loop: `while (!frames.empty())`; pop frame when `ip >= code.size()`; `Halt` returns `true`.
 

@@ -1,19 +1,41 @@
 use crate::ir::{Function, Inst, Module, Opcode};
+use std::collections::HashMap;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum VarType {
+    Int,
+    Float,
+    String,
+    Array,
+    Unknown,
+}
 
 #[derive(Debug, Clone)]
 pub struct IRContext {
     next_reg: i32,
+    var_types: HashMap<String, VarType>,
 }
 
 impl IRContext {
     pub fn new() -> Self {
-        IRContext { next_reg: 0 }
+        IRContext {
+            next_reg: 0,
+            var_types: HashMap::new(),
+        }
     }
 
     pub fn fresh(&mut self) -> i32 {
         let r = self.next_reg;
         self.next_reg += 1;
         r
+    }
+
+    pub fn set_var_type(&mut self, name: &str, ty: VarType) {
+        self.var_types.insert(name.to_string(), ty);
+    }
+
+    pub fn var_type(&self, name: &str) -> VarType {
+        self.var_types.get(name).copied().unwrap_or(VarType::Unknown)
     }
 }
 
@@ -95,6 +117,8 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
         crate::ast::Stmt::Let { name, annotation: _, initializer, is_const: _ } => {
             if let Some(init) = initializer {
                 let reg = lower_expr(ctx, init, code)?;
+                let ty = infer_var_type(ctx, init);
+                ctx.set_var_type(name, ty);
                 code.push(Inst {
                     opcode: Opcode::Store,
                     dst: reg,
@@ -398,23 +422,220 @@ fn lower_expr(ctx: &mut IRContext, expr: &crate::ast::Expr, code: &mut Vec<Inst>
             Ok(reg)
         }
         crate::ast::Expr::Call { callee, arguments } => {
-            let mut arg_regs = Vec::new();
-            for arg in arguments {
-                arg_regs.push(lower_expr(ctx, arg, code)?);
+            match callee.as_str() {
+                "len" => {
+                    let arg_reg = lower_expr(ctx, &arguments[0], code)?;
+                    let arg_ty = match &arguments[0] {
+                        crate::ast::Expr::Array { .. } => VarType::Array,
+                        crate::ast::Expr::Identifier { name } => ctx.var_type(name),
+                        _ => VarType::Unknown,
+                    };
+                    let opcode = if arg_ty == VarType::Array {
+                        Opcode::ArrayLen
+                    } else {
+                        Opcode::StrLen
+                    };
+                    let reg = ctx.fresh();
+                    code.push(Inst {
+                        opcode,
+                        dst: reg,
+                        src1: arg_reg,
+                        src2: -1,
+                        imm: 0,
+                        constant: crate::ir::Constant::nil(),
+                        name: String::new(),
+                        elem_type: String::new(),
+                        args: Vec::new(),
+                    });
+                    Ok(reg)
+                }
+                "dict" => {
+                    let reg = ctx.fresh();
+                    code.push(Inst {
+                        opcode: Opcode::DictNew,
+                        dst: reg,
+                        src1: -1,
+                        src2: -1,
+                        imm: 0,
+                        constant: crate::ir::Constant::nil(),
+                        name: String::new(),
+                        elem_type: String::new(),
+                        args: Vec::new(),
+                    });
+                    ctx.set_var_type(callee, VarType::Array);
+                    Ok(reg)
+                }
+                "dictSet" => {
+                    let obj_reg = lower_expr(ctx, &arguments[0], code)?;
+                    let key_reg = lower_expr(ctx, &arguments[1], code)?;
+                    let val_reg = lower_expr(ctx, &arguments[2], code)?;
+                    code.push(Inst {
+                        opcode: Opcode::DictSet,
+                        dst: val_reg,
+                        src1: obj_reg,
+                        src2: key_reg,
+                        imm: 0,
+                        constant: crate::ir::Constant::nil(),
+                        name: String::new(),
+                        elem_type: String::new(),
+                        args: Vec::new(),
+                    });
+                    Ok(obj_reg)
+                }
+                "dictGet" => {
+                    let obj_reg = lower_expr(ctx, &arguments[0], code)?;
+                    let key_reg = lower_expr(ctx, &arguments[1], code)?;
+                    let reg = ctx.fresh();
+                    code.push(Inst {
+                        opcode: Opcode::DictGet,
+                        dst: reg,
+                        src1: obj_reg,
+                        src2: key_reg,
+                        imm: 0,
+                        constant: crate::ir::Constant::nil(),
+                        name: String::new(),
+                        elem_type: String::new(),
+                        args: Vec::new(),
+                    });
+                    Ok(reg)
+                }
+                "dictHas" => {
+                    let obj_reg = lower_expr(ctx, &arguments[0], code)?;
+                    let key_reg = lower_expr(ctx, &arguments[1], code)?;
+                    let reg = ctx.fresh();
+                    code.push(Inst {
+                        opcode: Opcode::DictHas,
+                        dst: reg,
+                        src1: obj_reg,
+                        src2: key_reg,
+                        imm: 0,
+                        constant: crate::ir::Constant::nil(),
+                        name: String::new(),
+                        elem_type: String::new(),
+                        args: Vec::new(),
+                    });
+                    Ok(reg)
+                }
+                "dictLen" => {
+                    let obj_reg = lower_expr(ctx, &arguments[0], code)?;
+                    let reg = ctx.fresh();
+                    code.push(Inst {
+                        opcode: Opcode::DictLen,
+                        dst: reg,
+                        src1: obj_reg,
+                        src2: -1,
+                        imm: 0,
+                        constant: crate::ir::Constant::nil(),
+                        name: String::new(),
+                        elem_type: String::new(),
+                        args: Vec::new(),
+                    });
+                    Ok(reg)
+                }
+                "strContains" => {
+                    let s_reg = lower_expr(ctx, &arguments[0], code)?;
+                    let sub_reg = lower_expr(ctx, &arguments[1], code)?;
+                    let reg = ctx.fresh();
+                    code.push(Inst {
+                        opcode: Opcode::StrContains,
+                        dst: reg,
+                        src1: s_reg,
+                        src2: sub_reg,
+                        imm: 0,
+                        constant: crate::ir::Constant::nil(),
+                        name: String::new(),
+                        elem_type: String::new(),
+                        args: Vec::new(),
+                    });
+                    Ok(reg)
+                }
+                "strIndexOf" => {
+                    let s_reg = lower_expr(ctx, &arguments[0], code)?;
+                    let sub_reg = lower_expr(ctx, &arguments[1], code)?;
+                    let reg = ctx.fresh();
+                    code.push(Inst {
+                        opcode: Opcode::StrIndexOf,
+                        dst: reg,
+                        src1: s_reg,
+                        src2: sub_reg,
+                        imm: 0,
+                        constant: crate::ir::Constant::nil(),
+                        name: String::new(),
+                        elem_type: String::new(),
+                        args: Vec::new(),
+                    });
+                    Ok(reg)
+                }
+                "strCharAt" => {
+                    let s_reg = lower_expr(ctx, &arguments[0], code)?;
+                    let idx_reg = lower_expr(ctx, &arguments[1], code)?;
+                    let reg = ctx.fresh();
+                    code.push(Inst {
+                        opcode: Opcode::StrCharAt,
+                        dst: reg,
+                        src1: s_reg,
+                        src2: idx_reg,
+                        imm: 0,
+                        constant: crate::ir::Constant::nil(),
+                        name: String::new(),
+                        elem_type: String::new(),
+                        args: Vec::new(),
+                    });
+                    Ok(reg)
+                }
+                "strSubstr" => {
+                    let s_reg = lower_expr(ctx, &arguments[0], code)?;
+                    let start_reg = lower_expr(ctx, &arguments[1], code)?;
+                    let len_reg = lower_expr(ctx, &arguments[2], code)?;
+                    let reg = ctx.fresh();
+                    code.push(Inst {
+                        opcode: Opcode::StrSubstr,
+                        dst: reg,
+                        src1: -1,
+                        src2: -1,
+                        imm: 0,
+                        constant: crate::ir::Constant::nil(),
+                        name: String::new(),
+                        elem_type: String::new(),
+                        args: vec![s_reg, start_reg, len_reg],
+                    });
+                    Ok(reg)
+                }
+                "print" => {
+                    let arg_reg = lower_expr(ctx, &arguments[0], code)?;
+                    code.push(Inst {
+                        opcode: Opcode::Print,
+                        dst: arg_reg,
+                        src1: 0,
+                        src2: 0,
+                        imm: 0,
+                        constant: crate::ir::Constant::nil(),
+                        name: String::new(),
+                        elem_type: String::new(),
+                        args: Vec::new(),
+                    });
+                    Ok(arg_reg)
+                }
+                _ => {
+                    let mut arg_regs = Vec::new();
+                    for arg in arguments {
+                        arg_regs.push(lower_expr(ctx, arg, code)?);
+                    }
+                    let reg = ctx.fresh();
+                    code.push(Inst {
+                        opcode: Opcode::Call,
+                        dst: reg,
+                        src1: 0, // function index, placeholder
+                        src2: arg_regs.len() as i32,
+                        imm: 0,
+                        constant: crate::ir::Constant::nil(),
+                        name: callee.clone(),
+                        elem_type: String::new(),
+                        args: arg_regs,
+                    });
+                    Ok(reg)
+                }
             }
-            let reg = ctx.fresh();
-            code.push(Inst {
-                opcode: Opcode::Call,
-                dst: reg,
-                src1: 0, // function index, placeholder
-                src2: arg_regs.len() as i32,
-                imm: 0,
-                constant: crate::ir::Constant::nil(),
-                name: callee.clone(),
-                elem_type: String::new(),
-                args: arg_regs,
-            });
-            Ok(reg)
         }
         crate::ast::Expr::FieldAccess { object, field } => {
             let obj_reg = lower_expr(ctx, object, code)?;
@@ -435,9 +656,14 @@ fn lower_expr(ctx: &mut IRContext, expr: &crate::ast::Expr, code: &mut Vec<Inst>
         crate::ast::Expr::Index { object, index } => {
             let obj_reg = lower_expr(ctx, object, code)?;
             let index_reg = lower_expr(ctx, index, code)?;
+            let is_string = match &**object {
+                crate::ast::Expr::Identifier { name } => ctx.var_type(name) == VarType::String,
+                _ => false,
+            };
+            let opcode = if is_string { Opcode::StrCharAt } else { Opcode::ArrayGet };
             let reg = ctx.fresh();
             code.push(Inst {
-                opcode: Opcode::ArrayGet,
+                opcode,
                 dst: reg,
                 src1: obj_reg,
                 src2: index_reg,
@@ -505,5 +731,83 @@ fn lower_expr(ctx: &mut IRContext, expr: &crate::ast::Expr, code: &mut Vec<Inst>
             }
             Ok(reg)
         }
+        crate::ast::Expr::Ternary { condition, then_branch, else_branch } => {
+            let cond_reg = lower_expr(ctx, condition, code)?;
+            let jump_false_idx = code.len() as i32;
+            code.push(Inst {
+                opcode: Opcode::JumpIfFalse,
+                dst: cond_reg,
+                src1: 0, // placeholder, patched later
+                src2: -1,
+                imm: 0,
+                constant: crate::ir::Constant::nil(),
+                name: String::new(),
+                elem_type: String::new(),
+                args: Vec::new(),
+            });
+            let then_reg = lower_expr(ctx, then_branch, code)?;
+            let jump_idx = code.len() as i32;
+            code.push(Inst {
+                opcode: Opcode::Jump,
+                dst: 0, // placeholder
+                src1: -1,
+                src2: -1,
+                imm: 0,
+                constant: crate::ir::Constant::nil(),
+                name: String::new(),
+                elem_type: String::new(),
+                args: Vec::new(),
+            });
+            let else_start = code.len() as i32;
+            code[jump_false_idx as usize].src1 = else_start;
+            let else_reg = lower_expr(ctx, else_branch, code)?;
+            let end = code.len() as i32;
+            code[jump_idx as usize].dst = end;
+            if else_reg != then_reg {
+                code.push(Inst {
+                    opcode: Opcode::Move,
+                    dst: then_reg,
+                    src1: else_reg,
+                    src2: -1,
+                    imm: 0,
+                    constant: crate::ir::Constant::nil(),
+                    name: String::new(),
+                    elem_type: String::new(),
+                    args: Vec::new(),
+                });
+            }
+            Ok(then_reg)
+        }
+    }
+}
+
+fn infer_var_type(ctx: &IRContext, init: &crate::ast::Expr) -> VarType {
+    match init {
+        crate::ast::Expr::Array { .. } => VarType::Array,
+        crate::ast::Expr::Literal { value } => match value {
+            crate::ast::Literal::String(_) => VarType::String,
+            crate::ast::Literal::Int(_) => VarType::Int,
+            crate::ast::Literal::Float(_) => VarType::Float,
+            crate::ast::Literal::Bool(_) => VarType::Int,
+            crate::ast::Literal::Nil => VarType::Unknown,
+        },
+        crate::ast::Expr::Identifier { name } => ctx.var_type(name),
+        crate::ast::Expr::Call { callee, .. } => match callee.as_str() {
+            "dict" => VarType::Array,
+            "len" => VarType::Int,
+            "strContains" | "strIndexOf" | "strCharAt" | "strSubstr" => VarType::String,
+            _ => VarType::Unknown,
+        },
+        crate::ast::Expr::Binary { op, left, right } => {
+            if *op == crate::ast::BinaryOp::Add {
+                let lt = infer_var_type(ctx, left);
+                let rt = infer_var_type(ctx, right);
+                if lt == VarType::String || rt == VarType::String {
+                    return VarType::String;
+                }
+            }
+            VarType::Unknown
+        }
+        _ => VarType::Unknown,
     }
 }

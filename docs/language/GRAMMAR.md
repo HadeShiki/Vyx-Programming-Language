@@ -17,7 +17,7 @@ float_literal ::= digit+ '.' digit+
 string_literal ::= '"' (char | escape)* '"'
 escape       ::= '\n' | '\t' | '\r' | '\"' | '\\'
 comment      ::= '//' ([^\n])* | '/*' ([^*] | '*[^/])* '*/'
-keyword      ::= 'let' | 'const' | 'fn' | 'import' | 'return' | 'if' | 'else' | 'while' | 'do' | 'enum' | 'struct' | 'true' | 'false' | 'nil'
+keyword      ::= 'let' | 'const' | 'fn' | 'import' | 'return' | 'if' | 'else' | 'while' | 'do' | 'enum' | 'struct' | 'for' | 'break' | 'continue' | 'try' | 'catch' | 'true' | 'false' | 'nil'
 ```
 
 ### Tokens
@@ -37,7 +37,7 @@ return_stmt   ::= 'return' expression? ';'
 if_stmt       ::= 'if' '(' expression ')' block_stmt ('else' block_stmt)?
 while_stmt    ::= 'while' '(' expression ')' block_stmt
 do_while_stmt ::= 'do' block_stmt 'while' '(' expression ')' ';'
-for_stmt      ::= 'for' '(' expression? ';' expression? ';' expression? ')' block_stmt
+for_stmt      ::= 'for' '(' let_stmt? ';' expression? ';' assign_stmt? ')' block_stmt
 struct_decl   ::= 'struct' identifier '{' field (',' field)* '}' ';'
 enum_decl     ::= 'enum' identifier '{' variant (',' variant)* '}' ';'
 variant       ::= identifier

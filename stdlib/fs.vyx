@@ -5,3 +5,15 @@ fn exists(path) {
 fn list_dir(path) {
     return fs_list_dir(path);
 }
+
+fn read_file(path) {
+    return fs_read_file(path);
+}
+
+fn write_file(path, text) {
+    return fs_write_file(path, text);
+}
+
+fn remove(path) {
+    return fs_remove(path);
+}

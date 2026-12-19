@@ -32,7 +32,10 @@ IR Lowering                         (AST → Vyx three-address IR)
 Bytecode Emitter                    (IR → VM opcodes + constant pool)
     │
     ▼
-.bvxx bundle / VM Interpreter       (register-based execution)
+Bytecode Emitter                    (IR → VM opcodes + constant pool)
+    │
+    ▼
+.vxx bundle / VM Interpreter       (register-based execution)
 ```
 
 Two backends consume the same IR:
@@ -86,7 +89,7 @@ Two backends consume the same IR:
 
 **IR characteristics:** Three-address code; virtual registers; constant pool per function; jump targets patched during bytecode emission. Not SSA despite blueprint describing "SSA-ish".
 
-**Opcodes:** Constant, Load, Store, Add/Sub/Mul/Div/Mod, Negate, Not, Equal/NotEqual, Less/Greater/LessEqual/GreaterEqual, And/Or, NewArray, ArrayGet/ArraySet/ArrayLen, GetField/SetField, Jump/JumpIfFalse/JumpIfTrue, Call, Print, Return, Closure/GetUpvalue/SetUpvalue/CloseUpvalue/CallClosure.
+**Opcodes:** Constant, Load, Store, Add/Sub/Mul/Div/Mod, Negate, Not, Equal/NotEqual, Less/Greater/LessEqual/GreaterEqual, And/Or, NewArray, ArrayGet/ArraySet/ArrayLen, GetField/SetField, Jump/JumpIfFalse/JumpIfTrue, Call, Print, Return, Closure/GetUpvalue/SetUpvalue/CloseUpvalue/CallClosure, ReadFile/WriteFile, StrLen/StrCharAt/StrSubstr/StrContains/StrIndexOf/StrSplit, ArraySlice, Move, DictNew/DictGet/DictSet/DictHas/DictLen/DictKeys, PushHandler/PopHandler/LoadError, ExitCall, ReadLine/ReadInt/ReadDouble, CallNative.
 
 ### 2.5 `vm/` — IR → Bytecode → VM
 

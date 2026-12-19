@@ -164,6 +164,9 @@ ModuleResolver makeResolver() {
     resolver.registerNative("random_double");
     resolver.registerNative("fs_exists");
     resolver.registerNative("fs_list_dir");
+    resolver.registerNative("fs_read_file");
+    resolver.registerNative("fs_write_file");
+    resolver.registerNative("fs_remove");
 
     return resolver;
 }

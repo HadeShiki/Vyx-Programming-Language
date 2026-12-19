@@ -73,6 +73,8 @@ int vyxrt_fs_exists(const char* path);
    owned by the caller. */
 char* vyxrt_fs_list_dir(const char* path);
 
+int vyxrt_fs_remove(const char* path);
+
 /* Upvalue cells: heap-allocated boxes shared between closures and their
    enclosing scopes.  A cell holds one boxed value (void* to a GC-managed
    Constant payload).  While open, reads/writes go through the cell

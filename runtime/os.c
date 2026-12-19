@@ -599,3 +599,8 @@ char* vyxrt_fs_list_dir(const char* path) {
     }
     return builder.data;
 }
+
+int vyxrt_fs_remove(const char* path) {
+    if (!path) return 0;
+    return remove(path) == 0 ? 1 : 0;
+}

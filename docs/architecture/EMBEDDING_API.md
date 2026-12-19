@@ -21,8 +21,38 @@ void  vyxrt_reset(void);
 
 ```c
 void vyxrt_print_int(long long value);
+void vyxrt_print_double(double value);
 void vyxrt_print_str(const char* text);
 void vyxrt_sleep_ms(int ms);
+
+char* vyxrt_read_line(void);
+long long vyxrt_read_int(void);
+double vyxrt_read_double(void);
+
+char* vyxrt_read_file(const char* path);
+int vyxrt_write_file(const char* path, const char* text);
+int vyxrt_fs_remove(const char* path);
+int vyxrt_fs_exists(const char* path);
+char* vyxrt_fs_list_dir(const char* path);
+
+double vyxrt_math_sqrt(double x);
+double vyxrt_math_sin(double x);
+double vyxrt_math_cos(double x);
+double vyxrt_math_pow(double x, double y);
+double vyxrt_math_floor(double x);
+double vyxrt_math_ceil(double x);
+double vyxrt_math_abs(double x);
+
+double vyxrt_time_now(void);
+void vyxrt_time_sleep_ms(int ms);
+
+void vyxrt_random_seed(unsigned long long seed);
+long long vyxrt_random_int(long long min, long long max);
+double vyxrt_random_double(void);
+
+char* vyxrt_concat(const char* left, const char* right);
+char* vyxrt_int_to_str(long long value);
+char* vyxrt_double_to_str(double value);
 ```
 
 ### 1.3 C++ compiler-as-library API

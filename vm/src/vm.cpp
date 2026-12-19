@@ -153,6 +153,32 @@ static Value nativeFsListDir(int argc, const Value* argv) {
     return result;
 }
 
+static Value nativeFsReadFile(int argc, const Value* argv) {
+    if (argc != 1 || !std::holds_alternative<std::string>(argv[0]))
+        return Value{std::monostate{}};
+    char* text = vyxrt_read_file(std::get<std::string>(argv[0]).c_str());
+    Value result(text ? std::string(text) : std::string(""));
+    std::free(text);
+    return result;
+}
+
+static Value nativeFsWriteFile(int argc, const Value* argv) {
+    if (argc != 2 ||
+        !std::holds_alternative<std::string>(argv[0]) ||
+        !std::holds_alternative<std::string>(argv[1]))
+        return Value{0};
+    int ok = vyxrt_write_file(std::get<std::string>(argv[0]).c_str(),
+                              std::get<std::string>(argv[1]).c_str());
+    return Value(ok ? 1 : 0);
+}
+
+static Value nativeFsRemove(int argc, const Value* argv) {
+    if (argc != 1 || !std::holds_alternative<std::string>(argv[0]))
+        return Value{0};
+    int ok = vyxrt_fs_remove(std::get<std::string>(argv[0]).c_str());
+    return Value(ok ? 1 : 0);
+}
+
 bool isTruthy(const Value& value) {
     if (std::holds_alternative<bool>(value)) return std::get<bool>(value);
     if (std::holds_alternative<std::monostate>(value)) return false;
@@ -458,6 +484,9 @@ Vm::Vm() : gc_(vyx_gc_create()) {
     registerNative("random_double", nativeRandomDouble);
     registerNative("fs_exists", nativeFsExists);
     registerNative("fs_list_dir", nativeFsListDir);
+    registerNative("fs_read_file", nativeFsReadFile);
+    registerNative("fs_write_file", nativeFsWriteFile);
+    registerNative("fs_remove", nativeFsRemove);
 }
 
 Vm::~Vm() {

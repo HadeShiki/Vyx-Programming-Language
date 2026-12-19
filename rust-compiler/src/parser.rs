@@ -146,7 +146,10 @@ impl Parser {
         } else {
             Some(Box::new(Stmt::Expr { expression: self.parse_expression()? }))
         };
-        self.expect(TokenKind::Semi, "expected ';' after for init")?;
+        // parse_let() already consumed its trailing ';'; only expect ';' for expression inits
+        if !matches!(init.as_deref(), Some(Stmt::Let { .. })) {
+            self.expect(TokenKind::Semi, "expected ';' after for init")?;
+        }
         let condition = if self.check(TokenKind::Semi) {
             None
         } else {
@@ -265,7 +268,23 @@ impl Parser {
     // --- Expressions ---
 
     fn parse_expression(&mut self) -> Result<Expr, String> {
-        self.parse_or()
+        self.parse_ternary()
+    }
+
+    fn parse_ternary(&mut self) -> Result<Expr, String> {
+        let condition = self.parse_or()?;
+        if self.check(TokenKind::Question) {
+            self.advance();
+            let then_branch = self.parse_expression()?;
+            self.expect(TokenKind::Colon, "expected ':' after ternary then-branch")?;
+            let else_branch = self.parse_expression()?;
+            return Ok(Expr::Ternary {
+                condition: Box::new(condition),
+                then_branch: Box::new(then_branch),
+                else_branch: Box::new(else_branch),
+            });
+        }
+        Ok(condition)
     }
 
     fn parse_or(&mut self) -> Result<Expr, String> {

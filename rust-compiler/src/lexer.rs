@@ -51,6 +51,7 @@ pub enum TokenKind {
     AndAnd,
     OrOr,
     Dot,
+    Question,
 }
 
 #[derive(Debug, Clone)]
@@ -186,6 +187,7 @@ impl<'a> Lexer<'a> {
             '/' => { self.advance(); Ok(Token { kind: TokenKind::Slash, lexeme: "/".into(), line, column }) }
             '%' => { self.advance(); Ok(Token { kind: TokenKind::Percent, lexeme: "%".into(), line, column }) }
             '.' => { self.advance(); Ok(Token { kind: TokenKind::Dot, lexeme: ".".into(), line, column }) }
+            '?' => { self.advance(); Ok(Token { kind: TokenKind::Question, lexeme: "?".into(), line, column }) }
             '"' => self.scan_string(line, column),
             c if c.is_ascii_digit() => self.scan_number(line, column),
             c if c.is_ascii_alphabetic() || c == '_' => Ok(self.scan_identifier(line, column)),
@@ -257,7 +259,7 @@ fn scan_string(&mut self, line: usize, column: usize) -> Result<Token, String> {
             match self.current {
                 Some('"') => {
                     self.advance();
-                    return Ok(Token { kind: TokenKind::StringLiteral, lexeme: s, line, column });
+                    return Ok(Token { kind: TokenKind::StringLiteral, lexeme: format!("\"{}\"", s), line, column });
                 }
                 Some('\\') => {
                     self.advance();

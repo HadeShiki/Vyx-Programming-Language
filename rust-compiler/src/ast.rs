@@ -32,6 +32,7 @@ pub enum Expr {
     FieldAccess { object: Box<Expr>, field: String },
     Index { object: Box<Expr>, index: Box<Expr> },
     Array { elements: Vec<Expr> },
+    Ternary { condition: Box<Expr>, then_branch: Box<Expr>, else_branch: Box<Expr> },
 }
 
 #[derive(Debug, Clone)]
@@ -49,7 +50,7 @@ pub enum UnaryOp {
     Negate,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BinaryOp {
     Add, Sub, Mul, Div, Mod,
     Equal, NotEqual, Less, Greater, LessEqual, GreaterEqual,

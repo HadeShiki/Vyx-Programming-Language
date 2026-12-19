@@ -158,7 +158,8 @@ pub fn ir_to_bytecode(ir: &Module) -> BytecodeModule {
             let regs = match ir_inst.opcode {
                 // Writes dst only
                 Opcode::Constant | Opcode::Load | Opcode::Negate | Opcode::Not
-                | Opcode::ArrayLen => vec![ir_inst.dst],
+                | Opcode::ArrayLen | Opcode::StrLen | Opcode::DictNew | Opcode::DictLen
+                => vec![ir_inst.dst],
                 // Writes dst, reads src1 (object/array)
                 Opcode::ArrayGet | Opcode::GetField => {
                     vec![ir_inst.dst, ir_inst.src1]
@@ -176,12 +177,29 @@ pub fn ir_to_bytecode(ir: &Module) -> BytecodeModule {
                 }
                 // SetField: src1 (object), dst (value); imm is field index
                 Opcode::SetField => vec![ir_inst.src1, ir_inst.dst],
+                // Move: dst <- src1
+                Opcode::Move => vec![ir_inst.dst, ir_inst.src1],
                 // JumpIfFalse/JumpIfTrue: dst is the condition register
                 Opcode::JumpIfFalse | Opcode::JumpIfTrue => vec![ir_inst.dst],
                 // Call/CallNative: writes dst
                 Opcode::Call | Opcode::CallNative => vec![ir_inst.dst],
                 // Print: reads src1
                 Opcode::Print => vec![ir_inst.src1],
+                // String ops
+                Opcode::StrCharAt | Opcode::StrContains | Opcode::StrIndexOf => {
+                    vec![ir_inst.dst, ir_inst.src1, ir_inst.src2]
+                }
+                // StrSubstr: writes dst, reads all args
+                Opcode::StrSubstr => {
+                    let mut regs = vec![ir_inst.dst];
+                    regs.extend(ir_inst.args.iter());
+                    regs
+                }
+                // Dict ops
+                Opcode::DictGet | Opcode::DictHas => {
+                    vec![ir_inst.dst, ir_inst.src1, ir_inst.src2]
+                }
+                Opcode::DictSet => vec![ir_inst.src1, ir_inst.src2, ir_inst.dst],
                 // Return: may write dst
                 Opcode::Return => {
                     if ir_inst.dst >= 0 {
@@ -287,6 +305,39 @@ fn lower_inst(ir: &crate::ir::Inst, ctx: &mut LowerCtx, code: &mut Vec<Inst>) {
         Opcode::ArrayLen => {
             code.push(Inst { op: Op::ArrayLen, a: ir.dst, b: ir.src1, c: 0 });
         }
+        Opcode::StrLen => {
+            code.push(Inst { op: Op::StrLen, a: ir.dst, b: ir.src1, c: 0 });
+        }
+        Opcode::StrCharAt => {
+            code.push(Inst { op: Op::StrCharAt, a: ir.dst, b: ir.src1, c: ir.src2 });
+        }
+        Opcode::StrSubstr => {
+            for &arg in &ir.args {
+                code.push(Inst { op: Op::PushReg, a: arg, b: 0, c: 0 });
+            }
+            code.push(Inst { op: Op::StrSubstr, a: ir.dst, b: ir.args.len() as i32, c: 0 });
+        }
+        Opcode::StrContains => {
+            code.push(Inst { op: Op::StrContains, a: ir.dst, b: ir.src1, c: ir.src2 });
+        }
+        Opcode::StrIndexOf => {
+            code.push(Inst { op: Op::StrIndexOf, a: ir.dst, b: ir.src1, c: ir.src2 });
+        }
+        Opcode::DictNew => {
+            code.push(Inst { op: Op::DictNew, a: ir.dst, b: 0, c: 0 });
+        }
+        Opcode::DictGet => {
+            code.push(Inst { op: Op::DictGet, a: ir.dst, b: ir.src1, c: ir.src2 });
+        }
+        Opcode::DictSet => {
+            code.push(Inst { op: Op::DictSet, a: ir.src1, b: ir.src2, c: ir.dst });
+        }
+        Opcode::DictHas => {
+            code.push(Inst { op: Op::DictHas, a: ir.dst, b: ir.src1, c: ir.src2 });
+        }
+        Opcode::DictLen => {
+            code.push(Inst { op: Op::DictLen, a: ir.dst, b: ir.src1, c: 0 });
+        }
         Opcode::GetField => {
             code.push(Inst { op: Op::GetField, a: ir.dst, b: ir.src1, c: 0 });
         }
@@ -302,6 +353,12 @@ fn lower_inst(ir: &crate::ir::Inst, ctx: &mut LowerCtx, code: &mut Vec<Inst>) {
         Opcode::JumpIfTrue => {
             code.push(Inst { op: Op::JumpIfTrue, a: ir.dst, b: ir.src1, c: 0 });
         }
+        Opcode::Move => {
+            code.push(Inst { op: Op::Move, a: ir.dst, b: ir.src1, c: 0 });
+        }
+        Opcode::Print => {
+            code.push(Inst { op: Op::Print, a: ir.dst, b: 0, c: 0 });
+        }
         Opcode::Call => {
             if ir.name == "print" && ir.args.len() == 1 {
                 code.push(Inst { op: Op::Print, a: ir.args[0], b: 0, c: 0 });
@@ -313,9 +370,6 @@ fn lower_inst(ir: &crate::ir::Inst, ctx: &mut LowerCtx, code: &mut Vec<Inst>) {
                 code.push(Inst { op: Op::PushReg, a: arg, b: 0, c: 0 });
             }
             code.push(Inst { op: Op::Call, a: ir.dst, b: fn_idx, c: argc });
-        }
-        Opcode::Print => {
-            code.push(Inst { op: Op::Print, a: ir.src1, b: 0, c: 0 });
         }
         Opcode::Return => {
             if ir.dst >= 0 {

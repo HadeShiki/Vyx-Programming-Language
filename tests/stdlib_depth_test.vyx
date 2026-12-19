@@ -1,0 +1,55 @@
+import "core.vyx";
+import "math.vyx";
+import "fs.vyx";
+import "string.vyx";
+import "collections.vyx";
+
+// abs from core.vyx (no collision with math.vyx)
+if (abs(-5) != 5) { exit(1); }
+if (abs(0) != 0) { exit(1); }
+if (abs(7) != 7) { exit(1); }
+
+// math functions still work
+if (math_sqrt(16) != 4) { exit(1); }
+if (math_abs(-3.5) != 3.5) { exit(1); }
+
+// fs: write, read, remove
+let tmp = "vyx_fs_test.tmp";
+if (!write_file(tmp, "hello world")) { exit(1); }
+let content = read_file(tmp);
+if (content != "hello world") { exit(1); }
+if (!remove(tmp)) { exit(1); }
+if (exists(tmp)) { exit(1); }
+
+// fs: list_dir
+let listing = list_dir("stdlib");
+if (listing == "[]") { exit(1); }
+
+// string: startsWith / endsWith
+if (!strStartsWith("hello world", "hello")) { exit(1); }
+if (strStartsWith("hello world", "world")) { exit(1); }
+if (!strEndsWith("hello world", "world")) { exit(1); }
+if (strEndsWith("hello world", "hello")) { exit(1); }
+
+// string: split
+let parts = strSplit("a,b,c", ",");
+if (len(parts) != 3) { exit(1); }
+if (parts[0] != "a") { exit(1); }
+if (parts[1] != "b") { exit(1); }
+if (parts[2] != "c") { exit(1); }
+
+// collections: slice
+let nums = [10, 20, 30, 40, 50];
+let sub = slice(nums, 1, 4);
+if (len(sub) != 3) { exit(1); }
+if (sub[0] != 20) { exit(1); }
+if (sub[1] != 30) { exit(1); }
+if (sub[2] != 40) { exit(1); }
+
+// collections: concat
+let joined = concat([1, 2], [3, 4]);
+if (len(joined) != 4) { exit(1); }
+if (joined[0] != 1) { exit(1); }
+if (joined[3] != 4) { exit(1); }
+
+print("stdlib depth ok");

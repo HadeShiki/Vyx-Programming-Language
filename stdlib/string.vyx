@@ -3,7 +3,7 @@ fn upper(s: string): string {
     let i = 0;
     while (i < len(s)) {
         let c = strCharAt(s, i);
-        if (c >= "a" && c <= "z") {
+        if (strIndexOf("abcdefghijklmnopqrstuvwxyz", c) != -1) {
             out = out + strCharAt("ABCDEFGHIJKLMNOPQRSTUVWXYZ", strIndexOf("abcdefghijklmnopqrstuvwxyz", c));
         } else {
             out = out + c;
@@ -18,7 +18,7 @@ fn lower(s: string): string {
     let i = 0;
     while (i < len(s)) {
         let c = strCharAt(s, i);
-        if (c >= "A" && c <= "Z") {
+        if (strIndexOf("ABCDEFGHIJKLMNOPQRSTUVWXYZ", c) != -1) {
             out = out + strCharAt("abcdefghijklmnopqrstuvwxyz", strIndexOf("ABCDEFGHIJKLMNOPQRSTUVWXYZ", c));
         } else {
             out = out + c;
@@ -47,6 +47,59 @@ fn replace(s, from, to: string): string {
         } else {
             out = out + strCharAt(s, i);
             i = i + 1;
+        }
+    }
+    return out;
+}
+
+fn strStartsWith(s, prefix: string): bool {
+    if (len(prefix) > len(s)) { return false; }
+    let i = 0;
+    while (i < len(prefix)) {
+        if (strCharAt(s, i) != strCharAt(prefix, i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn strEndsWith(s, suffix: string): bool {
+    let n = len(s);
+    let m = len(suffix);
+    if (m > n) { return false; }
+    let i = 0;
+    while (i < m) {
+        if (strCharAt(s, n - m + i) != strCharAt(suffix, i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn strSplit(s, sep: string) {
+    let out = newArray(0);
+    let i = 0;
+    let sepLen = len(sep);
+    while (i < len(s)) {
+        if (sepLen == 0) {
+            let n = len(out);
+            out[n] = strSubstr(s, i, 1);
+            i = i + 1;
+        } else if (strIndexOf(strSubstr(s, i, sepLen), sep) == 0) {
+            let n = len(out);
+            out[n] = "";
+            i = i + sepLen;
+        } else {
+            let j = i;
+            let found = false;
+            while (j < len(s)) {
+                if (strIndexOf(strSubstr(s, j, sepLen), sep) == 0) {
+                    found = true;
+                    break;
+                }
+                j = j + 1;
+            }
+            let n = len(out);
+            out[n] = strSubstr(s, i, j - i);
+            if (found) { i = j; } else { i = len(s); }
         }
     }
     return out;

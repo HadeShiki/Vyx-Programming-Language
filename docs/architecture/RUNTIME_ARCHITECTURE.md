@@ -19,6 +19,19 @@ native code emitted by the LLVM backend:
 | Sleep | `vyxrt_sleep_ms(int)` | `os.h` | Implemented (`Sleep` / `nanosleep`) |
 | Bump allocation | `vyxrt_alloc`, `vyxrt_free`, `vyxrt_reset` | `alloc.h` | Legacy helper; unused by the VM |
 | Garbage collector | `vyx_gc_*` | `include/vyx/gc.h` | Implemented |
+| File exists | `vyxrt_fs_exists(const char*)` | `os.h` | Implemented |
+| List directory | `vyxrt_fs_list_dir(const char*)` | `os.h` | Implemented (JSON array) |
+| Read file | `vyxrt_read_file(const char*)` | `os.h` | Implemented |
+| Write file | `vyxrt_write_file(const char*, const char*)` | `os.h` | Implemented |
+| Remove file | `vyxrt_fs_remove(const char*)` | `os.h` | Implemented |
+| Math | `vyxrt_math_sqrt/sin/cos/pow/floor/ceil/abs` | `os.h` | Implemented |
+| Time | `vyxrt_time_now`, `vyxrt_time_sleep_ms` | `os.h` | Implemented |
+| Random | `vyxrt_random_seed/int/double` | `os.h` | Implemented |
+| String ops | `vyxrt_str_len/char_at/substr/contains/index_of/equal` | `os.h` | Implemented |
+| Input | `vyxrt_read_line/read_int/read_double` | `os.h` | Implemented |
+| Upvalue cells | `vyxrt_upvalue_new/get/set/close` | `os.h` | Implemented |
+| Closures | `vyxrt_closure_new/fn/upvalue/cells/close_all` | `os.h` | Implemented |
+| Handlers | `vyxrt_handler_new/free/link/pop`, `vyxrt_raise` | `os.h` | Implemented |
 
 Every runtime function is `extern "C"`.
 
@@ -152,15 +165,7 @@ its own collector; there is no process-global state.
 
 ## 3. Runtime — VM Boundary
 
-The interpreter (`vm/src/vm.cpp`) calls runtime functions only for `print`:
-
-- `vyxrt_print_str` for strings
-- `vyxrt_print_int` for integers and booleans
-- `vyxrt_print_double` for doubles
-
-Arithmetic, arrays, structs and control flow are implemented entirely inside the VM. The LLVM
-backend additionally calls `vyxrt_concat`, `vyxrt_int_to_str` and `vyxrt_double_to_str` for
-string concatenation, since it has no runtime string support of its own.
+The interpreter (`vm/src/vm.cpp`) calls runtime functions for `print` (`vyxrt_print_str/int/double`), file I/O (`vyxrt_read_file`, `vyxrt_write_file`), and FS operations (`vyxrt_fs_exists`, `vyxrt_fs_list_dir`, `vyxrt_fs_remove`). Arithmetic, arrays, structs and control flow are implemented entirely inside the VM. The LLVM backend additionally calls `vyxrt_concat`, `vyxrt_int_to_str` and `vyxrt_double_to_str` for string concatenation, since it has no runtime string support of its own.
 
 ---
 

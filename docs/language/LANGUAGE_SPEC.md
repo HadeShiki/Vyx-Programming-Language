@@ -116,9 +116,15 @@ fn name(param: T, ...): R { body }
 
 ### 5.3 Stdlib
 
-- `stdlib/core.vyx`: `max`, `min`, `abs`, `sign` (`int` operations).
-- `stdlib/io.vyx`: `println`.
-- `stdlib/memory.vyx`: `version` string.
+- `stdlib/core.vyx`: `max`, `min`, `abs`, `sign` (`int` operations); `sum`, `contains`, `indexOf`, `reverse`, `sort`, `strRepeat`, `strJoin`
+- `stdlib/fs.vyx`: `exists`, `list_dir`, `read_file`, `write_file`, `remove`
+- `stdlib/io.vyx`: `println`
+- `stdlib/math.vyx`: `sqrt`, `sin`, `cos`, `pow`, `floor`, `ceil` (native `math_*` wrappers)
+- `stdlib/memory.vyx`: `version` string
+- `stdlib/random.vyx`: `random_seed`, `random_int`, `random_double`
+- `stdlib/string.vyx`: `upper`, `lower`, `trim`, `replace`, `strStartsWith`, `strEndsWith`, `strSplit`
+- `stdlib/collections.vyx`: `push`, `pop`, `clone`, `find`, `filter`, `slice`, `concat`
+- `stdlib/time.vyx`: `time_now`, `time_sleep_ms`
 - Stdlib directory is on the import search path (current `driver.cpp`).
 
 ---
