@@ -1,0 +1,24 @@
+fn makeCounter(start) {
+    let count = start;
+    fn() {
+        count = count + 1;
+        return count;
+    };
+}
+
+let c = makeCounter(0);
+
+let i = 0;
+while (i < 5000) {
+    let a = newArray(100);
+    let j = 0;
+    while (j < 100) {
+        a[j] = j;
+        j = j + 1;
+    }
+    i = i + 1;
+}
+
+if (c() != 1) { exit(1); }
+if (c() != 2) { exit(1); }
+print("closure escape ok");

@@ -1,0 +1,24 @@
+let a = newArray(1);
+a[0] = a;
+
+let b = newArray(2);
+b[0] = a;
+b[1] = b;
+
+let total = 0;
+let round = 0;
+while (round < 2000) {
+    let x = newArray(50);
+    let k = 0;
+    while (k < 50) {
+        x[k] = k;
+        k = k + 1;
+    }
+    total = total + len(x);
+    round = round + 1;
+}
+
+if (total != 50000) { exit(1); }
+if (len(a) != 1) { exit(1); }
+if (len(b) != 2) { exit(1); }
+print("gc cyclic ok");
