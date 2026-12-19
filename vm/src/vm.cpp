@@ -552,12 +552,13 @@ void Vm::collectGarbage(std::vector<Frame>& frames,
 }
 
 bool Vm::run(const BytecodeModule& module, std::string& error) {
-    return runSession(module, {}, nullptr, error);
+    return runSession(module, {}, nullptr, nullptr, error);
 }
 
 bool Vm::runSession(const BytecodeModule& module,
                     const std::vector<ir::Constant>& initialLocals,
                     std::vector<ir::Constant>* finalLocals,
+                    std::vector<ir::Constant>* finalRegs,
                     std::string& error) {
     if (module.mainIndex < 0 || module.mainIndex >= static_cast<int>(module.functions.size())) {
         error = "invalid main function index in bundle";
@@ -629,7 +630,10 @@ bool Vm::runSession(const BytecodeModule& module,
         const std::size_t codeSize = proto.code.size();
 
         if (frame.ip >= codeSize) {
-            if (frames.size() == 1 && finalLocals) *finalLocals = frame.locals;
+            if (frames.size() == 1) {
+                if (finalLocals) *finalLocals = frame.locals;
+                if (finalRegs) *finalRegs = frame.regs;
+            }
             frames.pop_back();
             while (!handlers_.empty() && handlers_.back().frameDepth > frames.size())
                 handlers_.pop_back();
@@ -1358,7 +1362,10 @@ bool Vm::runSession(const BytecodeModule& module,
             }
             Value result = inst.a >= 0 ? regAtUnchecked(frame, inst.a) : Value{std::monostate{}};
             const int dst = frame.returnReg;
-            if (frames.size() == 1 && finalLocals) *finalLocals = frame.locals;
+            if (frames.size() == 1) {
+                if (finalLocals) *finalLocals = frame.locals;
+                if (finalRegs) *finalRegs = frame.regs;
+            }
             frames.pop_back();
             while (!handlers_.empty() && handlers_.back().frameDepth > frames.size())
                 handlers_.pop_back();
@@ -1367,8 +1374,10 @@ bool Vm::runSession(const BytecodeModule& module,
         }
 
         case Op::Halt:
-            if (!frames.empty() && frames.size() == 1 && finalLocals)
-                *finalLocals = frames.back().locals;
+            if (!frames.empty() && frames.size() == 1) {
+                if (finalLocals) *finalLocals = frames.back().locals;
+                if (finalRegs) *finalRegs = frames.back().regs;
+            }
             return true;
         }
         } catch (const VmError& fault) {
@@ -1391,7 +1400,10 @@ bool Vm::runSession(const BytecodeModule& module,
     }
     } catch (const VmExit& quit) {
         exitCode_ = quit.code;
-        if (finalLocals && !frames.empty()) *finalLocals = frames.front().locals;
+        if (!frames.empty()) {
+            if (finalLocals) *finalLocals = frames.front().locals;
+            if (finalRegs) *finalRegs = frames.front().regs;
+        }
         return true;
     }
 

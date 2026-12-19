@@ -8,9 +8,8 @@
 
 namespace vyx {
 
-ir::Module lowerToIr(const ast::Module& module);
-
 ir::Module lowerToIr(const ast::Module& module,
-                     const std::unordered_set<std::string>& nativeFunctions);
+                     const std::unordered_set<std::string>& nativeFunctions = {},
+                     int* lastExprReg = nullptr);
 
 }

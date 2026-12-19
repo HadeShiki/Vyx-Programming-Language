@@ -22,9 +22,11 @@
 #include <fstream>
 #include <iostream>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace vyx {
@@ -343,7 +345,29 @@ bool replLooksIncomplete(const std::string& text) {
     return false;
 }
 
+std::string formatReplValue(const ir::Constant& c) {
+    std::ostringstream oss;
+    std::visit([&](auto&& arg) {
+        using T = std::decay_t<decltype(arg)>;
+        if constexpr (std::is_same_v<T, std::monostate>) {
+            oss << "nil";
+        } else if constexpr (std::is_same_v<T, bool>) {
+            oss << (arg ? "true" : "false");
+        } else if constexpr (std::is_same_v<T, std::int64_t>) {
+            oss << arg;
+        } else if constexpr (std::is_same_v<T, double>) {
+            oss << arg;
+        } else if constexpr (std::is_same_v<T, std::string>) {
+            oss << arg;
+        } else {
+            oss << "<value>";
+        }
+    }, c);
+    return oss.str();
+}
+
 int commandRepl() {
+    std::cout << "vyx " << kVersion << "\nType ':help' for commands, ':quit' to exit.\n";
     vm::Vm vm;
     std::vector<std::pair<std::string, std::string>> decls;
     std::unordered_map<std::string, ir::Constant> savedValues;
@@ -377,6 +401,36 @@ int commandRepl() {
         if (buffer.find_first_not_of(" \t\r\n") == std::string::npos) {
             buffer.clear();
             continue;
+        }
+
+        /* REPL commands */
+        {
+            std::string trimmed = buffer;
+            std::size_t start = trimmed.find_first_not_of(" \t\r\n");
+            std::size_t end = trimmed.find_last_not_of(" \t\r\n");
+            if (start != std::string::npos && end != std::string::npos) {
+                trimmed = trimmed.substr(start, end - start + 1);
+            }
+            if (!trimmed.empty() && trimmed[0] == ':') {
+                if (trimmed == ":quit" || trimmed == ":exit") {
+                    buffer.clear();
+                    return 0;
+                } else if (trimmed == ":help") {
+                    std::cout << "Vyx REPL commands:\n"
+                              << "  :quit, :exit  - Leave the REPL\n"
+                              << "  :clear        - Clear the input buffer\n"
+                              << "  :help         - Show this help\n";
+                    buffer.clear();
+                    continue;
+                } else if (trimmed == ":clear") {
+                    buffer.clear();
+                    continue;
+                } else {
+                    std::cerr << "error: unknown command '" << trimmed << "'\n";
+                    buffer.clear();
+                    continue;
+                }
+            }
         }
 
         const std::string declSource = rebuildDeclSource();
@@ -439,8 +493,8 @@ int commandRepl() {
             lowerModule.statements.push_back(std::move(merged.statements[i]));
         }
 
-        ir::Module irModule = lowerToIr(lowerModule);
-        ir::optimizeModule(irModule);
+        int lastExprReg = -1;
+        ir::Module irModule = lowerToIr(lowerModule, {}, &lastExprReg);
         std::string verifyError;
         if (!ir::verifyModule(irModule, &verifyError)) {
             reportError("internal error: " + verifyError);
@@ -450,13 +504,19 @@ int commandRepl() {
 
         vm::BytecodeModule bytecode = emitBytecode(irModule);
         std::vector<ir::Constant> finalLocals;
+        std::vector<ir::Constant> finalRegs;
         std::string error;
-        if (!vm.runSession(bytecode, seed, &finalLocals, error)) {
+        if (!vm.runSession(bytecode, seed, &finalLocals, &finalRegs, error)) {
             reportError(error);
             buffer.clear();
             continue;
         }
         if (vm.exitCode()) return *vm.exitCode();
+
+        if (lastExprReg >= 0 &&
+            static_cast<std::size_t>(lastExprReg) < finalRegs.size()) {
+            std::cout << formatReplValue(finalRegs[static_cast<std::size_t>(lastExprReg)]) << '\n';
+        }
 
         for (const auto& [name, slot] : topLets) {
             if (slot >= 0 && slot < static_cast<int>(finalLocals.size())) {

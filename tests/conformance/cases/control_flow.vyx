@@ -1,0 +1,22 @@
+let total = 0;
+let i = 0;
+while (i < 5) {
+    total = total + i;
+    i = i + 1;
+}
+print(total);
+
+let n = 10;
+if (n > 5) {
+    print("big");
+} else {
+    print("small");
+}
+
+let j = 0;
+let sum2 = 0;
+while (j < 3) {
+    sum2 = sum2 + j;
+    j = j + 1;
+}
+print(sum2);
