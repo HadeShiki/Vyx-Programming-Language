@@ -7,8 +7,11 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 #include <unordered_set>
 namespace vyx::vm {
@@ -41,6 +44,54 @@ public:
     bool runFunction(const BytecodeModule& module, int fnIndex,
                      const std::vector<ir::Constant>& args,
                      ir::Constant& out, std::string& error);
+
+    /* --- Debug support --- */
+
+    /* Set a breakpoint at instruction index `ip` of function `fnIndex`. */
+    void setBreakpoint(int fnIndex, std::size_t ip);
+
+    /* Clear a breakpoint. */
+    void clearBreakpoint(int fnIndex, std::size_t ip);
+
+    /* Clear all breakpoints. */
+    void clearAllBreakpoints();
+
+    /* Enable/disable step-into mode (pauses after every instruction). */
+    void setStepInto(bool enabled);
+
+    /* Enable/disable step-over: pause after the next instruction in the
+       current frame, or when the current frame returns. */
+    void setStepOver(bool enabled);
+
+    /* Enable/disable step-out: pause when the current frame returns. */
+    void setStepOut(bool enabled);
+
+    /* Returns true if the VM is currently paused at a breakpoint/step. */
+    bool isDebugPaused() const;
+
+    /* Resume execution after a pause. Returns false on runtime error. */
+    bool debugResume(std::string& error);
+
+    /* Bind the Vm to a module for debugging without starting execution. */
+    void attachDebugModule(const BytecodeModule& module);
+
+    /* Get the number of frames on the stack. */
+    std::size_t getStackFrameCount() const;
+
+    /* Get locals of frame at `frameIndex` (0 = top/most recent). */
+    const std::vector<ir::Constant>* getFrameLocals(std::size_t frameIndex) const;
+
+    /* Get registers of frame at `frameIndex`. */
+    const std::vector<ir::Constant>* getFrameRegs(std::size_t frameIndex) const;
+
+    /* Get the current instruction pointer of frame at `frameIndex`. */
+    std::size_t getFrameIp(std::size_t frameIndex) const;
+
+    /* Get the proto (function) of frame at `frameIndex`. */
+    const Proto* getFrameProto(std::size_t frameIndex) const;
+
+    /* Get the name of the function at `frameIndex`. */
+    std::string getFrameName(std::size_t frameIndex) const;
 
     /* Register a C function callable from Vyx bytecode as `name`. */
     void registerNative(const std::string& name, NativeFn fn);
@@ -76,6 +127,31 @@ private:
     std::unordered_map<std::string, NativeFn> natives_;
     /* Loaded native module handles, freed when the Vm is destroyed. */
     std::vector<void*> loadedModules_;
+
+    /* --- Debug state --- */
+    /* Execution frame stack (member so it persists across pause/resume). */
+    std::vector<Frame> frames_;
+    /* Paused at breakpoint or single step. */
+    bool debugPaused_ = false;
+    /* Step into every instruction. */
+    bool debugStepInto_ = false;
+    /* Why the VM paused, so a resume can skip the breakpoint it stopped on. */
+    enum class PauseKind { None, Breakpoint, Step };
+    PauseKind pauseKind_ = PauseKind::None;
+    /* (fnIndex, ip) to skip once when resuming from a breakpoint pause. */
+    std::optional<std::pair<int, std::size_t>> resumeSkip_;
+    /* Step-over bookkeeping: depth and ip of the frame at request time. */
+    static constexpr std::size_t kNoStepDepth = static_cast<std::size_t>(-1);
+    std::size_t stepOverDepth_ = kNoStepDepth;
+    std::size_t stepOverStartIp_ = 0;
+    /* Step-out bookkeeping: frame depth that must be popped. */
+    std::size_t stepOutDepth_ = kNoStepDepth;
+    /* True when resuming a paused session (keep frames instead of restarting). */
+    bool resuming_ = false;
+    /* Breakpoints: set of (fnIndex, ip) pairs. */
+    std::set<std::pair<int, std::size_t>> debugBreakpoints_;
+    /* Module currently being debugged (for debugResume). */
+    const BytecodeModule* debugModule_ = nullptr;
 
     void collectGarbage(std::vector<Frame>& frames,
                         const std::vector<Proto>& functions);

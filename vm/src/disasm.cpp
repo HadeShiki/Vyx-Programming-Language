@@ -71,7 +71,8 @@ const char* opName(Op op) {
     case Op::CloseUpvalue: return "closeupvalue";
     case Op::CallClosure: return "callclosure";
     case Op::CallNative: return "callnative";
-    }
+    case Op::Breakpoint: return "breakpoint";
+}
     return "?";
 }
 
@@ -170,6 +171,7 @@ void renderInst(const Proto& proto, std::size_t ip, std::string& out) {
     case Op::Print: arity("r" + a); break;
     case Op::Return: arity(inst.a >= 0 ? "r" + a : std::string("nil")); break;
     case Op::Halt: arity(""); break;
+    case Op::Breakpoint: arity(""); break;
     }
     out += '\n';
 }

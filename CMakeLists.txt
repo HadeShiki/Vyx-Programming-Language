@@ -20,6 +20,7 @@ add_library(vyx-core
     support/src/utf8.cpp
     support/src/config.cpp
     support/src/diagnostic.cpp
+    support/src/json.cpp
     support/src/toml.cpp
     support/src/version.cpp
     frontend/src/token.cpp
@@ -41,6 +42,8 @@ add_library(vyx-core
     vm/src/bundle.cpp
     llvm/src/llvm_emitter.cpp
     driver/src/driver.cpp
+    lsp/lsp.cpp
+    dap/dap.cpp
 )
 target_include_directories(vyx-core PUBLIC
     support/include
@@ -52,6 +55,8 @@ target_include_directories(vyx-core PUBLIC
     driver/include
     runtime
     runtime/include
+    lsp
+    dap
 )
 target_compile_features(vyx-core PUBLIC cxx_std_20)
 target_compile_definitions(vyx-core PRIVATE "VYX_RT_LIB_DIR=$<TARGET_FILE_DIR:vyxrt>")

@@ -724,6 +724,7 @@ bool Vm::runSession(const BytecodeModule& module,
                     std::vector<ir::Constant>* finalLocals,
                     std::vector<ir::Constant>* finalRegs,
                     std::string& error) {
+    debugModule_ = &module;
     if (module.mainIndex < 0 || module.mainIndex >= static_cast<int>(module.functions.size())) {
         error = "invalid main function index in bundle";
         return false;
@@ -733,8 +734,7 @@ bool Vm::runSession(const BytecodeModule& module,
         return false;
     }
 
-    std::vector<Frame> frames;
-    frames.reserve(16);
+    frames_.reserve(16);
 
     auto pushFrame = [&](int fnIndex, std::vector<Value> args, int returnReg,
                          std::vector<ir::UpvalueCellPtr> upvalues = {}) -> bool {
@@ -752,16 +752,20 @@ bool Vm::runSession(const BytecodeModule& module,
         }
         frame.returnReg = returnReg;
         frame.upvalues = std::move(upvalues);
-        frames.push_back(std::move(frame));
+        frames_.push_back(std::move(frame));
         return true;
     };
 
-    if (!pushFrame(module.mainIndex, {}, -1)) {
-        error = "invalid main function";
-        return false;
+    const bool keepFrames = resuming_ && !frames_.empty();
+    if (!debugPaused_ && !keepFrames) {
+        frames_.clear();
+        if (!pushFrame(module.mainIndex, {}, -1)) {
+            error = "invalid main function";
+            return false;
+        }
     }
-    for (std::size_t i = 0; i < initialLocals.size() && i < frames.back().locals.size(); ++i) {
-        frames.back().locals[i] = initialLocals[i];
+    for (std::size_t i = 0; i < initialLocals.size() && i < frames_.back().locals.size(); ++i) {
+        frames_.back().locals[i] = initialLocals[i];
     }
 
     auto regAt = [](Frame& frame, int index) -> Value& {
@@ -787,20 +791,48 @@ bool Vm::runSession(const BytecodeModule& module,
     std::uint64_t bytes_at_last_gc = vyx_gc_allocated(gc_);
 
     try {
-    while (!frames.empty()) {
-        Frame& frame = frames.back();
+    while (!frames_.empty()) {
+        if (debugPaused_) return true;
+
+        Frame& frame = frames_.back();
+
+        /* Check breakpoint at the instruction about to execute. */
+        int fnIndex = -1;
+        for (std::size_t i = 0; i < module.functions.size(); ++i) {
+            if (&module.functions[i] == frame.proto) {
+                fnIndex = static_cast<int>(i);
+                break;
+            }
+        }
+        if (fnIndex >= 0 && debugBreakpoints_.count({fnIndex, frame.ip})) {
+            if (resumeSkip_ && *resumeSkip_ == std::make_pair(fnIndex, frame.ip)) {
+                resumeSkip_.reset();
+            } else {
+                debugPaused_ = true;
+                pauseKind_ = PauseKind::Breakpoint;
+                stepOverDepth_ = kNoStepDepth;
+                stepOutDepth_ = kNoStepDepth;
+                return true;
+            }
+        }
+
         const Proto& proto = *frame.proto;
         const Inst* code = proto.code.data();
         const std::size_t codeSize = proto.code.size();
 
         if (frame.ip >= codeSize) {
-            if (frames.size() == 1) {
+            if (frames_.size() == 1) {
                 if (finalLocals) *finalLocals = frame.locals;
                 if (finalRegs) *finalRegs = frame.regs;
             }
-            frames.pop_back();
-            while (!handlers_.empty() && handlers_.back().frameDepth > frames.size())
+            frames_.pop_back();
+            while (!handlers_.empty() && handlers_.back().frameDepth > frames_.size())
                 handlers_.pop_back();
+            if (stepOutDepth_ != kNoStepDepth && !frames_.empty() && frames_.size() < stepOutDepth_) {
+                stepOutDepth_ = kNoStepDepth;
+                debugPaused_ = true;
+                return true;
+            }
             continue;
         }
 
@@ -810,7 +842,7 @@ bool Vm::runSession(const BytecodeModule& module,
         ++instructions_since_gc_;
 
         if (vyx_gc_allocated(gc_) - bytes_at_last_gc >= gc_threshold_) {
-            collectGarbage(frames, module.functions);
+            collectGarbage(frames_, module.functions);
             bytes_at_last_gc = vyx_gc_allocated(gc_);
         }
 
@@ -1121,7 +1153,7 @@ bool Vm::runSession(const BytecodeModule& module,
             if (argc < 0 || frame.stack.size() < static_cast<std::size_t>(argc)) {
                 return runtimeError("stack underflow in call");
             }
-            if (frames.size() >= 8192) {
+            if (frames_.size() >= 8192) {
                 return runtimeError("call stack overflow");
             }
             std::vector<Value> args;
@@ -1307,7 +1339,7 @@ bool Vm::runSession(const BytecodeModule& module,
             if (argc < 0 || frame.stack.size() < static_cast<std::size_t>(argc)) {
                 return runtimeError("stack underflow in call");
             }
-            if (frames.size() >= 8192) {
+            if (frames_.size() >= 8192) {
                 return runtimeError("call stack overflow");
             }
             std::vector<Value> args;
@@ -1495,7 +1527,7 @@ bool Vm::runSession(const BytecodeModule& module,
         }
 
         case Op::PushHandler:
-            handlers_.push_back(Handler{frames.size(),
+            handlers_.push_back(Handler{frames_.size(),
                                          static_cast<std::size_t>(std::max(0, inst.a)),
                                          frame.stack.size()});
             break;
@@ -1526,22 +1558,48 @@ bool Vm::runSession(const BytecodeModule& module,
             }
             Value result = inst.a >= 0 ? regAtUnchecked(frame, inst.a) : Value{std::monostate{}};
             const int dst = frame.returnReg;
-            if (frames.size() == 1) {
+            if (frames_.size() == 1) {
                 if (finalLocals) *finalLocals = frame.locals;
                 if (finalRegs) *finalRegs = frame.regs;
             }
-            frames.pop_back();
-            while (!handlers_.empty() && handlers_.back().frameDepth > frames.size())
+            frames_.pop_back();
+            while (!handlers_.empty() && handlers_.back().frameDepth > frames_.size())
                 handlers_.pop_back();
-            if (!frames.empty() && dst >= 0) regAt(frames.back(), dst) = std::move(result);
+            if (!frames_.empty() && dst >= 0) regAt(frames_.back(), dst) = std::move(result);
             break;
         }
 
         case Op::Halt:
-            if (!frames.empty() && frames.size() == 1) {
-                if (finalLocals) *finalLocals = frames.back().locals;
-                if (finalRegs) *finalRegs = frames.back().regs;
+            if (!frames_.empty() && frames_.size() == 1) {
+                if (finalLocals) *finalLocals = frames_.back().locals;
+                if (finalRegs) *finalRegs = frames_.back().regs;
             }
+            return true;
+        case Op::Breakpoint:
+            debugPaused_ = true;
+            stepOverDepth_ = kNoStepDepth;
+            stepOutDepth_ = kNoStepDepth;
+            return true;
+        }
+        if (!frames_.empty()) {
+            if (stepOverDepth_ != kNoStepDepth && frames_.size() == stepOverDepth_ &&
+                frames_.back().ip != stepOverStartIp_) {
+                stepOverDepth_ = kNoStepDepth;
+                debugPaused_ = true;
+                return true;
+            }
+            if (stepOutDepth_ != kNoStepDepth && frames_.size() < stepOutDepth_) {
+                stepOutDepth_ = kNoStepDepth;
+                debugPaused_ = true;
+                pauseKind_ = PauseKind::Step;
+                return true;
+            }
+        }
+        if (debugStepInto_) {
+            debugPaused_ = true;
+            pauseKind_ = PauseKind::Step;
+            stepOverDepth_ = kNoStepDepth;
+            stepOutDepth_ = kNoStepDepth;
             return true;
         }
         } catch (const VmError& fault) {
@@ -1551,8 +1609,8 @@ bool Vm::runSession(const BytecodeModule& module,
             }
             Handler handler = handlers_.back();
             handlers_.pop_back();
-            while (frames.size() > handler.frameDepth) {
-                Frame& dying = frames.back();
+            while (frames_.size() > handler.frameDepth) {
+                Frame& dying = frames_.back();
                 for (auto& cell : dying.upvalues) {
                     if (!cell->closed && cell->ref) {
                         cell->closedValue = new Value(*cell->ref);
@@ -1560,13 +1618,13 @@ bool Vm::runSession(const BytecodeModule& module,
                         cell->ref = nullptr;
                     }
                 }
-                frames.pop_back();
+                frames_.pop_back();
             }
-            if (frames.empty()) {
+            if (frames_.empty()) {
                 error = fault.message;
                 return false;
             }
-            Frame& target = frames.back();
+            Frame& target = frames_.back();
             target.stack.resize(handler.stackSize);
             target.ip = handler.catchIp;
             currentError_ = fault.message;
@@ -1574,14 +1632,119 @@ bool Vm::runSession(const BytecodeModule& module,
     }
     } catch (const VmExit& quit) {
         exitCode_ = quit.code;
-        if (!frames.empty()) {
-            if (finalLocals) *finalLocals = frames.front().locals;
-            if (finalRegs) *finalRegs = frames.front().regs;
+        if (!frames_.empty()) {
+            if (finalLocals) *finalLocals = frames_.front().locals;
+            if (finalRegs) *finalRegs = frames_.front().regs;
         }
         return true;
     }
 
     return true;
+}
+
+void Vm::setBreakpoint(int fnIndex, std::size_t ip) {
+    debugBreakpoints_.emplace(fnIndex, ip);
+}
+
+void Vm::clearBreakpoint(int fnIndex, std::size_t ip) {
+    debugBreakpoints_.erase({fnIndex, ip});
+}
+
+void Vm::clearAllBreakpoints() {
+    debugBreakpoints_.clear();
+}
+
+void Vm::setStepInto(bool enabled) {
+    debugStepInto_ = enabled;
+    if (!enabled) {
+        stepOverDepth_ = kNoStepDepth;
+        stepOutDepth_ = kNoStepDepth;
+    }
+}
+
+void Vm::setStepOver(bool enabled) {
+    if (enabled) {
+        debugStepInto_ = false;
+        stepOverDepth_ = frames_.empty() ? kNoStepDepth : frames_.size();
+        stepOverStartIp_ = frames_.empty() ? 0 : frames_.back().ip;
+        stepOutDepth_ = kNoStepDepth;
+    } else {
+        stepOverDepth_ = kNoStepDepth;
+    }
+}
+
+void Vm::setStepOut(bool enabled) {
+    if (enabled) {
+        debugStepInto_ = false;
+        stepOverDepth_ = kNoStepDepth;
+        stepOutDepth_ = frames_.empty() ? kNoStepDepth : frames_.size();
+    } else {
+        stepOutDepth_ = kNoStepDepth;
+    }
+}
+
+bool Vm::isDebugPaused() const {
+    return debugPaused_;
+}
+
+void Vm::attachDebugModule(const BytecodeModule& module) {
+    debugModule_ = &module;
+}
+
+bool Vm::debugResume(std::string& error) {
+    resuming_ = true;
+    debugPaused_ = false;
+    if (!debugModule_) {
+        resuming_ = false;
+        error = "no module to resume";
+        return false;
+    }
+    if (pauseKind_ == PauseKind::Breakpoint && !frames_.empty()) {
+        int fnIndex = -1;
+        for (int i = 0; i < static_cast<int>(debugModule_->functions.size()); ++i) {
+            if (&debugModule_->functions[i] == frames_.back().proto) {
+                fnIndex = i;
+                break;
+            }
+        }
+        if (fnIndex >= 0) resumeSkip_ = std::make_pair(fnIndex, frames_.back().ip);
+    } else {
+        resumeSkip_.reset();
+    }
+    pauseKind_ = PauseKind::None;
+    const bool ok = runSession(*debugModule_, {}, nullptr, nullptr, error);
+    resuming_ = false;
+    return ok;
+}
+
+std::size_t Vm::getStackFrameCount() const {
+    return frames_.size();
+}
+
+std::string Vm::getFrameName(std::size_t frameIndex) const {
+    if (frameIndex >= frames_.size()) return "<unknown>";
+    if (frames_[frameIndex].proto) return frames_[frameIndex].proto->name;
+    return "<unknown>";
+}
+
+const std::vector<ir::Constant>* Vm::getFrameLocals(std::size_t frameIndex) const {
+    if (frameIndex >= frames_.size()) return nullptr;
+    return &frames_[frameIndex].locals;
+}
+
+const std::vector<ir::Constant>* Vm::getFrameRegs(std::size_t frameIndex) const {
+    if (frameIndex >= frames_.size()) return nullptr;
+    return &frames_[frameIndex].regs;
+}
+
+std::size_t Vm::getFrameIp(std::size_t frameIndex) const {
+    if (frameIndex >= frames_.size()) return 0;
+    return frames_[frameIndex].ip;
+}
+
+const Proto* Vm::getFrameProto(std::size_t frameIndex) const {
+    if (frameIndex >= frames_.size()) return nullptr;
+    return frames_[frameIndex].proto;
 }
 
 bool Vm::runFunction(const BytecodeModule& module, int fnIndex,

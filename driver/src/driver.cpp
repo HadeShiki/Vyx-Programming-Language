@@ -17,6 +17,8 @@
 #include "vyx/support/diagnostic.hpp"
 #include "vyx/support/source.hpp"
 #include "vyx/support/version.hpp"
+#include "lsp.hpp"
+#include "dap.hpp"
 
 #include <cstdlib>
 #include <fstream>
@@ -55,7 +57,9 @@ void printUsage() {
               << "  vyx --emit-llvm <file.vyx> [-o <out.ll>]\n"
               << "  vyx --emit-native <file.vyx> [-o <out>]\n"
               << "  vyx fmt <file.vyx> [-o <out.vyx>]\n"
-              << "  vyx repl\n";
+              << "  vyx repl\n"
+              << "  vyx lsp\n"
+              << "  vyx debug <file.vyx>\n";
 }
 
 /* Front-end diagnostics already render with their own "error: " prefix, so
@@ -558,6 +562,16 @@ int commandRepl() {
     return 0;
 }
 
+int commandLsp() {
+    lsp::LspServer server;
+    return server.run();
+}
+
+int commandDebug(const std::string& path) {
+    dap::DapServer server;
+    return server.run();
+}
+
 int commandStats(const std::string& path) {
     std::string error;
 
@@ -642,6 +656,8 @@ int runDriver(const std::vector<std::string>& args) {
     }
     if (command == "fmt" && args.size() >= 3) return commandFmt(args[2], optionValue(args, "-o"));
     if (command == "repl") return commandRepl();
+    if (command == "lsp") return commandLsp();
+    if (command == "debug" && args.size() >= 3) return commandDebug(args[2]);
     if (command == "--emit-llvm" && args.size() >= 3) {
         ModuleResolver resolver = makeResolver();
         ir::Module irModule;

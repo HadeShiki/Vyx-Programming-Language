@@ -41,7 +41,6 @@ vm::Proto emitFunction(const ir::Function& fn) {
     proto.localCount = fn.localCount;
     proto.regCount = regCount(fn);
     proto.upvalues = fn.upvalues;
-    /*POTATO IS FEMBOY*/
 
     /* Pre-populate VM constants from IR constants so CallNative's constant
        index references match. */

@@ -69,7 +69,8 @@ enum class Op : std::uint8_t {
     SetUpvalue = 62,
     CloseUpvalue = 63,
     CallClosure = 64,
-    CallNative = 65
+    CallNative = 65,
+    Breakpoint = 74
 };
 
 struct Inst {
