@@ -217,6 +217,20 @@ bool runProcessCapture(const std::string& program, const std::vector<std::string
 }
 #endif
 
+#ifndef VYX_STRINGIZE_
+#define VYX_STRINGIZE_(x) #x
+#endif
+#ifndef VYX_STRINGIZE
+#define VYX_STRINGIZE(x) VYX_STRINGIZE_(x)
+#endif
+#ifndef VYX_RT_LIB_DIR
+#define VYX_RT_LIB_DIR "."
+#endif
+
+static std::string rtLibPath() {
+    return std::string(VYX_STRINGIZE(VYX_RT_LIB_DIR)) + "/libvyx_rt.a";
+}
+
 bool buildAndRunNative(const std::string& ir, const std::string& compiler,
                        const fs::path& runtimeDir, std::string& output, std::string& error) {
     fs::path tmp = fs::temp_directory_path() /
@@ -231,7 +245,7 @@ bool buildAndRunNative(const std::string& ir, const std::string& compiler,
 #ifdef _WIN32
     const std::vector<std::string> linkArgs = {
         ll.string(), (runtimeDir / "os.c").string(),
-        (runtimeDir / "llvm_helpers.cpp").string(), "-static", "-o", exe.string()};
+        (runtimeDir / "llvm_helpers.cpp").string(), rtLibPath(), "-static", "-o", exe.string()};
     if (runProcessNoShell(compiler, linkArgs, buildLog.string()) != 0) {
         error = "native build failed: " + readFile(buildLog);
         fs::remove_all(tmp);
