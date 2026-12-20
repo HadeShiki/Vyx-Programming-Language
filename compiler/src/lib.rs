@@ -64,8 +64,8 @@ pub fn compile_files(paths: &[&str]) -> Result<ir::Module, String> {
     let mut merged = ast::Module::new();
     for ast in &asts {
         merged.functions.extend(ast.functions.clone());
+        merged.statements.extend(ast.statements.clone());
     }
-    merged.statements = asts[0].statements.clone();
 
     let checked = sema::SemanticAnalyzer::analyze(&merged)?;
     lower::lower_module(&checked)
