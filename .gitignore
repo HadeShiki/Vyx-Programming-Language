@@ -367,3 +367,7 @@ MigrationBackup/
 FodyWeavers.xsd
 build/
 *.vxx
+compiler/target/.rustc_info.json
+compiler/target/flycheck0/stderr
+compiler/target/flycheck0/stdout
+out.txt
