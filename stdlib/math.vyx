@@ -21,3 +21,34 @@ fn floor(x) {
 fn ceil(x) {
     return math_ceil(x);
 }
+
+fn fabs(x) {
+    return math_abs(x);
+}
+
+fn round(x) {
+    if (x >= 0) { return math_floor(x + 0.5); }
+    return math_ceil(x - 0.5);
+}
+
+fn fmin(a, b) {
+    if (a < b) { return a; }
+    return b;
+}
+
+fn fmax(a, b) {
+    if (a > b) { return a; }
+    return b;
+}
+
+fn square(x) {
+    return x * x;
+}
+
+fn pi(): float {
+    return 3.141592653589793;
+}
+
+fn euler(): float {
+    return 2.718281828459045;
+}

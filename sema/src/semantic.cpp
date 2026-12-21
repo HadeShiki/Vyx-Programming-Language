@@ -557,7 +557,8 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
         return Type{TypeKind::Unknown, "auto"};
     }
     if (auto* call = dynamic_cast<ast::CallExpr*>(&expr)) {
-        if (call->callee == "map" || call->callee == "filter" || call->callee == "reduce") {
+        if (call->callee == "map" || call->callee == "filter" || call->callee == "reduce" ||
+            call->callee == "every" || call->callee == "some") {
             const std::size_t expected = call->callee == "reduce" ? 3 : 2;
             if (call->arguments.size() != expected) {
                 diagnostics_.error(call->location,
@@ -602,6 +603,9 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
             if (call->callee == "reduce") {
                 (void)typeOf(*call->arguments[2], table);
                 return Type{TypeKind::Unknown, "auto"};
+            }
+            if (call->callee == "every" || call->callee == "some") {
+                return Type{TypeKind::Bool, "bool"};
             }
             return Type{TypeKind::Array, "array"};
         }

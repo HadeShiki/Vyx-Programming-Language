@@ -40,7 +40,7 @@ vyx repl
 - `frontend/` lexer/parser/AST, `sema/` types/symbols/checking/module resolver, `ir/` Vyx IR + lowering + passes
 - `vm/` bytecode emitter, `.vxx` bundle, VM interpreter (register-based, GC), `llvm/` LLVM IR text emitter
 - `runtime/` C17 runtime (print, sleep, GC ABI, fs/math/time/random natives), `driver/` CLI, `support/` SourceBuffer/DiagnosticEngine
-- `stdlib/` Vyx standard library sources, `tests/` test suite, `examples/` sample programs, `embedding/` host API, `docs/` design documents
+- `stdlib/` Vyx standard library sources, `tests/` test suite, `examples/` sample programs, `embedding/` host API, `docs/` design documents, `docs/embedding.md` embedding guide
 
 ## Features
 

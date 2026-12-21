@@ -157,7 +157,9 @@ TomlTable parseToml(const std::string& text) {
         if (!parseValue(c, val)) break;
 
         if (!currentSection.empty()) {
-            root[currentSection].table[key] = val;
+            TomlValue& section = root[currentSection];
+            section.type = TomlValue::Type::Table;
+            section.table[key] = val;
         } else {
             root[key] = val;
         }

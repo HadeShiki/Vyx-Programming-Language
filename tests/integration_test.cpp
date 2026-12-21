@@ -38,6 +38,14 @@ void runOneIntegration(const std::filesystem::path& path) {
     resolver.addSearchPath(".");
     resolver.addSearchPath(VYX_STDLIB_DIR);
     resolver.addSearchPath(path.parent_path().generic_string());
+    static const char* const natives[] = {
+        "math_sqrt", "math_sin", "math_cos", "math_pow",
+        "math_floor", "math_ceil", "math_abs",
+        "time_now", "time_sleep_ms",
+        "random_seed", "random_int", "random_double",
+        "fs_exists", "fs_list_dir", "fs_read_file", "fs_write_file", "fs_remove",
+    };
+    for (const char* native : natives) resolver.registerNative(native);
 
     std::string error;
     const std::string absPath = std::filesystem::absolute(path).generic_string();

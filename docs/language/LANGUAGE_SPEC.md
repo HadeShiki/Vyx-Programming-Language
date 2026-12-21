@@ -116,15 +116,16 @@ fn name(param: T, ...): R { body }
 
 ### 5.3 Stdlib
 
-- `stdlib/core.vyx`: `max`, `min`, `abs`, `sign` (`int` operations); `sum`, `contains`, `indexOf`, `reverse`, `sort`, `strRepeat`, `strJoin`
+- `stdlib/core.vyx`: `max`, `min`, `abs`, `sign`, `clamp`, `isEven`, `isOdd`, `gcd`, `lcm`; `sum`, `contains`, `indexOf`, `reverse`, `sort`, `strRepeat`, `strJoin`
+- `stdlib/dict.vyx`: `dictGetOr`, `dictIsEmpty`, `dictValues`, `dictMerge`
 - `stdlib/fs.vyx`: `exists`, `list_dir`, `read_file`, `write_file`, `remove`
 - `stdlib/io.vyx`: `println`
-- `stdlib/math.vyx`: `sqrt`, `sin`, `cos`, `pow`, `floor`, `ceil` (native `math_*` wrappers)
+- `stdlib/math.vyx`: `sqrt`, `sin`, `cos`, `pow`, `floor`, `ceil`, `fabs`, `round`, `fmin`, `fmax`, `square`, `pi`, `euler` (native `math_*` wrappers)
 - `stdlib/memory.vyx`: `version` string
-- `stdlib/random.vyx`: `random_seed`, `random_int`, `random_double`
-- `stdlib/string.vyx`: `upper`, `lower`, `trim`, `replace`, `strStartsWith`, `strEndsWith`, `strSplit`
-- `stdlib/collections.vyx`: `push`, `pop`, `clone`, `find`, `filter`, `slice`, `concat`
-- `stdlib/time.vyx`: `time_now`, `time_sleep_ms`
+- `stdlib/random.vyx`: `seed`, `rnd_int`, `rnd_double`, `rnd_bool`, `pick`, `shuffle` (native `random_*` wrappers)
+- `stdlib/string.vyx`: `upper`, `lower`, `trim`, `strTrimLeft`, `strTrimRight`, `replace`, `strStartsWith`, `strEndsWith`, `strSplit`, `strIsEmpty`, `strReverse`, `strCount`, `strPadLeft`, `strPadRight`, `strCapitalize`
+- `stdlib/collections.vyx`: `push`, `pop`, `dropLast`, `clone`, `find`, `count`, `filter`, `slice`, `concat`, `first`, `last`, `take`, `drop`, `range`, `unique`, `map`, `reduce`, `join`, `every`, `some`
+- `stdlib/time.vyx`: `now`, `sleep_ms` (native `time_*` wrappers)
 - Stdlib directory is on the import search path (current `driver.cpp`).
 
 ---

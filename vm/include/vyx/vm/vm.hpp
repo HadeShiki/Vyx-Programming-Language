@@ -153,6 +153,12 @@ private:
     /* Module currently being debugged (for debugResume). */
     const BytecodeModule* debugModule_ = nullptr;
 
+    bool execute(const BytecodeModule& module, int entryIndex,
+                 const std::vector<ir::Constant>& args, ir::Constant* resultOut,
+                 std::vector<ir::Constant>* finalLocals,
+                 std::vector<ir::Constant>* finalRegs,
+                 std::string& error);
+
     void collectGarbage(std::vector<Frame>& frames,
                         const std::vector<Proto>& functions);
 

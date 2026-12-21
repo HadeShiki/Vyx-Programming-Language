@@ -19,6 +19,40 @@ fn sign(x: i32): i32 {
     return 0;
 }
 
+fn clamp(x: i32, lo: i32, hi: i32): i32 {
+    if (x < lo) { return lo; }
+    if (x > hi) { return hi; }
+    return x;
+}
+
+fn isEven(x: i32): bool {
+    return x % 2 == 0;
+}
+
+fn isOdd(x: i32): bool {
+    return x % 2 != 0;
+}
+
+fn gcd(a: i32, b: i32): i32 {
+    let x = a;
+    if (x < 0) { x = -x; }
+    let y = b;
+    if (y < 0) { y = -y; }
+    while (y != 0) {
+        let t = y;
+        y = x % y;
+        x = t;
+    }
+    return x;
+}
+
+fn lcm(a: i32, b: i32): i32 {
+    if (a == 0 || b == 0) { return 0; }
+    let result = a / gcd(a, b) * b;
+    if (result < 0) { return -result; }
+    return result;
+}
+
 fn sum(a) {
     let total = 0;
     let i = 0;

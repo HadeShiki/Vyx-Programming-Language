@@ -1,0 +1,36 @@
+fn dictGetOr(d, key, fallback) {
+    if (dictHas(d, key)) { return d[key]; }
+    return fallback;
+}
+
+fn dictIsEmpty(d): bool {
+    return dictLen(d) == 0;
+}
+
+fn dictValues(d) {
+    let keys = dictKeys(d);
+    let out = newArray(len(keys));
+    let i = 0;
+    while (i < len(keys)) {
+        out[i] = d[keys[i]];
+        i += 1;
+    }
+    return out;
+}
+
+fn dictMerge(a, b) {
+    let out = dict();
+    let keysA = dictKeys(a);
+    let i = 0;
+    while (i < len(keysA)) {
+        out[keysA[i]] = a[keysA[i]];
+        i += 1;
+    }
+    let keysB = dictKeys(b);
+    let j = 0;
+    while (j < len(keysB)) {
+        out[keysB[j]] = b[keysB[j]];
+        j += 1;
+    }
+    return out;
+}

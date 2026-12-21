@@ -127,10 +127,11 @@ struct FunctionLowerer {
             return dst;
         }
         if (const auto* call = dynamic_cast<const ast::CallExpr*>(&expr)) {
-            if ((call->callee == "map" || call->callee == "filter" ||
-                 call->callee == "reduce") &&
-                call->resolvedFunction >= 0 && call->arguments.size() >= 2 &&
-                call->auxIndexSlot >= 0) {
+        if ((call->callee == "map" || call->callee == "filter" ||
+             call->callee == "reduce" || call->callee == "every" ||
+             call->callee == "some") &&
+            call->resolvedFunction >= 0 && call->arguments.size() >= 2 &&
+            call->auxIndexSlot >= 0) {
                 const auto* fnIdent =
                     dynamic_cast<const ast::IdentifierExpr*>(call->arguments[1].get());
                 const std::string fnName = fnIdent ? fnIdent->name : call->callee;
@@ -236,6 +237,61 @@ struct FunctionLowerer {
                     emit(back);
                     patchToEnd(exitJump);
                     return loadSlot(call->auxAccSlot);
+                }
+
+                if (call->callee == "every" || call->callee == "some") {
+                    const bool identity = call->callee == "every";
+                    int resultReg = fresh();
+                    {
+                        ir::Inst inst;
+                        inst.opcode = ir::Opcode::Constant;
+                        inst.dst = resultReg;
+                        inst.constant = identity;
+                        emit(inst);
+                    }
+                    int loopStart = static_cast<int>(fn.code.size());
+                    int indexReg = loadSlot(call->auxIndexSlot);
+                    int condReg = fresh();
+                    {
+                        ir::Inst inst;
+                        inst.opcode = ir::Opcode::Less;
+                        inst.dst = condReg;
+                        inst.src1 = indexReg;
+                        inst.src2 = lenReg;
+                        emit(inst);
+                    }
+                    ir::Inst exitJumpInst;
+                    exitJumpInst.opcode = ir::Opcode::JumpIfFalse;
+                    exitJumpInst.src1 = condReg;
+                    int exitJump = emit(exitJumpInst);
+                    int elemReg = fresh();
+                    {
+                        ir::Inst inst;
+                        inst.opcode = ir::Opcode::ArrayGet;
+                        inst.dst = elemReg;
+                        inst.src1 = arrReg;
+                        inst.src2 = indexReg;
+                        emit(inst);
+                    }
+                    int keepReg = callFn({elemReg});
+                    ir::Inst earlyExit;
+                    earlyExit.src1 = keepReg;
+                    earlyExit.opcode = identity ? ir::Opcode::JumpIfFalse : ir::Opcode::JumpIfTrue;
+                    int earlyExitJump = emit(earlyExit);
+                    bumpSlot(call->auxIndexSlot);
+                    ir::Inst back;
+                    back.opcode = ir::Opcode::Jump;
+                    back.imm = loopStart;
+                    emit(back);
+                    patchToEnd(earlyExitJump);
+
+                    ir::Inst constInst;
+                    constInst.opcode = ir::Opcode::Constant;
+                    constInst.dst = resultReg;
+                    constInst.constant = !identity;
+                    emit(constInst);
+                    patchToEnd(exitJump);
+                    return resultReg;
                 }
 
                 int resultReg = fresh();
