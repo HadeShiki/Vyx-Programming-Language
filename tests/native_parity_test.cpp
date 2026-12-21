@@ -226,9 +226,12 @@ bool runProcessCapture(const std::string& program, const std::vector<std::string
 #ifndef VYX_RT_LIB_DIR
 #define VYX_RT_LIB_DIR "."
 #endif
+#ifndef VYX_RT_LIB_NAME
+#define VYX_RT_LIB_NAME "libvyx_rt.a"
+#endif
 
 static std::string rtLibPath() {
-    return std::string(VYX_STRINGIZE(VYX_RT_LIB_DIR)) + "/libvyx_rt.a";
+    return std::string(VYX_STRINGIZE(VYX_RT_LIB_DIR)) + "/" + VYX_RT_LIB_NAME;
 }
 
 bool buildAndRunNative(const std::string& ir, const std::string& compiler,

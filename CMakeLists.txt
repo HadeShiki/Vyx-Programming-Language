@@ -85,6 +85,9 @@ endif()
 
 add_executable(vyx driver/src/main.cpp)
 target_link_libraries(vyx PRIVATE vyx::core vyxrt)
+if(WIN32)
+    target_compile_definitions(vyx PRIVATE "VYX_RT_RS_LIB=\"${VYX_RT_RS_MSVC_LIB}\"")
+endif()
 
 if(VYX_BACKEND_LLVM)
     find_package(LLVM CONFIG QUIET)
@@ -116,6 +119,7 @@ if(VYX_BUILD_TESTS)
     target_compile_definitions(vyx-tests PRIVATE
         VYX_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
         VYX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+        "VYX_RT_LIB_NAME=\"${VYX_RT_RS_LIB_NAME}\""
         "VYX_RT_LIB_DIR=$<TARGET_FILE_DIR:vyxrt>")
     add_test(NAME vyx-tests COMMAND vyx-tests)
     set_tests_properties(vyx-tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")

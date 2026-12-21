@@ -31,6 +31,10 @@
 #include <variant>
 #include <vector>
 
+#ifndef VYX_RT_RS_LIB
+#define VYX_RT_RS_LIB "runtime-rs/target/release/vyx_rt.lib"
+#endif
+
 namespace vyx {
 namespace {
 
@@ -760,8 +764,8 @@ int runDriver(const std::vector<std::string>& args) {
 
         /* Link everything into a native executable with link.exe. */
         bat << "\"" << linkPath << "\" /OUT:\"" << exePath << "\" \"" << objPath << "\" \""
-            << rtOsObj << "\" \"" << rtHelpersObj << "\" /LIBPATH:\"" << msvcLib
-            << "\" /LIBPATH:\"" << ucrtLib << "\" /LIBPATH:\"" << umLib
+            << rtOsObj << "\" \"" << rtHelpersObj << "\" \"" << VYX_RT_RS_LIB << "\" /LIBPATH:\""
+            << msvcLib << "\" /LIBPATH:\"" << ucrtLib << "\" /LIBPATH:\"" << umLib
             << "\" libcmt.lib kernel32.lib user32.lib advapi32.lib\n";
         bat.close();
 
