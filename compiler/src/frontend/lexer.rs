@@ -225,7 +225,6 @@ impl<'a> Lexer<'a> {
                             self.advance();
                         }
                         if !closed {
-                            // unterminated block comment; treat as end
                             break;
                         }
                     } else {
@@ -252,8 +251,7 @@ impl<'a> Lexer<'a> {
     }
 
 fn scan_string(&mut self, line: usize, column: usize) -> Result<Token, String> {
-        // current is '"'
-        self.advance(); // consume opening quote
+        self.advance();
         let mut s = String::new();
         loop {
             match self.current {
@@ -295,7 +293,6 @@ fn scan_string(&mut self, line: usize, column: usize) -> Result<Token, String> {
                 s.push(c);
                 self.advance();
             } else if c == '.' {
-                // peek next to ensure it's a float not a dot operator
                 if self.next_char.map_or(false, |nc| nc.is_ascii_digit()) {
                     s.push(c);
                     self.advance();

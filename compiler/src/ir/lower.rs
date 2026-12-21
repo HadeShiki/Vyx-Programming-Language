@@ -65,18 +65,14 @@ impl IRContext {
     }
 }
 
-pub fn lower_module(ast: &crate::ast::Module) -> Result<Module, String> {
+pub fn lower_module(ast: &crate::frontend::ast::Module) -> Result<Module, String> {
     let mut ctx = IRContext::new();
     let mut functions = Vec::new();
 
-    // Register function names before lowering statements so calls to
-    // user functions resolve to Op::Call instead of Op::CallClosure.
     for fn_decl in &ast.functions {
         ctx.register_fn_name(&fn_decl.name);
     }
 
-    // Lower top-level statements into a synthetic "main" function,
-    // but only if there are statements and no user-defined main.
     let has_user_main = ast.functions.iter().any(|f| f.name == "main");
     if !ast.statements.is_empty() && !has_user_main {
         let mut main_code = Vec::new();
@@ -107,7 +103,6 @@ pub fn lower_module(ast: &crate::ast::Module) -> Result<Module, String> {
         functions.push(main_fn);
     }
 
-    // Lower user functions
     for fn_decl in &ast.functions {
         let mut code = Vec::new();
         let mut local_count = 0;
@@ -142,16 +137,15 @@ pub fn lower_module(ast: &crate::ast::Module) -> Result<Module, String> {
         ctx.register_fn_name(&fn_decl.name);
     }
 
-    // Find main index
     let main_index = functions.iter().position(|f| f.name == "main")
         .unwrap_or(0) as i32;
 
     Ok(Module { functions, main_index })
 }
 
-fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>, functions: &mut Vec<Function>) -> Result<(), String> {
+fn lower_stmt(ctx: &mut IRContext, stmt: &crate::frontend::ast::Stmt, code: &mut Vec<Inst>, functions: &mut Vec<Function>) -> Result<(), String> {
     match stmt {
-        crate::ast::Stmt::Let { name, annotation: _, initializer, is_const: _ } => {
+        crate::frontend::ast::Stmt::Let { name, annotation: _, initializer, is_const: _ } => {
             if let Some(init) = initializer {
                 let reg = lower_expr(ctx, init, code)?;
                 let ty = infer_var_type(ctx, init);
@@ -169,10 +163,9 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
                 });
             }
         }
-        crate::ast::Stmt::Import { path: _ } => {
-            // Import resolution handled externally; no IR needed at this level
+        crate::frontend::ast::Stmt::Import { path: _ } => {
         }
-        crate::ast::Stmt::Return { value } => {
+        crate::frontend::ast::Stmt::Return { value } => {
             if let Some(v) = value {
                 let reg = lower_expr(ctx, v, code)?;
                 code.push(Inst {
@@ -200,13 +193,13 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
                 });
             }
         }
-        crate::ast::Stmt::If { condition, then_branch, else_branch } => {
+        crate::frontend::ast::Stmt::If { condition, then_branch, else_branch } => {
             let cond_reg = lower_expr(ctx, condition, code)?;
             let jump_false_idx = code.len() as i32;
             code.push(Inst {
                 opcode: Opcode::JumpIfFalse,
                 dst: cond_reg,
-                src1: 0, // placeholder, patched later
+                src1: 0,
                 src2: -1,
                 imm: 0,
                 constant: crate::ir::Constant::nil(),
@@ -220,7 +213,7 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
             let jump_idx = code.len() as i32;
             code.push(Inst {
                 opcode: Opcode::Jump,
-                dst: 0, // placeholder
+                dst: 0,
                 src1: -1,
                 src2: -1,
                 imm: 0,
@@ -229,7 +222,6 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
                 elem_type: String::new(),
                 args: Vec::new(),
             });
-            // Patch jump_false target
             let else_start = code.len() as i32;
             code[jump_false_idx as usize].src1 = else_start;
             if let Some(eb) = else_branch {
@@ -237,18 +229,17 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
                     lower_stmt(ctx, s, code, functions)?;
                 }
             }
-            // Patch jump target to end
             let end = code.len() as i32;
             code[jump_idx as usize].dst = end;
         }
-        crate::ast::Stmt::While { condition, body } => {
+        crate::frontend::ast::Stmt::While { condition, body } => {
             let loop_start = code.len() as i32;
             let cond_reg = lower_expr(ctx, condition, code)?;
             let exit_idx = code.len() as i32;
             code.push(Inst {
                 opcode: Opcode::JumpIfFalse,
                 dst: cond_reg,
-                src1: 0, // placeholder
+                src1: 0,
                 src2: -1,
                 imm: 0,
                 constant: crate::ir::Constant::nil(),
@@ -273,7 +264,7 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
             let exit = code.len() as i32;
             code[exit_idx as usize].src1 = exit;
         }
-        crate::ast::Stmt::For { init, condition, update, body } => {
+        crate::frontend::ast::Stmt::For { init, condition, update, body } => {
             if let Some(init) = init {
                 lower_stmt(ctx, init, code, functions)?;
             }
@@ -284,7 +275,7 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
                 code.push(Inst {
                     opcode: Opcode::JumpIfFalse,
                     dst: cond_reg,
-                    src1: 0, // placeholder
+                    src1: 0,
                     src2: -1,
                     imm: 0,
                     constant: crate::ir::Constant::nil(),
@@ -331,12 +322,12 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
                 });
             }
         }
-        crate::ast::Stmt::Block { statements } => {
+        crate::frontend::ast::Stmt::Block { statements } => {
             for s in statements {
                 lower_stmt(ctx, s, code, functions)?;
             }
         }
-        crate::ast::Stmt::Assign { name, value } => {
+        crate::frontend::ast::Stmt::Assign { name, value } => {
             if let Some(&uv_idx) = ctx.upvalue_slots.get(name) {
                 let val_reg = lower_expr(ctx, value, code)?;
                 code.push(Inst {
@@ -365,21 +356,18 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
                 });
             }
         }
-        crate::ast::Stmt::Expr { expression } => {
+        crate::frontend::ast::Stmt::Expr { expression } => {
             lower_expr(ctx, expression, code)?;
         }
-        crate::ast::Stmt::Break | crate::ast::Stmt::Continue => {
-            // No-op in MVP lowering (no break/continue targets tracked)
+        crate::frontend::ast::Stmt::Break | crate::frontend::ast::Stmt::Continue => {
         }
-        crate::ast::Stmt::Try { try_body, catch_body } => {
-            // No-op in MVP lowering (try/catch not lowered)
+        crate::frontend::ast::Stmt::Try { try_body, catch_body } => {
             for s in try_body { lower_stmt(ctx, s, code, functions)?; }
             for s in catch_body { lower_stmt(ctx, s, code, functions)?; }
         }
-        crate::ast::Stmt::Struct { name: _, fields: _ } => {}
-        crate::ast::Stmt::Enum { name: _, variants: _ } => {}
-        crate::ast::Stmt::Function { name, parameters, return_annotation: _, body } => {
-            // --- Upvalue analysis: find outer variables referenced in body ---
+        crate::frontend::ast::Stmt::Struct { name: _, fields: _ } => {}
+        crate::frontend::ast::Stmt::Enum { name: _, variants: _ } => {}
+        crate::frontend::ast::Stmt::Function { name, parameters, return_annotation: _, body } => {
             let mut upvar_names: Vec<String> = Vec::new();
             let param_names_set: HashSet<String> = parameters.iter().map(|(n, _)| n.clone()).collect();
             let mut inner_let_names: HashSet<String> = HashSet::new();
@@ -393,7 +381,6 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
                 }
             }
 
-            // Build Upvalue descriptors (reg_or_slot = enclosing variable's slot index)
             let mut upvalues: Vec<crate::ir::Upvalue> = Vec::new();
             let mut upvalue_slots: HashMap<String, i32> = HashMap::new();
             for (idx, var_name) in upvar_names.iter().enumerate() {
@@ -406,7 +393,6 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
                 upvalue_slots.insert(var_name.clone(), idx as i32);
             }
 
-            // Inner context with upvalue slots and parameter slots
             let mut inner_ctx = IRContext {
                 next_reg: 0,
                 next_slot: parameters.len() as i32,
@@ -489,16 +475,16 @@ fn lower_stmt(ctx: &mut IRContext, stmt: &crate::ast::Stmt, code: &mut Vec<Inst>
     Ok(())
 }
 
-fn lower_expr(ctx: &mut IRContext, expr: &crate::ast::Expr, code: &mut Vec<Inst>) -> Result<i32, String> {
+fn lower_expr(ctx: &mut IRContext, expr: &crate::frontend::ast::Expr, code: &mut Vec<Inst>) -> Result<i32, String> {
     match expr {
-        crate::ast::Expr::Literal { value } => {
+        crate::frontend::ast::Expr::Literal { value } => {
             let reg = ctx.fresh();
             let constant = match value {
-                crate::ast::Literal::Nil => crate::ir::Constant::nil(),
-                crate::ast::Literal::Bool(b) => crate::ir::Constant::bool(*b),
-                crate::ast::Literal::Int(i) => crate::ir::Constant::int(*i),
-                crate::ast::Literal::Float(f) => crate::ir::Constant::float(*f),
-                crate::ast::Literal::String(s) => crate::ir::Constant::string(s.clone()),
+                crate::frontend::ast::Literal::Nil => crate::ir::Constant::nil(),
+                crate::frontend::ast::Literal::Bool(b) => crate::ir::Constant::bool(*b),
+                crate::frontend::ast::Literal::Int(i) => crate::ir::Constant::int(*i),
+                crate::frontend::ast::Literal::Float(f) => crate::ir::Constant::float(*f),
+                crate::frontend::ast::Literal::String(s) => crate::ir::Constant::string(s.clone()),
             };
             code.push(Inst {
                 opcode: Opcode::Constant,
@@ -513,7 +499,7 @@ fn lower_expr(ctx: &mut IRContext, expr: &crate::ast::Expr, code: &mut Vec<Inst>
             });
             Ok(reg)
         }
-        crate::ast::Expr::Identifier { name } => {
+        crate::frontend::ast::Expr::Identifier { name } => {
             if let Some(&uv_idx) = ctx.upvalue_slots.get(name) {
                 let reg = ctx.fresh();
                 code.push(Inst {
@@ -533,7 +519,7 @@ fn lower_expr(ctx: &mut IRContext, expr: &crate::ast::Expr, code: &mut Vec<Inst>
                 code.push(Inst {
                     opcode: Opcode::Load,
                     dst: reg,
-                    src1: 0, // slot index, placeholder
+                    src1: 0,
                     src2: -1,
                     imm: 0,
                     constant: crate::ir::Constant::nil(),
@@ -544,12 +530,12 @@ fn lower_expr(ctx: &mut IRContext, expr: &crate::ast::Expr, code: &mut Vec<Inst>
                 Ok(reg)
             }
         }
-        crate::ast::Expr::Unary { op, operand } => {
+        crate::frontend::ast::Expr::Unary { op, operand } => {
             let operand_reg = lower_expr(ctx, operand, code)?;
             let reg = ctx.fresh();
             let opcode = match op {
-                crate::ast::UnaryOp::Not => Opcode::Not,
-                crate::ast::UnaryOp::Negate => Opcode::Negate,
+                crate::frontend::ast::UnaryOp::Not => Opcode::Not,
+                crate::frontend::ast::UnaryOp::Negate => Opcode::Negate,
             };
             code.push(Inst {
                 opcode,
@@ -564,24 +550,24 @@ fn lower_expr(ctx: &mut IRContext, expr: &crate::ast::Expr, code: &mut Vec<Inst>
             });
             Ok(reg)
         }
-        crate::ast::Expr::Binary { left, op, right } => {
+        crate::frontend::ast::Expr::Binary { left, op, right } => {
             let left_reg = lower_expr(ctx, left, code)?;
             let right_reg = lower_expr(ctx, right, code)?;
             let reg = ctx.fresh();
             let opcode = match op {
-                crate::ast::BinaryOp::Add => Opcode::Add,
-                crate::ast::BinaryOp::Sub => Opcode::Sub,
-                crate::ast::BinaryOp::Mul => Opcode::Mul,
-                crate::ast::BinaryOp::Div => Opcode::Div,
-                crate::ast::BinaryOp::Mod => Opcode::Mod,
-                crate::ast::BinaryOp::Equal => Opcode::Equal,
-                crate::ast::BinaryOp::NotEqual => Opcode::NotEqual,
-                crate::ast::BinaryOp::Less => Opcode::Less,
-                crate::ast::BinaryOp::Greater => Opcode::Greater,
-                crate::ast::BinaryOp::LessEqual => Opcode::LessEqual,
-                crate::ast::BinaryOp::GreaterEqual => Opcode::GreaterEqual,
-                crate::ast::BinaryOp::And => Opcode::And,
-                crate::ast::BinaryOp::Or => Opcode::Or,
+                crate::frontend::ast::BinaryOp::Add => Opcode::Add,
+                crate::frontend::ast::BinaryOp::Sub => Opcode::Sub,
+                crate::frontend::ast::BinaryOp::Mul => Opcode::Mul,
+                crate::frontend::ast::BinaryOp::Div => Opcode::Div,
+                crate::frontend::ast::BinaryOp::Mod => Opcode::Mod,
+                crate::frontend::ast::BinaryOp::Equal => Opcode::Equal,
+                crate::frontend::ast::BinaryOp::NotEqual => Opcode::NotEqual,
+                crate::frontend::ast::BinaryOp::Less => Opcode::Less,
+                crate::frontend::ast::BinaryOp::Greater => Opcode::Greater,
+                crate::frontend::ast::BinaryOp::LessEqual => Opcode::LessEqual,
+                crate::frontend::ast::BinaryOp::GreaterEqual => Opcode::GreaterEqual,
+                crate::frontend::ast::BinaryOp::And => Opcode::And,
+                crate::frontend::ast::BinaryOp::Or => Opcode::Or,
             };
             code.push(Inst {
                 opcode,
@@ -596,13 +582,13 @@ fn lower_expr(ctx: &mut IRContext, expr: &crate::ast::Expr, code: &mut Vec<Inst>
             });
             Ok(reg)
         }
-        crate::ast::Expr::Call { callee, arguments } => {
+        crate::frontend::ast::Expr::Call { callee, arguments } => {
             match callee.as_str() {
                 "len" => {
                     let arg_reg = lower_expr(ctx, &arguments[0], code)?;
                     let arg_ty = match &arguments[0] {
-                        crate::ast::Expr::Array { .. } => VarType::Array,
-                        crate::ast::Expr::Identifier { name } => ctx.var_type(name),
+                        crate::frontend::ast::Expr::Array { .. } => VarType::Array,
+                        crate::frontend::ast::Expr::Identifier { name } => ctx.var_type(name),
                         _ => VarType::Unknown,
                     };
                     let opcode = if arg_ty == VarType::Array {
@@ -801,7 +787,7 @@ fn lower_expr(ctx: &mut IRContext, expr: &crate::ast::Expr, code: &mut Vec<Inst>
                         code.push(Inst {
                             opcode: Opcode::Call,
                             dst: reg,
-                            src1: 0, // function index, placeholder
+                            src1: 0,
                             src2: arg_regs.len() as i32,
                             imm: 0,
                             constant: crate::ir::Constant::nil(),
@@ -810,7 +796,6 @@ fn lower_expr(ctx: &mut IRContext, expr: &crate::ast::Expr, code: &mut Vec<Inst>
                             args: arg_regs,
                         });
                     } else {
-                        // CallClosure: load closure value from variable slot, then call
                         let closure_reg = ctx.fresh();
                         code.push(Inst {
                             opcode: Opcode::Load,
@@ -839,14 +824,14 @@ fn lower_expr(ctx: &mut IRContext, expr: &crate::ast::Expr, code: &mut Vec<Inst>
                 }
             }
         }
-        crate::ast::Expr::FieldAccess { object, field } => {
+        crate::frontend::ast::Expr::FieldAccess { object, field } => {
             let obj_reg = lower_expr(ctx, object, code)?;
             let reg = ctx.fresh();
             code.push(Inst {
                 opcode: Opcode::GetField,
                 dst: reg,
                 src1: obj_reg,
-                src2: 0, // field index, placeholder
+                src2: 0,
                 imm: 0,
                 constant: crate::ir::Constant::nil(),
                 name: field.clone(),
@@ -855,11 +840,11 @@ fn lower_expr(ctx: &mut IRContext, expr: &crate::ast::Expr, code: &mut Vec<Inst>
             });
             Ok(reg)
         }
-        crate::ast::Expr::Index { object, index } => {
+        crate::frontend::ast::Expr::Index { object, index } => {
             let obj_reg = lower_expr(ctx, object, code)?;
             let index_reg = lower_expr(ctx, index, code)?;
             let is_string = match &**object {
-                crate::ast::Expr::Identifier { name } => ctx.var_type(name) == VarType::String,
+                crate::frontend::ast::Expr::Identifier { name } => ctx.var_type(name) == VarType::String,
                 _ => false,
             };
             let opcode = if is_string { Opcode::StrCharAt } else { Opcode::ArrayGet };
@@ -877,7 +862,7 @@ fn lower_expr(ctx: &mut IRContext, expr: &crate::ast::Expr, code: &mut Vec<Inst>
             });
             Ok(reg)
         }
-        crate::ast::Expr::Array { elements } => {
+        crate::frontend::ast::Expr::Array { elements } => {
             let mut elem_regs = Vec::new();
             for e in elements {
                 elem_regs.push(lower_expr(ctx, e, code)?);
@@ -933,13 +918,13 @@ fn lower_expr(ctx: &mut IRContext, expr: &crate::ast::Expr, code: &mut Vec<Inst>
             }
             Ok(reg)
         }
-        crate::ast::Expr::Ternary { condition, then_branch, else_branch } => {
+        crate::frontend::ast::Expr::Ternary { condition, then_branch, else_branch } => {
             let cond_reg = lower_expr(ctx, condition, code)?;
             let jump_false_idx = code.len() as i32;
             code.push(Inst {
                 opcode: Opcode::JumpIfFalse,
                 dst: cond_reg,
-                src1: 0, // placeholder, patched later
+                src1: 0,
                 src2: -1,
                 imm: 0,
                 constant: crate::ir::Constant::nil(),
@@ -951,7 +936,7 @@ fn lower_expr(ctx: &mut IRContext, expr: &crate::ast::Expr, code: &mut Vec<Inst>
             let jump_idx = code.len() as i32;
             code.push(Inst {
                 opcode: Opcode::Jump,
-                dst: 0, // placeholder
+                dst: 0,
                 src1: -1,
                 src2: -1,
                 imm: 0,
@@ -983,25 +968,25 @@ fn lower_expr(ctx: &mut IRContext, expr: &crate::ast::Expr, code: &mut Vec<Inst>
     }
 }
 
-fn infer_var_type(ctx: &IRContext, init: &crate::ast::Expr) -> VarType {
+fn infer_var_type(ctx: &IRContext, init: &crate::frontend::ast::Expr) -> VarType {
     match init {
-        crate::ast::Expr::Array { .. } => VarType::Array,
-        crate::ast::Expr::Literal { value } => match value {
-            crate::ast::Literal::String(_) => VarType::String,
-            crate::ast::Literal::Int(_) => VarType::Int,
-            crate::ast::Literal::Float(_) => VarType::Float,
-            crate::ast::Literal::Bool(_) => VarType::Int,
-            crate::ast::Literal::Nil => VarType::Unknown,
+        crate::frontend::ast::Expr::Array { .. } => VarType::Array,
+        crate::frontend::ast::Expr::Literal { value } => match value {
+            crate::frontend::ast::Literal::String(_) => VarType::String,
+            crate::frontend::ast::Literal::Int(_) => VarType::Int,
+            crate::frontend::ast::Literal::Float(_) => VarType::Float,
+            crate::frontend::ast::Literal::Bool(_) => VarType::Int,
+            crate::frontend::ast::Literal::Nil => VarType::Unknown,
         },
-        crate::ast::Expr::Identifier { name } => ctx.var_type(name),
-        crate::ast::Expr::Call { callee, .. } => match callee.as_str() {
+        crate::frontend::ast::Expr::Identifier { name } => ctx.var_type(name),
+        crate::frontend::ast::Expr::Call { callee, .. } => match callee.as_str() {
             "dict" => VarType::Array,
             "len" => VarType::Int,
             "strContains" | "strIndexOf" | "strCharAt" | "strSubstr" => VarType::String,
             _ => VarType::Unknown,
         },
-        crate::ast::Expr::Binary { op, left, right } => {
-            if *op == crate::ast::BinaryOp::Add {
+        crate::frontend::ast::Expr::Binary { op, left, right } => {
+            if *op == crate::frontend::ast::BinaryOp::Add {
                 let lt = infer_var_type(ctx, left);
                 let rt = infer_var_type(ctx, right);
                 if lt == VarType::String || rt == VarType::String {
@@ -1014,38 +999,38 @@ fn infer_var_type(ctx: &IRContext, init: &crate::ast::Expr) -> VarType {
     }
 }
 
-fn collect_idents(stmts: &[crate::ast::Stmt], idents: &mut Vec<String>, let_names: &mut HashSet<String>) {
+fn collect_idents(stmts: &[crate::frontend::ast::Stmt], idents: &mut Vec<String>, let_names: &mut HashSet<String>) {
     for stmt in stmts {
         match stmt {
-            crate::ast::Stmt::Let { name, initializer, .. } => {
+            crate::frontend::ast::Stmt::Let { name, initializer, .. } => {
                 let_names.insert(name.clone());
                 if let Some(init) = initializer {
                     collect_expr_idents(init, idents);
                 }
             }
-            crate::ast::Stmt::Assign { value, .. } => {
+            crate::frontend::ast::Stmt::Assign { value, .. } => {
                 collect_expr_idents(value, idents);
             }
-            crate::ast::Stmt::Expr { expression } => {
+            crate::frontend::ast::Stmt::Expr { expression } => {
                 collect_expr_idents(expression, idents);
             }
-            crate::ast::Stmt::Return { value } => {
+            crate::frontend::ast::Stmt::Return { value } => {
                 if let Some(v) = value {
                     collect_expr_idents(v, idents);
                 }
             }
-            crate::ast::Stmt::If { condition, then_branch, else_branch } => {
+            crate::frontend::ast::Stmt::If { condition, then_branch, else_branch } => {
                 collect_expr_idents(condition, idents);
                 collect_idents(then_branch, idents, let_names);
                 if let Some(eb) = else_branch {
                     collect_idents(eb, idents, let_names);
                 }
             }
-            crate::ast::Stmt::While { condition, body } => {
+            crate::frontend::ast::Stmt::While { condition, body } => {
                 collect_expr_idents(condition, idents);
                 collect_idents(body, idents, let_names);
             }
-            crate::ast::Stmt::For { init, condition, update, body } => {
+            crate::frontend::ast::Stmt::For { init, condition, update, body } => {
                 if let Some(init) = init {
                     collect_idents(std::slice::from_ref(init), idents, let_names);
                 }
@@ -1057,10 +1042,10 @@ fn collect_idents(stmts: &[crate::ast::Stmt], idents: &mut Vec<String>, let_name
                 }
                 collect_idents(body, idents, let_names);
             }
-            crate::ast::Stmt::Block { statements } => {
+            crate::frontend::ast::Stmt::Block { statements } => {
                 collect_idents(statements, idents, let_names);
             }
-            crate::ast::Stmt::Try { try_body, catch_body } => {
+            crate::frontend::ast::Stmt::Try { try_body, catch_body } => {
                 collect_idents(try_body, idents, let_names);
                 collect_idents(catch_body, idents, let_names);
             }
@@ -1069,36 +1054,36 @@ fn collect_idents(stmts: &[crate::ast::Stmt], idents: &mut Vec<String>, let_name
     }
 }
 
-fn collect_expr_idents(expr: &crate::ast::Expr, idents: &mut Vec<String>) {
+fn collect_expr_idents(expr: &crate::frontend::ast::Expr, idents: &mut Vec<String>) {
     match expr {
-        crate::ast::Expr::Identifier { name } => {
+        crate::frontend::ast::Expr::Identifier { name } => {
             idents.push(name.clone());
         }
-        crate::ast::Expr::Unary { operand, .. } => {
+        crate::frontend::ast::Expr::Unary { operand, .. } => {
             collect_expr_idents(operand, idents);
         }
-        crate::ast::Expr::Binary { left, right, .. } => {
+        crate::frontend::ast::Expr::Binary { left, right, .. } => {
             collect_expr_idents(left, idents);
             collect_expr_idents(right, idents);
         }
-        crate::ast::Expr::Call { arguments, .. } => {
+        crate::frontend::ast::Expr::Call { arguments, .. } => {
             for arg in arguments {
                 collect_expr_idents(arg, idents);
             }
         }
-        crate::ast::Expr::FieldAccess { object, .. } => {
+        crate::frontend::ast::Expr::FieldAccess { object, .. } => {
             collect_expr_idents(object, idents);
         }
-        crate::ast::Expr::Index { object, index } => {
+        crate::frontend::ast::Expr::Index { object, index } => {
             collect_expr_idents(object, idents);
             collect_expr_idents(index, idents);
         }
-        crate::ast::Expr::Array { elements } => {
+        crate::frontend::ast::Expr::Array { elements } => {
             for e in elements {
                 collect_expr_idents(e, idents);
             }
         }
-        crate::ast::Expr::Ternary { condition, then_branch, else_branch } => {
+        crate::frontend::ast::Expr::Ternary { condition, then_branch, else_branch } => {
             collect_expr_idents(condition, idents);
             collect_expr_idents(then_branch, idents);
             collect_expr_idents(else_branch, idents);

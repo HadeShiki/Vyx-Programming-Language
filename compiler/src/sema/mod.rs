@@ -1,4 +1,4 @@
-use crate::ast::{BinaryOp, Expr, FunctionDecl, Literal, Module, Stmt, UnaryOp};
+use crate::frontend::ast::{BinaryOp, Expr, FunctionDecl, Literal, Module, Stmt, UnaryOp};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Type {
@@ -34,7 +34,7 @@ impl Type {
             return true;
         }
         if *self == Type::Nil && *target != Type::Nil {
-            return true; // nil assignable to anything in this MVP
+            return true;
         }
         self == target
     }
@@ -123,7 +123,6 @@ impl SemanticAnalyzer {
 
     pub fn analyze(module: &Module) -> Result<Module, String> {
         let mut analyzer = SemanticAnalyzer::new();
-        // Register built-in functions
         analyzer.table.declare("print".to_string(), Type::Function, false)?;
         analyzer.table.declare("len".to_string(), Type::Function, false)?;
         analyzer.table.declare("dict".to_string(), Type::Function, false)?;
@@ -166,7 +165,6 @@ impl SemanticAnalyzer {
     }
 
     fn check_module(&mut self, module: &Module) -> Result<(), String> {
-        // First pass: register all function names
         for fn_decl in &module.functions {
             let _ = fn_decl.parameters.iter().map(|(_, ann)| {
                 ann.as_ref().map(|a| self.type_from_annotation(a)).unwrap_or(Type::Auto)
@@ -174,16 +172,13 @@ impl SemanticAnalyzer {
             let _ = fn_decl.return_annotation.as_ref()
                 .map(|a| self.type_from_annotation(a))
                 .unwrap_or(Type::Unknown);
-            // Register function as a symbol
             self.table.declare(fn_decl.name.clone(), Type::Function, false)?;
         }
 
-        // Second pass: check statements
         for stmt in &module.statements {
             self.check_statement(stmt)?;
         }
 
-        // Third pass: check function bodies
         for fn_decl in &module.functions {
             self.check_function(fn_decl, false)?;
         }
@@ -200,7 +195,6 @@ impl SemanticAnalyzer {
             .unwrap_or(Type::Unknown);
         let old_return = std::mem::replace(&mut self.current_return_type, ret_type);
 
-        // Register parameters
         for (name, ann) in &fn_decl.parameters {
             let ty = ann.as_ref().map(|a| self.type_from_annotation(a)).unwrap_or(Type::Auto);
             self.table.declare(name.clone(), ty, false)?;
@@ -238,7 +232,6 @@ impl SemanticAnalyzer {
                 self.table.set_initialized(name)?;
             }
             Stmt::Import { path: _ } => {
-                // Import resolution is handled by the driver; just check it's a string literal
             }
             Stmt::Return { value } => {
                 if let Some(v) = value {
@@ -383,7 +376,6 @@ impl SemanticAnalyzer {
                 match op {
                     BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
                         if *op == BinaryOp::Add {
-                            // String concatenation is allowed
                             if left_ty == Type::String && right_ty == Type::String {
                                 return Ok(Type::String);
                             }
@@ -435,7 +427,6 @@ impl SemanticAnalyzer {
                     if sym.ty != Type::Function {
                         self.errors.push(format!("'{}' is not a function", callee));
                     }
-                    // In this MVP we don't track function signatures precisely; just check arg count loosely
                     if arguments.len() > 8 {
                         self.errors.push(format!("too many arguments to call to '{}'", callee));
                     }
@@ -445,7 +436,6 @@ impl SemanticAnalyzer {
                 for arg in arguments {
                     self.infer_expr_type(arg)?;
                 }
-                // Built-in return types
                 let builtin_ty = match callee.as_str() {
                     "len" => Type::Int,
                     "dict" => Type::Unknown,

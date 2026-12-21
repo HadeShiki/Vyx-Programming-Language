@@ -1,3 +1,5 @@
+pub mod lower;
+
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -76,9 +78,9 @@ pub enum Constant {
     Int(i64),
     Float(f64),
     String(String),
-    Array(Vec<u32>),      // GC handles at runtime; null at bundle time
-    Dict(Vec<(u32, u32)>), // (key, value) GC handles
-    Closure(i32, Vec<u32>), // fnIndex + upvalue count
+    Array(Vec<u32>),
+    Dict(Vec<(u32, u32)>),
+    Closure(i32, Vec<u32>),
 }
 
 impl Constant {

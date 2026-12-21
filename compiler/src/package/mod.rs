@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use vyx_rustc::{compile_and_bundle, compile_files};
+use crate::{compile_and_bundle, compile_files};
 
 #[derive(Debug, Clone)]
 struct Package {
@@ -23,7 +23,7 @@ struct Manifest {
     root: PathBuf,
 }
 
-fn main() {
+pub fn run() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 2 {
         eprintln!("usage: mew <init|build|run> [options]");
@@ -283,7 +283,6 @@ fn unquote(s: &str) -> String {
 }
 
 fn parse_dep_path(value: &str) -> PathBuf {
-    /* Handle: { path = "../foo" } */
     if let Some(path_key_pos) = value.find("path =") {
         let after = &value[path_key_pos + "path =".len()..];
         let v = unquote(after.trim_end_matches('}').trim());

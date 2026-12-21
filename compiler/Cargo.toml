@@ -5,10 +5,10 @@ edition = "2021"
 
 [[bin]]
 name = "vyx-rustc"
-path = "src/main.rs"
+path = "src/bin/vyx-rustc.rs"
 
 [[bin]]
 name = "mew"
-path = "src/pkg.rs"
+path = "src/bin/mew.rs"
 
 [dependencies]

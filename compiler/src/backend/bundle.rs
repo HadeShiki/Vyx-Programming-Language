@@ -1,4 +1,4 @@
-use crate::bytecode::BytecodeModule;
+use crate::backend::bytecode::BytecodeModule;
 use crate::ir::Constant;
 
 const MAGIC: &[u8; 4] = b"VYXB";
@@ -7,14 +7,12 @@ const FORMAT_VERSION: u32 = 2;
 pub fn write_bundle(module: &BytecodeModule, path: &str) -> Result<(), String> {
     let mut buf: Vec<u8> = Vec::new();
 
-    // Header
     buf.extend_from_slice(MAGIC);
     write_u32(&mut buf, FORMAT_VERSION);
     write_u32(&mut buf, module.functions.len() as u32);
     write_i32(&mut buf, module.main_index);
 
     for proto in &module.functions {
-        // Function name
         let name_bytes = proto.name.as_bytes();
         write_u32(&mut buf, name_bytes.len() as u32);
         buf.extend_from_slice(name_bytes);
@@ -22,13 +20,11 @@ pub fn write_bundle(module: &BytecodeModule, path: &str) -> Result<(), String> {
         write_i32(&mut buf, proto.local_count);
         write_i32(&mut buf, proto.reg_count);
 
-        // Constants
         write_u32(&mut buf, proto.constants.len() as u32);
         for constant in &proto.constants {
             write_constant(&mut buf, constant)?;
         }
 
-        // Code
         write_u32(&mut buf, proto.code.len() as u32);
         for inst in &proto.code {
             write_u8(&mut buf, inst.op as u8);
@@ -69,7 +65,7 @@ fn write_constant(buf: &mut Vec<u8>, constant: &Constant) -> Result<(), String> 
             write_u8(buf, 5);
             write_u32(buf, elements.len() as u32);
             for _ in elements {
-                write_u32(buf, 0); // null handle placeholder
+                write_u32(buf, 0);
             }
         }
         Constant::Dict(entries) => {
@@ -112,7 +108,7 @@ fn write_u64(buf: &mut Vec<u8>, value: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bytecode::{BytecodeModule, Inst, Op, Proto};
+    use crate::backend::bytecode::{BytecodeModule, Inst, Op, Proto};
     use crate::ir::Constant;
 
     fn make_test_module() -> BytecodeModule {
@@ -151,21 +147,18 @@ mod tests {
 
     #[test]
     fn test_constant_encoding() {
-        // Verify int encoding
         let mut buf = Vec::new();
         write_u8(&mut buf, 2);
         write_i64(&mut buf, 42);
         assert_eq!(buf[0], 2);
         assert_eq!(i64::from_le_bytes(buf[1..9].try_into().unwrap()), 42);
 
-        // Verify float encoding
         let mut buf = Vec::new();
         write_u8(&mut buf, 3);
         write_u64(&mut buf, 3.14_f64.to_bits());
         assert_eq!(buf[0], 3);
         assert_eq!(f64::from_bits(u64::from_le_bytes(buf[1..9].try_into().unwrap())), 3.14);
 
-        // Verify string encoding
         let mut buf = Vec::new();
         write_u8(&mut buf, 4);
         write_u32(&mut buf, 5);

@@ -1,13 +1,12 @@
-use crate::ast::{
+use crate::frontend::ast::{
     BinaryOp, Expr, FunctionDecl, Literal, Module, Stmt, UnaryOp,
 };
-use crate::lexer::{Token, TokenKind};
+use crate::frontend::lexer::{Token, TokenKind};
 
 pub struct Parser {
     tokens: Vec<Token>,
     pos: usize,
 }
-
 
 impl Parser {
     pub fn new(tokens: Vec<Token>) -> Self {
@@ -54,7 +53,6 @@ impl Parser {
                 Ok(Stmt::Continue)
             }
             _ => {
-                // Could be an assignment or expression statement
                 if self.peek().kind == TokenKind::Identifier
                     && self.peek_next().kind == TokenKind::Equal
                 {
@@ -70,7 +68,7 @@ impl Parser {
 
     fn parse_let(&mut self) -> Result<Stmt, String> {
         let is_const = self.peek().kind == TokenKind::Const;
-        self.advance(); // let/const
+        self.advance();
         let name = self.expect_identifier()?;
         let annotation = if self.check(TokenKind::Colon) {
             self.advance();
@@ -85,7 +83,7 @@ impl Parser {
     }
 
     fn parse_import(&mut self) -> Result<Stmt, String> {
-        self.advance(); // import
+        self.advance();
         let path_tok = self.expect_string()?;
         let path = lexer_decode_string(&path_tok.lexeme);
         self.consume_semi()?;
@@ -93,7 +91,7 @@ impl Parser {
     }
 
     fn parse_return(&mut self) -> Result<Stmt, String> {
-        self.advance(); // return
+        self.advance();
         let value = if self.check(TokenKind::Semi) {
             None
         } else {
@@ -104,7 +102,7 @@ impl Parser {
     }
 
     fn parse_if(&mut self) -> Result<Stmt, String> {
-        self.advance(); // if
+        self.advance();
         self.expect(TokenKind::LParen, "expected '(' after 'if'")?;
         let condition = self.parse_expression()?;
         self.expect(TokenKind::RParen, "expected ')' after if condition")?;
@@ -119,7 +117,7 @@ impl Parser {
     }
 
     fn parse_while(&mut self) -> Result<Stmt, String> {
-        self.advance(); // while
+        self.advance();
         self.expect(TokenKind::LParen, "expected '(' after 'while'")?;
         let condition = self.parse_expression()?;
         self.expect(TokenKind::RParen, "expected ')' after while condition")?;
@@ -128,7 +126,7 @@ impl Parser {
     }
 
     fn parse_do_while(&mut self) -> Result<Stmt, String> {
-        self.advance(); // do
+        self.advance();
         let body = self.parse_block_body()?;
         self.expect(TokenKind::While, "expected 'while' after do-while body")?;
         self.expect(TokenKind::LParen, "expected '(' after 'while'")?;
@@ -139,7 +137,7 @@ impl Parser {
     }
 
     fn parse_for(&mut self) -> Result<Stmt, String> {
-        self.advance(); // for
+        self.advance();
         self.expect(TokenKind::LParen, "expected '(' after 'for'")?;
         let init = if self.check(TokenKind::Semi) {
             None
@@ -148,7 +146,6 @@ impl Parser {
         } else {
             Some(Box::new(Stmt::Expr { expression: self.parse_expression()? }))
         };
-        // parse_let() already consumed its trailing ';'; only expect ';' for expression inits
         if !matches!(init.as_deref(), Some(Stmt::Let { .. })) {
             self.expect(TokenKind::Semi, "expected ';' after for init")?;
         }
@@ -169,7 +166,7 @@ impl Parser {
     }
 
     fn parse_struct(&mut self) -> Result<Stmt, String> {
-        self.advance(); // struct
+        self.advance();
         let name = self.expect_identifier()?;
         self.expect(TokenKind::LBrace, "expected '{' after struct name")?;
         let mut fields = Vec::new();
@@ -187,7 +184,7 @@ impl Parser {
     }
 
     fn parse_enum(&mut self) -> Result<Stmt, String> {
-        self.advance(); // enum
+        self.advance();
         let name = self.expect_identifier()?;
         self.expect(TokenKind::LBrace, "expected '{' after enum name")?;
         let mut variants = Vec::new();
@@ -203,7 +200,7 @@ impl Parser {
     }
 
     fn parse_try(&mut self) -> Result<Stmt, String> {
-        self.advance(); // try
+        self.advance();
         let try_body = self.parse_block_body()?;
         self.expect(TokenKind::Catch, "expected 'catch' after try block")?;
         let catch_body = self.parse_block_body()?;
@@ -212,14 +209,14 @@ impl Parser {
 
     fn parse_assign(&mut self) -> Result<Stmt, String> {
         let name = self.expect_identifier()?;
-        self.advance(); // =
+        self.advance();
         let value = self.parse_expression()?;
         self.consume_semi()?;
         Ok(Stmt::Assign { name, value })
     }
 
     fn parse_function(&mut self) -> Result<Stmt, String> {
-        self.advance(); // fn
+        self.advance();
         let name = self.expect_identifier()?;
         self.expect(TokenKind::LParen, "expected '(' after function name")?;
         let mut parameters = Vec::new();
@@ -266,8 +263,6 @@ impl Parser {
         self.expect(TokenKind::RBrace, "expected '}'")?;
         Ok(statements)
     }
-
-    // --- Expressions ---
 
     fn parse_expression(&mut self) -> Result<Expr, String> {
         self.parse_ternary()
@@ -468,8 +463,6 @@ impl Parser {
         }
     }
 
-    // --- Helpers ---
-
     fn peek(&self) -> &Token {
         &self.tokens[self.pos]
     }
@@ -521,7 +514,6 @@ impl Parser {
 }
 
 fn lexer_decode_string(lexeme: &str) -> String {
-    // lexeme includes surrounding quotes
     let inner = &lexeme[1..lexeme.len() - 1];
     let mut out = String::new();
     let mut chars = inner.chars();

@@ -61,7 +61,7 @@ pub enum BinaryOp {
 #[derive(Debug, Clone)]
 pub struct FunctionDecl {
     pub name: String,
-    pub parameters: Vec<(String, Option<String>)>, // (name, annotation)
+    pub parameters: Vec<(String, Option<String>)>,
     pub return_annotation: Option<String>,
     pub body: Vec<Stmt>,
 }

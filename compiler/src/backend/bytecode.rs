@@ -133,7 +133,6 @@ impl LowerCtx {
 }
 
 pub fn ir_to_bytecode(ir: &Module) -> BytecodeModule {
-    // Pre-register function indices
     let mut fn_indices: HashMap<String, i32> = HashMap::new();
     for (i, fn_decl) in ir.functions.iter().enumerate() {
         fn_indices.insert(fn_decl.name.clone(), i as i32);
@@ -144,7 +143,6 @@ pub fn ir_to_bytecode(ir: &Module) -> BytecodeModule {
         let mut ctx = LowerCtx::new();
         ctx.fn_indices = fn_indices.clone();
 
-        // Register parameters as slots using their actual names
         for (j, param_name) in ir_fn.param_names.iter().enumerate() {
             ctx.var_slots.insert(param_name.clone(), j as i32);
         }
@@ -154,53 +152,38 @@ pub fn ir_to_bytecode(ir: &Module) -> BytecodeModule {
         let mut max_reg: i32 = -1;
         for ir_inst in &ir_fn.code {
             lower_inst(ir_inst, &mut ctx, &mut code);
-            // Track max register used
             let regs = match ir_inst.opcode {
-                // Writes dst only
                 Opcode::Constant | Opcode::Load | Opcode::Negate | Opcode::Not
                 | Opcode::ArrayLen | Opcode::StrLen | Opcode::DictNew | Opcode::DictLen
                 | Opcode::Closure | Opcode::GetUpvalue => vec![ir_inst.dst],
-                // Writes dst, reads src1 (object/array)
                 Opcode::ArrayGet | Opcode::GetField => {
                     vec![ir_inst.dst, ir_inst.src1]
                 }
-                // NewArray: writes dst, reads src1 (size register)
                 Opcode::NewArray => vec![ir_inst.dst, ir_inst.src1],
-                // Store / SetUpvalue: reads src1 (value)
                 Opcode::Store | Opcode::SetUpvalue => vec![ir_inst.src1],
-                // Binary / ArraySet: dst, src1, src2 all registers
                 Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::Div | Opcode::Mod
                 | Opcode::Equal | Opcode::NotEqual | Opcode::Less | Opcode::Greater
                 | Opcode::LessEqual | Opcode::GreaterEqual | Opcode::And | Opcode::Or
                 | Opcode::ArraySet => {
                     vec![ir_inst.dst, ir_inst.src1, ir_inst.src2]
                 }
-                // SetField: src1 (object), dst (value); imm is field index
                 Opcode::SetField => vec![ir_inst.src1, ir_inst.dst],
-                // Move: dst <- src1
                 Opcode::Move => vec![ir_inst.dst, ir_inst.src1],
-                // JumpIfFalse/JumpIfTrue: dst is the condition register
                 Opcode::JumpIfFalse | Opcode::JumpIfTrue => vec![ir_inst.dst],
-                // Call/CallNative/CallClosure: writes dst
                 Opcode::Call | Opcode::CallNative | Opcode::CallClosure => vec![ir_inst.dst],
-                // Print: reads src1
                 Opcode::Print => vec![ir_inst.src1],
-                // String ops
                 Opcode::StrCharAt | Opcode::StrContains | Opcode::StrIndexOf => {
                     vec![ir_inst.dst, ir_inst.src1, ir_inst.src2]
                 }
-                // StrSubstr: writes dst, reads all args
                 Opcode::StrSubstr => {
                     let mut regs = vec![ir_inst.dst];
                     regs.extend(ir_inst.args.iter());
                     regs
                 }
-                // Dict ops
                 Opcode::DictGet | Opcode::DictHas => {
                     vec![ir_inst.dst, ir_inst.src1, ir_inst.src2]
                 }
                 Opcode::DictSet => vec![ir_inst.src1, ir_inst.src2, ir_inst.dst],
-                // Return: may write dst
                 Opcode::Return => {
                     if ir_inst.dst >= 0 {
                         vec![ir_inst.dst]
