@@ -959,6 +959,7 @@ ir::Module lowerToIr(const ast::Module& module,
         lowerer.fn.localCount = decl.maxSlots > 0 ? decl.maxSlots : lowerer.fn.paramCount;
         if (decl.body) {
             int lastValue = lowerer.lowerBlock(*decl.body);
+            lowerer.fn.localCount = std::max(lowerer.fn.localCount, lowerer.nextRegister);
             int nilReg = lowerer.fresh();
             ir::Inst nilInst;
             nilInst.opcode = ir::Opcode::Constant;
