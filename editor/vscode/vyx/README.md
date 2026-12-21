@@ -26,10 +26,16 @@ None.
 
 ## Release Notes
 
+### 0.2.1
+
+- Snippet completion for `fn`, `let`, `const`, `if`, `else`, `while`, `for`, `do`, `try`, `struct`, `enum`, `import`, `return`, `print`, and `exit`
+- Smart typing: auto-closing pairs, smart semicolon on Enter, indentation rules, and comment continuation
+- Auto-trims spaces before `;` and collapses duplicate `;;` while typing
+- `[vyx]` editor defaults: tab size, auto-indent, format on type, and colorized bracket pairs
+
 ### 0.2.0
 
 - Diagnostics, completion, hover, document symbols, formatting, and run/build commands
-- Snippet completion and smart typing: auto-closing pairs, smart semicolon on Enter, indentation rules, and comment continuation
 
 ### 0.1.0
 
