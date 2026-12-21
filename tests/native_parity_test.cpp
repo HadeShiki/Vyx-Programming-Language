@@ -338,7 +338,7 @@ std::string forwardSlashes(const fs::path& path) {
 }
 
 std::string nativeMoreSource() {
-    const std::string existing = forwardSlashes(fs::path(VYX_SOURCE_DIR) / "runtime" / "os.c");
+    const std::string existing = forwardSlashes(fs::path(VYX_SOURCE_DIR) / "src" / "runtime" / "os.c");
     return "random_seed(12345);\n"
            "print(random_int(1, 100));\n"
            "print(random_int(1, 100));\n"
@@ -409,7 +409,7 @@ void runNativeParityConformanceTests() {
         return;
     }
 
-    const fs::path runtimeDir = fs::path(VYX_SOURCE_DIR) / "runtime";
+    const fs::path runtimeDir = fs::path(VYX_SOURCE_DIR) / "src" / "runtime";
     const fs::path casesDir = fs::path(VYX_SOURCE_DIR) / "tests" / "conformance" / "cases";
 
     std::vector<fs::path> cases;
@@ -463,7 +463,7 @@ void runNativeParityTests() {
         return;
     }
 
-    const fs::path runtimeDir = fs::path(VYX_SOURCE_DIR) / "runtime";
+    const fs::path runtimeDir = fs::path(VYX_SOURCE_DIR) / "src" / "runtime";
     const std::vector<std::string> sources = {kNativeMathSource, nativeMoreSource()};
 
     int failures = 0;
@@ -519,7 +519,7 @@ void runNativeModuleTest() {
     /* Write a batch file to avoid cmd.exe quoting pitfalls. */
     fs::path buildBat = tmp / "build.bat";
     std::string batCmd = "@echo off\r\n" + compiler + " -shared -O2 -x c -I\"" +
-        fs::path(VYX_SOURCE_DIR).string() + "/runtime/include\" \"" +
+        fs::path(VYX_SOURCE_DIR).string() + "/src/runtime/include\" \"" +
         moduleSrc.string() + "\" -o \"" + dllPath.string() + "\"\r\n";
     if (writeFile(buildBat, batCmd)) {
         buildOk = (std::system(buildBat.string().c_str()) == 0);
@@ -530,7 +530,7 @@ void runNativeModuleTest() {
 #else
     std::string buildCmd =
         "\"" + compiler + "\" -shared -fPIC -O2 -x c -I\"" +
-        fs::path(VYX_SOURCE_DIR).string() + "/runtime/include\" \"" +
+        fs::path(VYX_SOURCE_DIR).string() + "/src/runtime/include\" \"" +
         moduleSrc.string() + "\" -o \"" + dllPath.string() + "\"";
     buildOk = (std::system(buildCmd.c_str()) == 0);
 #endif

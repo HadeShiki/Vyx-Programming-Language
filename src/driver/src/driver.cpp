@@ -752,7 +752,7 @@ int runDriver(const std::vector<std::string>& args) {
         bat << "@echo off\n";
 
         /* Compile Vyx runtime sources with cl.exe. */
-        std::string rtDir = "runtime";
+        std::string rtDir = "src/runtime";
         std::string rtOsObj = exePath + "_rt_os.obj";
         bat << "\"" << clPath << "\" /c /O2 \"" << rtDir << "/os.c\" /Fo\"" << rtOsObj
             << "\" /Iruntime /I\"" << msvcInc << "\" /I\"" << ucrtInc << "\" /I\""

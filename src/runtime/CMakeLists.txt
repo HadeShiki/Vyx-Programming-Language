@@ -18,7 +18,7 @@ else()
     set(RUNTIME_RS_LIB_NAME libvyx_rt.a)
 endif()
 
-set(RUNTIME_RS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../runtime-rs)
+set(RUNTIME_RS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../runtime-rs)
 set(RUNTIME_RS_LIB ${CMAKE_CURRENT_BINARY_DIR}/${RUNTIME_RS_LIB_NAME})
 set(RUNTIME_RS_BUILT_LIB ${RUNTIME_RS_DIR}/target/release/${RUNTIME_RS_LIB_NAME})
 

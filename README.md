@@ -37,10 +37,12 @@ vyx repl
 
 ## Layout
 
-- `frontend/` lexer/parser/AST, `sema/` types/symbols/checking/module resolver, `ir/` Vyx IR + lowering + passes
-- `vm/` bytecode emitter, `.vxx` bundle, VM interpreter (register-based, GC), `llvm/` LLVM IR text emitter
-- `runtime/` C17 runtime (print, sleep, GC ABI, fs/math/time/random natives), `driver/` CLI, `support/` SourceBuffer/DiagnosticEngine
-- `stdlib/` Vyx standard library sources, `tests/` test suite, `examples/` sample programs, `embedding/` host API, `docs/` design documents, `docs/embedding.md` embedding guide
+- `src/main.cpp` CLI entry point
+- `src/frontend/` lexer/parser/AST, `src/sema/` types/symbols/checking/module resolver, `src/ir/` Vyx IR + lowering + passes
+- `src/vm/` bytecode emitter, `.vxx` bundle, VM interpreter (register-based, GC), `src/llvm/` LLVM IR text emitter
+- `src/runtime/` C17 runtime (print, sleep, GC ABI, fs/math/time/random natives), `src/driver/` CLI logic, `src/support/` SourceBuffer/DiagnosticEngine
+- `src/lsp/`, `src/dap/`, `src/embedding/` language server, debug adapter, host API
+- `stdlib/` Vyx standard library sources, `tests/` test suite, `examples/` sample programs, `compiler/` Rust compiler, `runtime-rs/` Rust runtime, `editor/` editor support, `docs/` design documents
 
 ## Features
 

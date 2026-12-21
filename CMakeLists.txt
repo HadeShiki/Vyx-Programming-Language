@@ -13,77 +13,77 @@ if(MSVC)
     add_compile_options(/permissive- /W4)
 endif()
 
-add_subdirectory(runtime)
+add_subdirectory(src/runtime)
 
 add_library(vyx-core
-    support/src/source.cpp
-    support/src/utf8.cpp
-    support/src/config.cpp
-    support/src/diagnostic.cpp
-    support/src/json.cpp
-    support/src/toml.cpp
-    support/src/version.cpp
-    frontend/src/token.cpp
-    frontend/src/lexer.cpp
-    frontend/src/parser.cpp
-    frontend/src/ast_printer.cpp
-    sema/src/type.cpp
-    sema/src/symbol_table.cpp
-    sema/src/semantic.cpp
-    sema/src/module_resolver.cpp
-    ir/src/ir_printer.cpp
-    ir/src/lowering.cpp
-    ir/src/passes.cpp
-    vm/src/bytecode_emitter.cpp
-    vm/src/vm.cpp
-    vm/src/gc.cpp
-    vm/src/validate.cpp
-    vm/src/disasm.cpp
-    vm/src/bundle.cpp
-    llvm/src/llvm_emitter.cpp
-    driver/src/driver.cpp
-    lsp/lsp.cpp
-    dap/dap.cpp
+    src/support/src/source.cpp
+    src/support/src/utf8.cpp
+    src/support/src/config.cpp
+    src/support/src/diagnostic.cpp
+    src/support/src/json.cpp
+    src/support/src/toml.cpp
+    src/support/src/version.cpp
+    src/frontend/src/token.cpp
+    src/frontend/src/lexer.cpp
+    src/frontend/src/parser.cpp
+    src/frontend/src/ast_printer.cpp
+    src/sema/src/type.cpp
+    src/sema/src/symbol_table.cpp
+    src/sema/src/semantic.cpp
+    src/sema/src/module_resolver.cpp
+    src/ir/src/ir_printer.cpp
+    src/ir/src/lowering.cpp
+    src/ir/src/passes.cpp
+    src/vm/src/bytecode_emitter.cpp
+    src/vm/src/vm.cpp
+    src/vm/src/gc.cpp
+    src/vm/src/validate.cpp
+    src/vm/src/disasm.cpp
+    src/vm/src/bundle.cpp
+    src/llvm/src/llvm_emitter.cpp
+    src/driver/src/driver.cpp
+    src/lsp/lsp.cpp
+    src/dap/dap.cpp
 )
 target_include_directories(vyx-core PUBLIC
-    support/include
-    frontend/include
-    sema/include
-    ir/include
-    vm/include
-    llvm/include
-    driver/include
-    runtime
-    runtime/include
-    lsp
-    dap
+    src/support/include
+    src/frontend/include
+    src/sema/include
+    src/ir/include
+    src/vm/include
+    src/llvm/include
+    src/driver/include
+    src/runtime
+    src/runtime/include
+    src/lsp
+    src/dap
 )
 target_compile_features(vyx-core PUBLIC cxx_std_20)
 target_compile_definitions(vyx-core PRIVATE "VYX_RT_LIB_DIR=$<TARGET_FILE_DIR:vyxrt>")
 add_library(vyx::core ALIAS vyx-core)
 
 add_library(vyx-embedding
-    embedding/src/embedding.cpp
+    src/embedding/src/embedding.cpp
 )
 target_include_directories(vyx-embedding PUBLIC
-    runtime/include
+    src/runtime/include
 )
 target_link_libraries(vyx-embedding PRIVATE vyx::core vyxrt)
 add_library(vyx::embedding ALIAS vyx-embedding)
 
 if(VYX_BUILD_TESTS)
-    add_executable(vyx-embed-test embedding/test_host.cpp)
+    add_executable(vyx-embed-test src/embedding/test_host.cpp)
     target_link_libraries(vyx-embed-test PRIVATE vyx::embedding)
     add_test(NAME vyx-embed-test COMMAND vyx-embed-test)
     set_tests_properties(vyx-embed-test PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
-    add_executable(vyx-embed-example embedding/example.c)
+    add_executable(vyx-embed-example src/embedding/example.c)
     target_link_libraries(vyx-embed-example PRIVATE vyx::embedding)
     add_test(NAME vyx-embed-example COMMAND vyx-embed-example)
     set_tests_properties(vyx-embed-example PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
 
-add_executable(vyx driver/src/main.cpp)
+add_executable(vyx src/main.cpp)
 target_link_libraries(vyx PRIVATE vyx::core vyxrt)
 if(WIN32)
     target_compile_definitions(vyx PRIVATE "VYX_RT_RS_LIB=\"${VYX_RT_RS_MSVC_LIB}\"")
