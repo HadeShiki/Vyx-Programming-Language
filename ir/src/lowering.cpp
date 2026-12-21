@@ -456,11 +456,9 @@ struct FunctionLowerer {
             if (call->callee == "len" && call->resolvedFunction < 0) {
                 int dst = fresh();
                 ir::Inst inst;
-                inst.opcode = call->resolvedFunction == -3
-                                  ? ir::Opcode::StrLen
-                                  : call->resolvedFunction == -4
-                                        ? ir::Opcode::DictLen
-                                        : ir::Opcode::ArrayLen;
+                if (call->resolvedFunction == -3) inst.opcode = ir::Opcode::StrLen;
+                else if (call->resolvedFunction == -4) inst.opcode = ir::Opcode::DictLen;
+                else inst.opcode = ir::Opcode::ArrayLen;
                 inst.dst = dst;
                 inst.src1 = args.empty() ? -1 : args[0];
                 emit(inst);

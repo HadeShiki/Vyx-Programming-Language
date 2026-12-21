@@ -144,6 +144,7 @@ if (dictIsEmpty(m)) { exit(1); }
 if (!dictIsEmpty(dict())) { exit(1); }
 if (len(dictValues(m)) != 2) { exit(1); }
 let merged = dictMerge(m, {"c": 3});
+if (len(merged) != 3) { exit(1); }
 if (dictLen(merged) != 3) { exit(1); }
 if (dictGetOr(merged, "c", 0) != 3) { exit(1); }
 

@@ -1,0 +1,32 @@
+fn buildDict() {
+    let d = dict();
+    d["a"] = 1;
+    d["b"] = 2;
+    return d;
+}
+
+fn passThrough(x) {
+    return x;
+}
+
+let built = buildDict();
+if (len(built) != 2) { exit(1); }
+if (len(passThrough(built)) != 2) { exit(1); }
+
+let literal = {"x": 10, "y": 20};
+if (len(literal) != 2) { exit(1); }
+if (len(passThrough(literal)) != 2) { exit(1); }
+
+let empty = passThrough(dict());
+if (len(empty) != 0) { exit(1); }
+
+let arr = passThrough([1, 2, 3]);
+if (len(arr) != 3) { exit(1); }
+
+let text = passThrough("สวัสดี");
+if (len(text) != 6) { exit(1); }
+
+let fromExpr = passThrough({"k": 1});
+if (len(fromExpr) != 1) { exit(1); }
+
+print("dict len ok");

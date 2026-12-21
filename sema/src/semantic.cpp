@@ -681,10 +681,12 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
                 call->resolvedFunction = -3;
             } else if (argType.kind == TypeKind::Dict) {
                 call->resolvedFunction = -4;
-            } else if (argType.kind == TypeKind::Array || argType.kind == TypeKind::Unknown) {
+            } else if (argType.kind == TypeKind::Array) {
                 call->resolvedFunction = -2;
+            } else if (argType.kind == TypeKind::Unknown) {
+                call->resolvedFunction = -5;
             } else {
-                diagnostics_.error(call->arguments[0]->location, "len expects an array or string");
+                diagnostics_.error(call->arguments[0]->location, "len expects an array, string, or dict");
                 call->resolvedFunction = -2;
             }
             return Type{TypeKind::Int, "i64"};

@@ -1,0 +1,56 @@
+import "string.vyx";
+
+if (upper("abc") != "ABC") { exit(1); }
+if (lower("ABC") != "abc") { exit(1); }
+if (upper("abcสวัสดี") != "ABCสวัสดี") { exit(1); }
+if (lower("ABCสวัสดี") != "abcสวัสดี") { exit(1); }
+if (upper("abc名前") != "ABC名前") { exit(1); }
+
+if (trim("  สวัสดี  ") != "สวัสดี") { exit(1); }
+if (strTrimLeft("\tกขค  ") != "กขค  ") { exit(1); }
+if (strTrimRight("  กขค\n") != "  กขค") { exit(1); }
+if (!strIsEmpty("") || strIsEmpty("ก")) { exit(1); }
+
+if (!strStartsWith("สวัสดีโลก", "สวัสดี")) { exit(1); }
+if (strStartsWith("สวัสดีโลก", "โลก")) { exit(1); }
+if (!strEndsWith("สวัสดีโลก", "โลก")) { exit(1); }
+if (strEndsWith("สวัสดีโลก", "สวัสดี")) { exit(1); }
+
+if (strReverse("กขคง") != "งคขก") { exit(1); }
+if (strReverse("a😀b") != "b😀a") { exit(1); }
+if (strCount("สวัสดีสวัสดี", "สวัสดี") != 2) { exit(1); }
+if (strCount("กขคกขค", "กข") != 2) { exit(1); }
+if (strCount("a--b--c", "--") != 2) { exit(1); }
+
+if (replace("a-b-c", "-", "::") != "a::b::c") { exit(1); }
+if (replace("ก-ข-ค", "-", " และ ") != "ก และ ข และ ค") { exit(1); }
+if (replace("สวัสดี|โลก", "|", "/") != "สวัสดี/โลก") { exit(1); }
+if (replace("名前=太郎", "=", " => ") != "名前 => 太郎") { exit(1); }
+if (replace("aaa", "aa", "b") != "ba") { exit(1); }
+if (replace("abc", "x", "y") != "abc") { exit(1); }
+if (replace("abc", "", "x") != "abc") { exit(1); }
+
+let a = strSplit("a::b::c", "::");
+if (len(a) != 3 || a[0] != "a" || a[1] != "b" || a[2] != "c") { exit(1); }
+let b = strSplit("a->b->c->", "->");
+if (len(b) != 4 || b[0] != "a" || b[2] != "c" || b[3] != "") { exit(1); }
+let c = strSplit("::x::y", "::");
+if (len(c) != 3 || c[0] != "" || c[1] != "x" || c[2] != "y") { exit(1); }
+let d = strSplit("สวัสดี|โลก|Vyx", "|");
+if (len(d) != 3 || d[0] != "สวัสดี" || d[1] != "โลก" || d[2] != "Vyx") { exit(1); }
+let e = strSplit("ก-->ข-->ค", "-->");
+if (len(e) != 3 || e[0] != "ก" || e[1] != "ข" || e[2] != "ค") { exit(1); }
+let f = strSplit("a🙂b🙂c", "🙂");
+if (len(f) != 3 || f[0] != "a" || f[1] != "b" || f[2] != "c") { exit(1); }
+let g = strSplit("สวัสดี", "||");
+if (len(g) != 1 || g[0] != "สวัสดี") { exit(1); }
+let h = strSplit("ไม่--มี--ตัวคั่น", "--");
+if (len(h) != 3 || h[0] != "ไม่" || h[1] != "มี" || h[2] != "ตัวคั่น") { exit(1); }
+let i = strSplit("กขค", "");
+if (len(i) != 1 || i[0] != "กขค") { exit(1); }
+
+if (strPadLeft("7", 3, "0") != "007") { exit(1); }
+if (strPadRight("7", 3, "0") != "700") { exit(1); }
+if (strCapitalize("สวัสดี") != "สวัสดี") { exit(1); }
+
+print("string stdlib ok");

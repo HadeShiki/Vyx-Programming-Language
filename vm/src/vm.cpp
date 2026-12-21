@@ -1079,6 +1079,11 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
                 regAtUnchecked(frame, inst.a) = utf8Count(std::get<std::string>(container));
                 break;
             }
+            if (std::holds_alternative<ir::DictValue>(container)) {
+                regAtUnchecked(frame, inst.a) =
+                    static_cast<std::int64_t>(std::get<ir::DictValue>(container).entries.size());
+                break;
+            }
             if (!std::holds_alternative<ir::ArrayValue>(container)) {
                 return runtimeError("length of a non-array value");
             }
