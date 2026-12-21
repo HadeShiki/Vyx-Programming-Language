@@ -51,4 +51,14 @@ std::optional<int> SymbolTable::lookupDepth(const std::string& name) const {
     return std::nullopt;
 }
 
+void SymbolTable::setSlot(const std::string& name, int slot) {
+    for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it) {
+        auto found = it->find(name);
+        if (found != it->end()) {
+            found->second.slot = slot;
+            return;
+        }
+    }
+}
+
 }

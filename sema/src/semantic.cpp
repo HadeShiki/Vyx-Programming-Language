@@ -453,6 +453,9 @@ Type SemanticAnalyzer::analyzeFnExpr(ast::FnExpr& fn, SymbolTable& table) {
         Type paramType = declaredType(parameter.annotation, parameter.location);
         table.declare(parameter.name, paramType, parameter.location, false);
     }
+    for (std::size_t i = 0; i < fn.parameters.size(); ++i) {
+        table.setSlot(fn.parameters[i].name, static_cast<int>(i));
+    }
     if (fn.body) analyzeBlock(*fn.body, table, true, false);
     table.popScope();
     fnStack_.pop_back();

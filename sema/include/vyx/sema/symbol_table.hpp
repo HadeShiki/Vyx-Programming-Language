@@ -30,6 +30,7 @@ public:
     std::optional<int> lookupDepth(const std::string& name) const;
     int nextSlot() const { return nextSlot_; }
     int maxSlots() const { return maxSlots_; }
+    void setSlot(const std::string& name, int slot);
 
 private:
     bool visibleInCurrentScope(const std::string& name) const;
