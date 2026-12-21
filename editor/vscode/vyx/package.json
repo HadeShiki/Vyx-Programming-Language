@@ -1,7 +1,7 @@
 {
   "name": "vyx",
   "displayName": "Vyx",
-  "description": "Language support for the Vyx programming language: diagnostics, completion, hover, symbols, formatting, and run/build tasks.",
+  "description": "Language support for the Vyx programming language: diagnostics, snippet completion, auto-closing pairs, smart semicolons, hover, symbols, formatting, and run/build tasks.",
   "version": "0.2.0",
   "publisher": "vyx",
   "engines": { "vscode": "^1.80.0" },
@@ -9,6 +9,23 @@
   "activationEvents": ["onLanguage:vyx", "onCommand:vyx.runFile", "onCommand:vyx.checkFile", "onCommand:vyx.formatFile"],
   "main": "./out/extension.js",
   "contributes": {
+    "configurationDefaults": {
+      "[vyx]": {
+        "editor.tabSize": 4,
+        "editor.insertSpaces": true,
+        "editor.autoIndent": "full",
+        "editor.autoClosingBrackets": "languageDefined",
+        "editor.autoClosingQuotes": "languageDefined",
+        "editor.autoSurround": "languageDefined",
+        "editor.formatOnType": true,
+        "editor.suggestOnTriggerCharacters": true,
+        "editor.language.colorizedBracketPairs": [
+          ["(", ")"],
+          ["[", "]"],
+          ["{", "}"]
+        ]
+      }
+    },
     "languages": [
       {
         "id": "vyx",

@@ -24,11 +24,14 @@ const BUILTIN_DOCS: Record<string, string> = {
     dictKeys: "Return the keys of a dictionary as an array.",
     map: "Apply a function to each element of an array.",
     filter: "Keep elements of an array that satisfy a predicate.",
-    reduce: "Reduce an array to a single value."
+    reduce: "Reduce an array to a single value.",
+    every: "Return true when every element satisfies a predicate.",
+    some: "Return true when at least one element satisfies a predicate."
 };
 
 const KEYWORD_DOCS: Record<string, string> = {
     let: "Declare a block-scoped variable.",
+    const: "Declare an immutable block-scoped variable.",
     fn: "Declare a function or function expression.",
     import: "Import a module by path.",
     return: "Return from a function.",

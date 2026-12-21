@@ -5,6 +5,7 @@ import { VyxCompletionProvider } from "./completion";
 import { VyxHoverProvider } from "./hover";
 import { VyxDocumentSymbolProvider } from "./symbols";
 import { VyxDocumentFormatProvider } from "./format";
+import { VyxEditingProvider } from "./editing";
 
 export function activate(context: vscode.ExtensionContext): void {
     const bin = vscode.workspace.getConfiguration("vyx").get<string>("bin", "vyx");
@@ -27,6 +28,11 @@ export function activate(context: vscode.ExtensionContext): void {
     const format = vscode.languages.registerDocumentFormattingEditProvider(
         { language: "vyx", scheme: "file" },
         new VyxDocumentFormatProvider(client)
+    );
+    const editing = vscode.languages.registerOnTypeFormattingEditProvider(
+        { language: "vyx", scheme: "file" },
+        new VyxEditingProvider(),
+        ";"
     );
 
     const runFile = vscode.commands.registerCommand("vyx.runFile", async () => {
@@ -70,6 +76,7 @@ export function activate(context: vscode.ExtensionContext): void {
         hover,
         symbols,
         format,
+        editing,
         runFile,
         checkFile,
         fmtFile

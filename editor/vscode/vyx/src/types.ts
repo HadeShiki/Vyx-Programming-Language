@@ -119,10 +119,13 @@ export type VyxBuiltin =
   | "dictKeys"
   | "map"
   | "filter"
-  | "reduce";
+  | "reduce"
+  | "every"
+  | "some";
 
 export const VYX_KEYWORDS: readonly string[] = [
     "let",
+    "const",
     "fn",
     "import",
     "return",

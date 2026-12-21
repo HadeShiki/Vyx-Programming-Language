@@ -3,9 +3,14 @@
 ## Features
 
 - Syntax highlighting for `.vyx` files (TextMate grammar)
-- Bracket matching and auto-closing for `()[]{}`
-- Auto-indentation on `{`, `}`, `;`
-- Command: **Vyx: Run Current File** (opens a terminal and runs `vyx run <file>`)
+- Auto-closing pairs for `()`, `[]`, `{}`, and `""`, with wrap-selection support
+- Smart Enter: auto-inserts the missing `;` after a complete statement, indents inside `{ }`, `( )`, `[ ]`, and continues `//` comments
+- Auto-trims spaces before `;` and collapses duplicate `;;` while typing
+- Snippet completion for `fn`, `let`, `const`, `if`, `else`, `while`, `for`, `do`, `try`, `struct`, `enum`, `import`, `return`, `print`, and `exit`
+- Colorized bracket pairs, bracket matching, and region folding markers
+- Commands: **Vyx: Run Current File**, **Vyx: Check Current File**, **Vyx: Format Current File**
+- Hover documentation for keywords and builtins
+- Diagnostics on save and document symbols for functions
 
 ## Requirements
 
@@ -13,13 +18,18 @@
 
 ## Extension Settings
 
-This extension does not contribute any settings yet.
+- `vyx.bin`: Path or name of the `vyx` CLI binary (default: `vyx`).
 
 ## Known Issues
 
 None.
 
 ## Release Notes
+
+### 0.2.0
+
+- Diagnostics, completion, hover, document symbols, formatting, and run/build commands
+- Snippet completion and smart typing: auto-closing pairs, smart semicolon on Enter, indentation rules, and comment continuation
 
 ### 0.1.0
 
