@@ -55,13 +55,11 @@ target_include_directories(vyx-core PUBLIC
     src/vm/include
     src/llvm/include
     src/driver/include
-    src/runtime
     src/runtime/include
     src/lsp
     src/dap
 )
 target_compile_features(vyx-core PUBLIC cxx_std_20)
-target_compile_definitions(vyx-core PRIVATE "VYX_RT_LIB_DIR=$<TARGET_FILE_DIR:vyxrt>")
 add_library(vyx::core ALIAS vyx-core)
 
 find_program(OCAMLOPT_EXECUTABLE ocamlopt)
@@ -98,9 +96,6 @@ endif()
 
 add_executable(vyx src/main.cpp)
 target_link_libraries(vyx PRIVATE vyx::core vyxrt)
-if(WIN32)
-    target_compile_definitions(vyx PRIVATE "VYX_RT_RS_LIB=\"${VYX_RT_RS_MSVC_LIB}\"")
-endif()
 
 if(VYX_BACKEND_LLVM)
     find_package(LLVM CONFIG QUIET)
@@ -131,9 +126,7 @@ if(VYX_BUILD_TESTS)
     target_link_libraries(vyx-tests PRIVATE vyx::core vyxrt)
     target_compile_definitions(vyx-tests PRIVATE
         VYX_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
-        VYX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
-        "VYX_RT_LIB_NAME=\"${VYX_RT_RS_LIB_NAME}\""
-        "VYX_RT_LIB_DIR=$<TARGET_FILE_DIR:vyxrt>")
+        VYX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME vyx-tests COMMAND vyx-tests)
     set_tests_properties(vyx-tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME hello-vm COMMAND vyx run ${CMAKE_CURRENT_SOURCE_DIR}/examples/hello.vyx)

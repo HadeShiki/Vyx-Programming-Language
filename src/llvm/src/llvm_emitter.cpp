@@ -272,8 +272,9 @@ ModuleTypes inferTypes(const ir::Module& module) {
                     inferred = Ty::Arr;
                     break;
                 case ir::Opcode::DictNew:
-                case ir::Opcode::DictSet:
                     inferred = Ty::Dict;
+                    break;
+                case ir::Opcode::DictSet:
                     break;
                 case ir::Opcode::DictKeys:
                     inferred = Ty::Arr;
@@ -1636,7 +1637,7 @@ std::string emitLlvmIr(const ir::Module& module) {
     std::ostringstream out;
     out << "; Vyx -> LLVM IR\n";
     out << "; scalar types: i64 / double / bool(i64) / string(ptr)\n";
-    out << "; runtime: vyxrt (runtime/os.c)\n\n";
+    out << "; runtime: vyxrt (runtime/src/os.c)\n\n";
 
     out << "declare void @vyxrt_print_int(i64)\n";
     out << "declare void @vyxrt_print_double(double)\n";

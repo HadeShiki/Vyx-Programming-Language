@@ -31,19 +31,8 @@
 #include <variant>
 #include <vector>
 
-#ifndef VYX_RT_RS_LIB
-#define VYX_RT_RS_LIB "runtime-rs/target/release/vyx_rt.lib"
-#endif
-
 namespace vyx {
 namespace {
-
-#ifndef VYX_RT_LIB_DIR
-#define VYX_RT_LIB_DIR "."
-#endif
-#define VYX_STRINGIZE_INNER(x) #x
-#define VYX_STRINGIZE(x) VYX_STRINGIZE_INNER(x)
-#define VYX_RT_LIB_DIR_STR VYX_STRINGIZE(VYX_RT_LIB_DIR)
 
 void printUsage() {
     std::cout << "vyx " << kVersion << '\n'
@@ -781,20 +770,23 @@ int runDriver(const std::vector<std::string>& args) {
 
         /* Compile Vyx runtime sources with cl.exe. */
         std::string rtDir = "src/runtime";
-        std::string rtOsObj = exePath + "_rt_os.obj";
-        bat << "\"" << clPath << "\" /c /O2 \"" << rtDir << "/os.c\" /Fo\"" << rtOsObj
-            << "\" /Iruntime /I\"" << msvcInc << "\" /I\"" << ucrtInc << "\" /I\""
-            << sharedInc << "\" /I\"" << umInc << "\" /EHsc\n";
-        std::string rtHelpersObj = exePath + "_rt_helpers.obj";
-        bat << "\"" << clPath << "\" /c /O2 \"" << rtDir << "/llvm_helpers.cpp\" /Fo\""
-            << rtHelpersObj << "\" /Iruntime /I\"" << msvcInc << "\" /I\"" << ucrtInc
-            << "\" /I\"" << sharedInc << "\" /I\"" << umInc << "\" /EHsc\n";
+        std::string rtInclude = rtDir + "/include";
+        std::vector<std::pair<std::string, std::string>> rtSources = {
+            {"os.c", exePath + "_rt_os.obj"},
+            {"runtime.c", exePath + "_rt_runtime.obj"},
+            {"llvm_helpers.c", exePath + "_rt_helpers.obj"},
+        };
+        for (const auto& [name, obj] : rtSources) {
+            bat << "\"" << clPath << "\" /c /O2 /TC /std:c17 \"" << rtDir << "/src/" << name << "\" /Fo\""
+                << obj << "\" /I\"" << rtInclude << "\" /I\"" << msvcInc << "\" /I\""
+                << ucrtInc << "\" /I\"" << sharedInc << "\" /I\"" << umInc << "\"\n";
+        }
 
         /* Link everything into a native executable with link.exe. */
-        bat << "\"" << linkPath << "\" /OUT:\"" << exePath << "\" \"" << objPath << "\" \""
-            << rtOsObj << "\" \"" << rtHelpersObj << "\" \"" << VYX_RT_RS_LIB << "\" /LIBPATH:\""
-            << msvcLib << "\" /LIBPATH:\"" << ucrtLib << "\" /LIBPATH:\"" << umLib
-            << "\" libcmt.lib kernel32.lib user32.lib advapi32.lib\n";
+        bat << "\"" << linkPath << "\" /OUT:\"" << exePath << "\" \"" << objPath << "\"";
+        for (const auto& entry : rtSources) bat << " \"" << entry.second << "\"";
+        bat << " /LIBPATH:\"" << msvcLib << "\" /LIBPATH:\"" << ucrtLib << "\" /LIBPATH:\""
+            << umLib << "\" libcmt.lib kernel32.lib user32.lib advapi32.lib\n";
         bat.close();
 
         /* Execute the batch file. */

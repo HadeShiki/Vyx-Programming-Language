@@ -1,16 +1,17 @@
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
+#include <stddef.h>
+#include <stdint.h>
 
-namespace vyx::generated {
+enum {
+    kChunkSize = 49152,
+    kClassCount = 16,
+    kLargeClass = 16,
+    kMaxSmallSize = 4096
+};
 
-inline constexpr std::size_t kChunkSize = 49152;
-inline constexpr std::size_t kClassCount = 16;
-inline constexpr std::uint8_t kLargeClass = 16;
-inline constexpr std::size_t kMaxSmallSize = 4096;
-inline constexpr std::size_t kBlockSizes[] = {16, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096};
-inline constexpr std::uint8_t kSizeClassLookup[4097] = {
+static const size_t kBlockSizes[17] = {16, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096, 0};
+static const uint8_t kSizeClassLookup[4097] = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
@@ -269,5 +270,3 @@ inline constexpr std::uint8_t kSizeClassLookup[4097] = {
     15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
     15
 };
-
-}

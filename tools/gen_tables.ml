@@ -37,24 +37,24 @@ let gc_layout_header () =
   Printf.sprintf
     {|#pragma once
 
-#include <cstddef>
-#include <cstdint>
+#include <stddef.h>
+#include <stdint.h>
 
-namespace vyx::generated {
-
-inline constexpr std::size_t kChunkSize = %d;
-inline constexpr std::size_t kClassCount = %d;
-inline constexpr std::uint8_t kLargeClass = %d;
-inline constexpr std::size_t kMaxSmallSize = %d;
-inline constexpr std::size_t kBlockSizes[] = {%s};
-inline constexpr std::uint8_t kSizeClassLookup[%d] = {
-    %s
+enum {
+    kChunkSize = %d,
+    kClassCount = %d,
+    kLargeClass = %d,
+    kMaxSmallSize = %d
 };
 
-}
+static const size_t kBlockSizes[%d] = {%s};
+static const uint8_t kSizeClassLookup[%d] = {
+    %s
+};
 |}
     chunk_size (List.length block_sizes) (List.length block_sizes) max_small
-    (String.concat ", " (List.map string_of_int block_sizes))
+    (List.length block_sizes + 1)
+    (String.concat ", " (List.map string_of_int block_sizes) ^ ", 0")
     (max_small + 1) (string_of_class_table ())
 
 let ir_opcodes =
@@ -116,5 +116,5 @@ inline constexpr const char* kVmOpcodeNames[] = {
 
 let () =
   let root = if Array.length Sys.argv > 1 then Sys.argv.(1) else "." in
-  write_file (Filename.concat root "src/runtime/gc_layout.generated.hpp") (gc_layout_header ());
+  write_file (Filename.concat root "src/runtime/src/gc_layout.generated.h") (gc_layout_header ());
   write_file (Filename.concat root "src/vm/include/vyx/vm/opcode_names.generated.hpp") (opcode_names_header ())

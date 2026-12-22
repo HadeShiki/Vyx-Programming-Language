@@ -217,23 +217,6 @@ bool runProcessCapture(const std::string& program, const std::vector<std::string
 }
 #endif
 
-#ifndef VYX_STRINGIZE_
-#define VYX_STRINGIZE_(x) #x
-#endif
-#ifndef VYX_STRINGIZE
-#define VYX_STRINGIZE(x) VYX_STRINGIZE_(x)
-#endif
-#ifndef VYX_RT_LIB_DIR
-#define VYX_RT_LIB_DIR "."
-#endif
-#ifndef VYX_RT_LIB_NAME
-#define VYX_RT_LIB_NAME "libvyx_rt.a"
-#endif
-
-static std::string rtLibPath() {
-    return std::string(VYX_STRINGIZE(VYX_RT_LIB_DIR)) + "/" + VYX_RT_LIB_NAME;
-}
-
 bool buildAndRunNative(const std::string& ir, const std::string& compiler,
                        const fs::path& runtimeDir, std::string& output, std::string& error) {
     fs::path tmp = fs::temp_directory_path() /
@@ -247,8 +230,11 @@ bool buildAndRunNative(const std::string& ir, const std::string& compiler,
 
 #ifdef _WIN32
     const std::vector<std::string> linkArgs = {
-        ll.string(), (runtimeDir / "os.c").string(),
-        (runtimeDir / "llvm_helpers.cpp").string(), rtLibPath(), "-static", "-o", exe.string()};
+        ll.string(), "-x", "c", "-I" + (runtimeDir / "include").string(),
+        (runtimeDir / "src" / "os.c").string(),
+        (runtimeDir / "src" / "runtime.c").string(),
+        (runtimeDir / "src" / "llvm_helpers.c").string(),
+        "-static", "-o", exe.string()};
     if (runProcessNoShell(compiler, linkArgs, buildLog.string()) != 0) {
         error = "native build failed: " + readFile(buildLog);
         fs::remove_all(tmp);
@@ -260,9 +246,11 @@ bool buildAndRunNative(const std::string& ir, const std::string& compiler,
         return false;
     }
 #else
-    std::string cmd = "\"" + compiler + "\" \"" + ll.string() + "\" \"" +
-                      (runtimeDir / "os.c").string() + "\" \"" +
-                      (runtimeDir / "llvm_helpers.cpp").string() +
+    std::string cmd = "\"" + compiler + "\" \"" + ll.string() + "\" -x c -I\"" +
+                      (runtimeDir / "include").string() + "\" \"" +
+                      (runtimeDir / "src" / "os.c").string() + "\" \"" +
+                      (runtimeDir / "src" / "runtime.c").string() + "\" \"" +
+                      (runtimeDir / "src" / "llvm_helpers.c").string() +
                       "\" -static -o \"" + exe.string() + "\" 2> \"" + buildLog.string() + "\"";
     if (std::system(cmd.c_str()) != 0) {
         error = "native build failed: " + readFile(buildLog);
@@ -331,6 +319,16 @@ const char* kNativeMathSource =
     "print(math_floor(3.7));\n"
     "print(math_ceil(3.2));\n";
 
+const char* kNativeDictSource =
+    "let d = {\"x\": 7, \"y\": 2};\n"
+    "print(d);\n"
+    "print(d[\"x\"]);\n"
+    "d[\"z\"] = 9;\n"
+    "print(d);\n"
+    "print(len(d));\n"
+    "let m = {1: 10, 2: 20};\n"
+    "print(m[2]);\n";
+
 std::string forwardSlashes(const fs::path& path) {
     std::string text = path.string();
     for (char& c : text) if (c == '\\') c = '/';
@@ -338,7 +336,7 @@ std::string forwardSlashes(const fs::path& path) {
 }
 
 std::string nativeMoreSource() {
-    const std::string existing = forwardSlashes(fs::path(VYX_SOURCE_DIR) / "src" / "runtime" / "os.c");
+    const std::string existing = forwardSlashes(fs::path(VYX_SOURCE_DIR) / "src" / "runtime" / "src" / "os.c");
     return "random_seed(12345);\n"
            "print(random_int(1, 100));\n"
            "print(random_int(1, 100));\n"
@@ -464,7 +462,8 @@ void runNativeParityTests() {
     }
 
     const fs::path runtimeDir = fs::path(VYX_SOURCE_DIR) / "src" / "runtime";
-    const std::vector<std::string> sources = {kNativeMathSource, nativeMoreSource()};
+    const std::vector<std::string> sources = {kNativeMathSource, nativeMoreSource(),
+                                               kNativeDictSource};
 
     int failures = 0;
     for (const auto& source : sources) {
