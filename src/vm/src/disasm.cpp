@@ -1,7 +1,9 @@
 #include "vyx/vm/disasm.hpp"
+#include "vyx/vm/opcode_names.generated.hpp"
 
 #include <algorithm>
 #include <cstdint>
+#include <cstddef>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -9,71 +11,10 @@
 namespace vyx::vm {
 namespace {
 const char* opName(Op op) {
-    switch (op) {
-    case Op::PushConst: return "const";
-    case Op::PushReg: return "push";
-    case Op::LoadLocal: return "load";
-    case Op::StoreLocal: return "store";
-    case Op::Add: return "add";
-    case Op::Sub: return "sub";
-    case Op::Mul: return "mul";
-    case Op::Div: return "div";
-    case Op::Mod: return "mod";
-    case Op::Negate: return "neg";
-    case Op::Not: return "not";
-    case Op::Equal: return "eq";
-    case Op::NotEqual: return "ne";
-    case Op::Less: return "lt";
-    case Op::Greater: return "gt";
-    case Op::LessEqual: return "le";
-    case Op::GreaterEqual: return "ge";
-    case Op::And: return "and";
-    case Op::Or: return "or";
-    case Op::NewArray: return "newarr";
-    case Op::ArrayGet: return "aget";
-    case Op::ArraySet: return "aset";
-    case Op::ArrayLen: return "alen";
-    case Op::GetField: return "getf";
-    case Op::SetField: return "setf";
-    case Op::Jump: return "jmp";
-    case Op::JumpIfFalse: return "jf";
-    case Op::JumpIfTrue: return "jt";
-    case Op::Call: return "call";
-    case Op::Print: return "print";
-    case Op::Return: return "ret";
-    case Op::Halt: return "halt";
-    case Op::ReadLine: return "readline";
-    case Op::ReadInt: return "readint";
-    case Op::ReadDouble: return "readdouble";
-    case Op::StrLen: return "strlen";
-    case Op::StrCharAt: return "strcharat";
-    case Op::StrSubstr: return "strsubstr";
-    case Op::StrContains: return "strcontains";
-    case Op::StrIndexOf: return "strindexof";
-    case Op::StrSplit: return "strsplit";
-    case Op::ArraySlice: return "aslice";
-    case Op::Move: return "move";
-    case Op::DictNew: return "dictnew";
-    case Op::DictGet: return "dictget";
-    case Op::DictSet: return "dictset";
-    case Op::DictHas: return "dicthas";
-    case Op::DictLen: return "dictlen";
-    case Op::DictKeys: return "dictkeys";
-    case Op::PushHandler: return "pushhandler";
-    case Op::PopHandler: return "pophandler";
-    case Op::LoadError: return "loaderror";
-    case Op::ExitCall: return "exit";
-    case Op::ReadFile: return "readfile";
-    case Op::WriteFile: return "writefile";
-    case Op::Closure: return "closure";
-    case Op::GetUpvalue: return "getupvalue";
-    case Op::SetUpvalue: return "setupvalue";
-    case Op::CloseUpvalue: return "closeupvalue";
-    case Op::CallClosure: return "callclosure";
-    case Op::CallNative: return "callnative";
-    case Op::Breakpoint: return "breakpoint";
-}
-    return "?";
+    const auto code = static_cast<std::size_t>(static_cast<std::uint8_t>(op));
+    constexpr std::size_t count = sizeof(vyx::generated::kVmOpcodeNames) /
+                                  sizeof(vyx::generated::kVmOpcodeNames[0]);
+    return code < count ? vyx::generated::kVmOpcodeNames[code] : "?";
 }
 
 std::string quote(const std::string& text) {

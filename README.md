@@ -39,10 +39,12 @@ vyx repl
 
 - `src/main.cpp` CLI entry point
 - `src/frontend/` lexer/parser/AST, `src/sema/` types/symbols/checking/module resolver, `src/ir/` Vyx IR + lowering + passes
-- `src/vm/` bytecode emitter, `.vxx` bundle, VM interpreter (register-based, GC), `src/llvm/` LLVM IR text emitter
-- `src/runtime/` C17 runtime (print, sleep, GC ABI, fs/math/time/random natives), `src/driver/` CLI logic, `src/support/` SourceBuffer/DiagnosticEngine
+- `src/vm/` bytecode emitter, `.vxx` bundle, VM interpreter (register-based), `src/llvm/` LLVM IR text emitter
+- `src/runtime/` C/C++ runtime (GC, D3D11 gfx, print, sleep, fs/math/time/random natives), `src/arch/` x86-64 assembly kernels
+- `src/driver/` CLI logic, `src/support/` SourceBuffer/DiagnosticEngine
 - `src/lsp/`, `src/dap/`, `src/embedding/` language server, debug adapter, host API
-- `stdlib/` Vyx standard library sources, `tests/` test suite, `examples/` sample programs, `compiler/` Rust compiler, `runtime-rs/` Rust runtime, `editor/` editor support, `docs/` design documents
+- `stdlib/` Vyx standard library sources, `tests/` test suite, `examples/` sample programs, `benchmarks/` VM/GC benchmarks, `tools/` OCaml code generator
+- `compiler/` Rust compiler, `runtime-rs/` Rust runtime, `editor/` editor support, `docs/` design documents
 
 ## Features
 

@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.28)
 project(vyx VERSION 0.1.0 LANGUAGES CXX C)
+if(NOT MSVC)
+    enable_language(ASM)
+endif()
 
 option(VYX_BACKEND_LLVM "Build LLVM IR emitter backend" OFF)
 option(VYX_BUILD_TESTS "Build tests" ON)
@@ -36,7 +39,6 @@ add_library(vyx-core
     src/ir/src/passes.cpp
     src/vm/src/bytecode_emitter.cpp
     src/vm/src/vm.cpp
-    src/vm/src/gc.cpp
     src/vm/src/validate.cpp
     src/vm/src/disasm.cpp
     src/vm/src/bundle.cpp
@@ -61,6 +63,17 @@ target_include_directories(vyx-core PUBLIC
 target_compile_features(vyx-core PUBLIC cxx_std_20)
 target_compile_definitions(vyx-core PRIVATE "VYX_RT_LIB_DIR=$<TARGET_FILE_DIR:vyxrt>")
 add_library(vyx::core ALIAS vyx-core)
+
+find_program(OCAMLOPT_EXECUTABLE ocamlopt)
+if(OCAMLOPT_EXECUTABLE)
+    add_custom_target(vyx-codegen
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/codegen
+        COMMAND ${OCAMLOPT_EXECUTABLE} -o ${CMAKE_BINARY_DIR}/codegen/gen_tables ${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_tables.ml
+        COMMAND ${CMAKE_BINARY_DIR}/codegen/gen_tables ${CMAKE_CURRENT_SOURCE_DIR}
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        COMMENT "Regenerating Vyx GC layout and opcode tables with OCaml"
+        VERBATIM)
+endif()
 
 add_library(vyx-embedding
     src/embedding/src/embedding.cpp

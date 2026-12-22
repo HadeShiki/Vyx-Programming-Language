@@ -42,10 +42,15 @@ set(VYX_RT_RS_LIB_NAME ${RUNTIME_RS_LIB_NAME} PARENT_SCOPE)
 add_library(vyxrt STATIC
     alloc.c
     os.c
+    gc.cpp
     llvm_helpers.cpp
     gfx_d3d11.cpp
 )
-target_include_directories(vyxrt PUBLIC .)
+target_include_directories(vyxrt PUBLIC . include)
+if(NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    target_sources(vyxrt PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../arch/x86_64/vyx_kernels.S)
+    target_compile_definitions(vyxrt PRIVATE VYX_X86_64_ASM)
+endif()
 add_dependencies(vyxrt vyx_rt_build)
 target_link_libraries(vyxrt PRIVATE ${RUNTIME_RS_LIB})
 if(WIN32)

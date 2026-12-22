@@ -1,37 +1,44 @@
 #include "vyx/gc.h"
+#include "gc_layout.generated.hpp"
 
 #include <cstdint>
 #include <cstdlib>
 #include <new>
 #include <vector>
 
+#if defined(VYX_X86_64_ASM)
+extern "C" void* vyx_build_freelist(void* chunk, std::size_t block_size, std::size_t count);
+#endif
+
 namespace {
 
-constexpr std::size_t kChunkSize = 64 * 1024;
-constexpr std::size_t kMinBlockSize = 16;
-constexpr std::size_t kClassCount = 9;
-constexpr std::uint8_t kLargeClass = static_cast<std::uint8_t>(kClassCount);
+using namespace vyx::generated;
 
 struct FreeBlock {
     FreeBlock* next = nullptr;
 };
 
-struct Slot {
-    VyxGCType type = VYX_GC_TYPE_NONE;
-    std::uint32_t generation = 1;
-    bool marked = false;
-    std::uint8_t sizeClass = 0;
-    std::uint32_t size = 0;
-    void* payload = nullptr;
-    VyxGCFinalizer finalizer = nullptr;
+union SlotData {
+    void* payload;
+    std::size_t nextFree;
+    SlotData() : payload(nullptr) {}
 };
+
+struct Slot {
+    SlotData data;
+    VyxGCFinalizer finalizer = nullptr;
+    std::uint32_t meta = 0;
+    std::uint32_t size = 0;
+};
+
+static_assert(sizeof(Slot) == 24);
 
 struct GCImpl {
     std::vector<Slot> slots;
-    std::vector<std::size_t> freeSlots;
     FreeBlock* classFree[kClassCount]{};
     std::vector<void*> chunks;
     VyxGCFinalizer finalizers[256]{};
+    std::size_t freeHead = 0;
     std::size_t allocated_bytes = 0;
     std::size_t reserved_bytes = 0;
     std::size_t live_count = 0;
@@ -40,6 +47,46 @@ struct GCImpl {
 constexpr std::uint32_t kSlotMask = 0x003FFFFFu;
 constexpr std::uint32_t kGenMask = 0x000003FFu;
 constexpr int kGenShift = 22;
+constexpr std::uint32_t kTypeShift = 10;
+constexpr std::uint32_t kTypeMask = 0xFu;
+constexpr std::uint32_t kClassShift = 14;
+constexpr std::uint32_t kClassMask = 0x1Fu;
+constexpr std::uint32_t kMarkedBit = 1u << 19;
+
+inline std::uint32_t generationOf(const Slot& slot) {
+    return slot.meta & kGenMask;
+}
+
+inline VyxGCType typeOf(const Slot& slot) {
+    return static_cast<VyxGCType>((slot.meta >> kTypeShift) & kTypeMask);
+}
+
+inline std::uint8_t classOf(const Slot& slot) {
+    return static_cast<std::uint8_t>((slot.meta >> kClassShift) & kClassMask);
+}
+
+inline bool markedOf(const Slot& slot) {
+    return (slot.meta & kMarkedBit) != 0;
+}
+
+inline void setGeneration(Slot& slot, std::uint32_t generation) {
+    slot.meta = (slot.meta & ~kGenMask) | (generation & kGenMask);
+}
+
+inline void setType(Slot& slot, VyxGCType type) {
+    slot.meta = (slot.meta & ~(kTypeMask << kTypeShift)) |
+                ((static_cast<std::uint32_t>(type) & kTypeMask) << kTypeShift);
+}
+
+inline void setClass(Slot& slot, std::uint8_t sizeClass) {
+    slot.meta = (slot.meta & ~(kClassMask << kClassShift)) |
+                ((static_cast<std::uint32_t>(sizeClass) & kClassMask) << kClassShift);
+}
+
+inline void setMarked(Slot& slot, bool marked) {
+    if (marked) slot.meta |= kMarkedBit;
+    else slot.meta &= ~kMarkedBit;
+}
 
 inline std::uint32_t nextGeneration(std::uint32_t gen) {
     gen = (gen + 1) & kGenMask;
@@ -60,17 +107,27 @@ Slot* liveSlot(GCImpl& impl, VyxGCHandle handle) {
     std::uint32_t gen = 0;
     if (!decodeHandle(handle, idx, gen) || idx >= impl.slots.size()) return nullptr;
     Slot& slot = impl.slots[idx];
-    if (slot.type == VYX_GC_TYPE_NONE || slot.generation != gen) return nullptr;
+    if (typeOf(slot) == VYX_GC_TYPE_NONE || generationOf(slot) != gen) return nullptr;
     return &slot;
 }
 
 std::uint8_t sizeClassFor(std::size_t byteSize) {
-    std::size_t blockSize = kMinBlockSize;
-    for (std::uint8_t index = 0; index < kClassCount; ++index) {
-        if (byteSize <= blockSize) return index;
-        blockSize <<= 1;
+    if (byteSize > kMaxSmallSize) return kLargeClass;
+    return kSizeClassLookup[byteSize];
+}
+
+FreeBlock* buildFreelist(unsigned char* chunk, std::size_t blockSize, std::size_t count) {
+#if defined(VYX_X86_64_ASM)
+    return static_cast<FreeBlock*>(vyx_build_freelist(chunk, blockSize, count));
+#else
+    FreeBlock* head = nullptr;
+    for (std::size_t i = 0; i < count; ++i) {
+        auto* block = reinterpret_cast<FreeBlock*>(chunk + i * blockSize);
+        block->next = head;
+        head = block;
     }
-    return kLargeClass;
+    return head;
+#endif
 }
 
 void* allocatePayload(GCImpl& impl, std::uint8_t sizeClass, std::size_t byteSize) {
@@ -86,13 +143,8 @@ void* allocatePayload(GCImpl& impl, std::uint8_t sizeClass, std::size_t byteSize
         if (!chunk) return nullptr;
         impl.chunks.push_back(chunk);
         impl.reserved_bytes += kChunkSize;
-        const std::size_t blockSize = kMinBlockSize << sizeClass;
-        const std::size_t count = kChunkSize / blockSize;
-        for (std::size_t i = 0; i < count; ++i) {
-            auto* block = reinterpret_cast<FreeBlock*>(chunk + i * blockSize);
-            block->next = head;
-            head = block;
-        }
+        const std::size_t blockSize = kBlockSizes[sizeClass];
+        head = buildFreelist(chunk, blockSize, kChunkSize / blockSize);
     }
     FreeBlock* block = head;
     head = head->next;
@@ -100,26 +152,46 @@ void* allocatePayload(GCImpl& impl, std::uint8_t sizeClass, std::size_t byteSize
 }
 
 void releasePayload(GCImpl& impl, Slot& slot) {
-    if (!slot.payload) return;
-    if (slot.sizeClass == kLargeClass) {
+    void* payload = slot.data.payload;
+    if (!payload) return;
+    if (classOf(slot) == kLargeClass) {
         impl.reserved_bytes -= slot.size;
-        std::free(slot.payload);
+        std::free(payload);
     } else {
-        auto* block = static_cast<FreeBlock*>(slot.payload);
-        block->next = impl.classFree[slot.sizeClass];
-        impl.classFree[slot.sizeClass] = block;
+        auto* block = static_cast<FreeBlock*>(payload);
+        const std::size_t sizeClass = classOf(slot);
+        block->next = impl.classFree[sizeClass];
+        impl.classFree[sizeClass] = block;
     }
-    slot.payload = nullptr;
+    slot.data.payload = nullptr;
 }
 
 void clearSlot(GCImpl& impl, Slot& slot) {
     impl.allocated_bytes -= slot.size;
     --impl.live_count;
-    slot.type = VYX_GC_TYPE_NONE;
+    setGeneration(slot, nextGeneration(generationOf(slot)));
+    setType(slot, VYX_GC_TYPE_NONE);
+    setClass(slot, 0);
+    setMarked(slot, false);
     slot.finalizer = nullptr;
-    slot.generation = nextGeneration(slot.generation);
     slot.size = 0;
-    slot.marked = false;
+    slot.data.payload = nullptr;
+}
+
+void pushFreeSlot(GCImpl& impl, std::size_t idx) {
+    impl.slots[idx].data.nextFree = impl.freeHead;
+    impl.freeHead = idx + 1;
+}
+
+std::size_t popFreeSlot(GCImpl& impl) {
+    if (impl.freeHead == 0) {
+        const std::size_t idx = impl.slots.size();
+        impl.slots.emplace_back();
+        return idx;
+    }
+    const std::size_t idx = impl.freeHead - 1;
+    impl.freeHead = impl.slots[idx].data.nextFree;
+    return idx;
 }
 
 }
@@ -134,9 +206,9 @@ void vyx_gc_destroy(VyxGC* gc) {
     auto* impl = reinterpret_cast<GCImpl*>(gc);
     if (!impl) return;
     for (Slot& slot : impl->slots) {
-        if (slot.type == VYX_GC_TYPE_NONE) continue;
-        if (slot.finalizer) slot.finalizer(slot.payload, slot.size);
-        if (slot.sizeClass == kLargeClass) std::free(slot.payload);
+        if (typeOf(slot) == VYX_GC_TYPE_NONE) continue;
+        if (slot.finalizer) slot.finalizer(slot.data.payload, slot.size);
+        if (classOf(slot) == kLargeClass) std::free(slot.data.payload);
     }
     for (void* chunk : impl->chunks) ::operator delete(chunk);
     delete impl;
@@ -144,39 +216,35 @@ void vyx_gc_destroy(VyxGC* gc) {
 
 void vyx_gc_set_finalizer(VyxGC* gc, VyxGCType type, VyxGCFinalizer fn) {
     auto* impl = reinterpret_cast<GCImpl*>(gc);
-    if (type < 256) impl->finalizers[type] = fn;
+    if (static_cast<std::uint32_t>(type) < 256) impl->finalizers[type] = fn;
 }
 
 VyxGCHandle vyx_gc_alloc(VyxGC* gc, VyxGCType type, size_t byte_size) {
     auto* impl = reinterpret_cast<GCImpl*>(gc);
-    if (!impl || type == VYX_GC_TYPE_NONE || byte_size > 0xFFFFFFFFu) return VYX_GC_HANDLE_NULL;
+    if (!impl || type == VYX_GC_TYPE_NONE || byte_size > 0xFFFFFFFFu ||
+        static_cast<std::uint32_t>(type) > kTypeMask) {
+        return VYX_GC_HANDLE_NULL;
+    }
 
     const std::uint8_t sizeClass = sizeClassFor(byte_size);
     void* payload = allocatePayload(*impl, sizeClass, byte_size);
     if (!payload) return VYX_GC_HANDLE_NULL;
 
-    std::size_t idx = 0;
-    if (!impl->freeSlots.empty()) {
-        idx = impl->freeSlots.back();
-        impl->freeSlots.pop_back();
-    } else {
-        idx = impl->slots.size();
-        impl->slots.emplace_back();
-    }
+    const std::size_t idx = popFreeSlot(*impl);
     Slot& slot = impl->slots[idx];
-    slot.type = type;
-    slot.generation = nextGeneration(slot.generation);
-    slot.marked = false;
-    slot.sizeClass = sizeClass;
+    setGeneration(slot, nextGeneration(generationOf(slot)));
+    setType(slot, type);
+    setClass(slot, sizeClass);
+    setMarked(slot, false);
     slot.size = static_cast<std::uint32_t>(byte_size);
-    slot.payload = payload;
+    slot.data.payload = payload;
     slot.finalizer = impl->finalizers[type];
     impl->allocated_bytes += byte_size;
     ++impl->live_count;
 
     const std::uint32_t handle =
         static_cast<std::uint32_t>((idx + 1) & kSlotMask) |
-        (slot.generation << kGenShift);
+        (generationOf(slot) << kGenShift);
     return static_cast<VyxGCHandle>(handle);
 }
 
@@ -185,24 +253,24 @@ void vyx_gc_release(VyxGC* gc, VyxGCHandle handle) {
     if (!impl) return;
     Slot* slot = liveSlot(*impl, handle);
     if (!slot) return;
-    if (slot->finalizer) slot->finalizer(slot->payload, slot->size);
+    if (slot->finalizer) slot->finalizer(slot->data.payload, slot->size);
     releasePayload(*impl, *slot);
     clearSlot(*impl, *slot);
-    impl->freeSlots.push_back(static_cast<std::size_t>(slot - impl->slots.data()));
+    pushFreeSlot(*impl, static_cast<std::size_t>(slot - impl->slots.data()));
 }
 
 void* vyx_gc_payload(VyxGC* gc, VyxGCHandle handle) {
     auto* impl = reinterpret_cast<GCImpl*>(gc);
     if (!impl) return nullptr;
     Slot* slot = liveSlot(*impl, handle);
-    return slot ? slot->payload : nullptr;
+    return slot ? slot->data.payload : nullptr;
 }
 
 VyxGCType vyx_gc_type(VyxGC* gc, VyxGCHandle handle) {
     auto* impl = reinterpret_cast<GCImpl*>(gc);
     if (!impl) return VYX_GC_TYPE_NONE;
     Slot* slot = liveSlot(*impl, handle);
-    return slot ? slot->type : VYX_GC_TYPE_NONE;
+    return slot ? typeOf(*slot) : VYX_GC_TYPE_NONE;
 }
 
 size_t vyx_gc_size(VyxGC* gc, VyxGCHandle handle) {
@@ -222,8 +290,8 @@ int vyx_gc_mark(VyxGC* gc, VyxGCHandle handle) {
     auto* impl = reinterpret_cast<GCImpl*>(gc);
     if (!impl) return 0;
     Slot* slot = liveSlot(*impl, handle);
-    if (!slot || slot->marked) return 0;
-    slot->marked = true;
+    if (!slot || markedOf(*slot)) return 0;
+    setMarked(*slot, true);
     return 1;
 }
 
@@ -232,15 +300,15 @@ void vyx_gc_collect(VyxGC* gc) {
     if (!impl) return;
     for (std::size_t i = 0; i < impl->slots.size(); ++i) {
         Slot& slot = impl->slots[i];
-        if (slot.type == VYX_GC_TYPE_NONE) continue;
-        if (slot.marked) {
-            slot.marked = false;
+        if (typeOf(slot) == VYX_GC_TYPE_NONE) continue;
+        if (markedOf(slot)) {
+            setMarked(slot, false);
             continue;
         }
-        if (slot.finalizer) slot.finalizer(slot.payload, slot.size);
+        if (slot.finalizer) slot.finalizer(slot.data.payload, slot.size);
         releasePayload(*impl, slot);
         clearSlot(*impl, slot);
-        impl->freeSlots.push_back(i);
+        pushFreeSlot(*impl, i);
     }
 }
 

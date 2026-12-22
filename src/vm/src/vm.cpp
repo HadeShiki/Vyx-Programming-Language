@@ -205,14 +205,11 @@ static Value nativeFsRemove(int argc, const Value* argv) {
 }
 
 bool isTruthy(const Value& value) {
-    if (std::holds_alternative<bool>(value)) return std::get<bool>(value);
-    if (std::holds_alternative<std::monostate>(value)) return false;
-    if (std::holds_alternative<std::int64_t>(value)) return std::get<std::int64_t>(value) != 0;
-    if (std::holds_alternative<double>(value)) return std::get<double>(value) != 0.0;
-    if (std::holds_alternative<ir::ArrayValue>(value)) return true;
-    if (std::holds_alternative<ir::DictValue>(value)) return true;
-    if (std::holds_alternative<ir::ClosureValue>(value)) return true;
-    return !std::get<std::string>(value).empty();
+    if (const auto* b = std::get_if<bool>(&value)) return *b;
+    if (const auto* i = std::get_if<std::int64_t>(&value)) return *i != 0;
+    if (const auto* d = std::get_if<double>(&value)) return *d != 0.0;
+    if (const auto* s = std::get_if<std::string>(&value)) return !s->empty();
+    return !std::holds_alternative<std::monostate>(value);
 }
 
 struct VmError {
@@ -276,19 +273,19 @@ bool valuesEqual(VyxGC* gc, const Value& a, const Value& b, int depth) {
 }
 
 bool numeric(const Value& value, double& out) {
-    if (std::holds_alternative<std::int64_t>(value)) {
-        out = static_cast<double>(std::get<std::int64_t>(value));
+    if (const auto* i = std::get_if<std::int64_t>(&value)) {
+        out = static_cast<double>(*i);
         return true;
     }
-    if (std::holds_alternative<double>(value)) {
-        out = std::get<double>(value);
+    if (const auto* d = std::get_if<double>(&value)) {
+        out = *d;
         return true;
     }
     return false;
 }
 
 bool bothInt(const Value& a, const Value& b) {
-    return std::holds_alternative<std::int64_t>(a) && std::holds_alternative<std::int64_t>(b);
+    return std::get_if<std::int64_t>(&a) != nullptr && std::get_if<std::int64_t>(&b) != nullptr;
 }
 
 void appendInt(std::string& out, std::int64_t value) {
@@ -1077,11 +1074,12 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
             break;
 
         case Op::LoadLocal: {
-            Value value = std::monostate{};
+            Value& dst = regAtUnchecked(frame, inst.a);
             if (inst.b >= 0 && inst.b < static_cast<int>(frame.locals.size())) {
-                value = frame.locals[static_cast<std::size_t>(inst.b)];
+                dst = frame.locals[static_cast<std::size_t>(inst.b)];
+            } else {
+                dst = Value{std::monostate{}};
             }
-            regAtUnchecked(frame, inst.a) = std::move(value);
             break;
         }
 
@@ -1103,23 +1101,28 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
             const Value& left = regAtUnchecked(frame, inst.b);
             const Value& right = regAtUnchecked(frame, inst.c);
             Value result;
-            if (inst.op == Op::Add && std::holds_alternative<std::string>(left) &&
-                std::holds_alternative<std::string>(right)) {
-                result = std::get<std::string>(left) + std::get<std::string>(right);
-            } else if (bothInt(left, right) && inst.op != Op::Div) {
-                const std::int64_t a = std::get<std::int64_t>(left);
-                const std::int64_t b = std::get<std::int64_t>(right);
+            const auto* leftInt = std::get_if<std::int64_t>(&left);
+            const auto* rightInt = std::get_if<std::int64_t>(&right);
+            if (leftInt && rightInt) {
+                const std::int64_t a = *leftInt;
+                const std::int64_t b = *rightInt;
                 const std::uint64_t ua = static_cast<std::uint64_t>(a);
                 const std::uint64_t ub = static_cast<std::uint64_t>(b);
                 if (inst.op == Op::Add) result = static_cast<std::int64_t>(ua + ub);
                 else if (inst.op == Op::Sub) result = static_cast<std::int64_t>(ua - ub);
                 else if (inst.op == Op::Mul) result = static_cast<std::int64_t>(ua * ub);
-                else {
+                else if (inst.op == Op::Mod) {
                     if (b == 0) return runtimeError("division by zero");
-                    result = (a == INT64_MIN && b == -1)
-                                 ? std::int64_t{0}
-                                 : a % b;
+                    result = (a == INT64_MIN && b == -1) ? std::int64_t{0} : a % b;
+                } else {
+                    if (b == 0) return runtimeError("division by zero");
+                    if (!(a == INT64_MIN && b == -1) && a % b == 0) result = a / b;
+                    else result = static_cast<double>(a) / static_cast<double>(b);
                 }
+            } else if (inst.op == Op::Add &&
+                       std::holds_alternative<std::string>(left) &&
+                       std::holds_alternative<std::string>(right)) {
+                result = std::get<std::string>(left) + std::get<std::string>(right);
             } else {
                 double a = 0;
                 double b = 0;
@@ -1136,13 +1139,6 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
                     if (b == 0.0) return runtimeError("division by zero");
                     result = std::fmod(a, b);
                 }
-                /* Integer / integer that divides exactly stays an integer. */
-                if (bothInt(left, right) && inst.op == Op::Div) {
-                    const std::int64_t ia = std::get<std::int64_t>(left);
-                    const std::int64_t ib = std::get<std::int64_t>(right);
-                    if (ib != 0 && !(ia == INT64_MIN && ib == -1) && ia % ib == 0)
-                        result = ia / ib;
-                }
             }
             regAtUnchecked(frame, inst.a) = std::move(result);
             break;
@@ -1150,13 +1146,13 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
 
         case Op::Negate: {
             const Value& value = regAtUnchecked(frame, inst.b);
-            if (std::holds_alternative<std::int64_t>(value)) {
+            if (const auto* i = std::get_if<std::int64_t>(&value)) {
                 regAtUnchecked(frame, inst.a) =
-                    static_cast<std::int64_t>(0ULL - static_cast<std::uint64_t>(std::get<std::int64_t>(value)));
+                    static_cast<std::int64_t>(0ULL - static_cast<std::uint64_t>(*i));
                 break;
             }
-            if (std::holds_alternative<double>(value)) {
-                regAtUnchecked(frame, inst.a) = -std::get<double>(value);
+            if (const auto* d = std::get_if<double>(&value)) {
+                regAtUnchecked(frame, inst.a) = -*d;
                 break;
             }
             return runtimeError("cannot negate value");
@@ -1178,16 +1174,27 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
         case Op::Greater:
         case Op::LessEqual:
         case Op::GreaterEqual: {
-            double a = 0;
-            double b = 0;
-            if (!numeric(regAtUnchecked(frame, inst.b), a) || !numeric(regAtUnchecked(frame, inst.c), b)) {
-                return runtimeError("comparison needs numeric operands");
-            }
+            const Value& left = regAtUnchecked(frame, inst.b);
+            const Value& right = regAtUnchecked(frame, inst.c);
+            const auto* leftInt = std::get_if<std::int64_t>(&left);
+            const auto* rightInt = std::get_if<std::int64_t>(&right);
             bool out = false;
-            if (inst.op == Op::Less) out = a < b;
-            else if (inst.op == Op::Greater) out = a > b;
-            else if (inst.op == Op::LessEqual) out = a <= b;
-            else out = a >= b;
+            if (leftInt && rightInt) {
+                if (inst.op == Op::Less) out = *leftInt < *rightInt;
+                else if (inst.op == Op::Greater) out = *leftInt > *rightInt;
+                else if (inst.op == Op::LessEqual) out = *leftInt <= *rightInt;
+                else out = *leftInt >= *rightInt;
+            } else {
+                double a = 0;
+                double b = 0;
+                if (!numeric(left, a) || !numeric(right, b)) {
+                    return runtimeError("comparison needs numeric operands");
+                }
+                if (inst.op == Op::Less) out = a < b;
+                else if (inst.op == Op::Greater) out = a > b;
+                else if (inst.op == Op::LessEqual) out = a <= b;
+                else out = a >= b;
+            }
             regAtUnchecked(frame, inst.a) = out;
             break;
         }
@@ -1213,25 +1220,24 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
 
         case Op::ArrayGet: {
             const Value& container = regAtUnchecked(frame, inst.b);
-            if (std::holds_alternative<ir::DictValue>(container)) {
+            if (const auto* dict = std::get_if<ir::DictValue>(&container)) {
                 const Value& key = regAtUnchecked(frame, inst.c);
                 if (!dictKeyHashable(key)) return runtimeError("unhashable dictionary key");
-                const Value* found =
-                    dictFindValue(gc_, std::get<ir::DictValue>(container), key);
+                const Value* found = dictFindValue(gc_, *dict, key);
                 regAtUnchecked(frame, inst.a) = found ? *found : Value{std::monostate{}};
                 break;
             }
-            if (!std::holds_alternative<ir::ArrayValue>(container)) {
+            const auto* array = std::get_if<ir::ArrayValue>(&container);
+            if (!array) {
                 return runtimeError("index a non-array value");
             }
-            const auto& array = std::get<ir::ArrayValue>(container);
             double raw = 0;
             if (!numeric(regAtUnchecked(frame, inst.c), raw)) return runtimeError("array index must be numeric");
             const std::int64_t index = static_cast<std::int64_t>(raw);
-            if (index < 0 || index >= static_cast<std::int64_t>(array.elements.size())) {
+            if (index < 0 || index >= static_cast<std::int64_t>(array->elements.size())) {
                 return runtimeError("array index out of bounds");
             }
-            const ir::GCHandle handle = array.elements[static_cast<std::size_t>(index)];
+            const ir::GCHandle handle = array->elements[static_cast<std::size_t>(index)];
             if (handle == ir::kNullHandle) {
                 regAtUnchecked(frame, inst.a) = Value{std::monostate{}};
             } else {
@@ -1244,47 +1250,46 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
 
         case Op::ArraySet: {
             Value& container = regAtUnchecked(frame, inst.a);
-            if (std::holds_alternative<ir::DictValue>(container)) {
+            if (std::get_if<ir::DictValue>(&container)) {
                 const Value& key = regAtUnchecked(frame, inst.b);
                 if (!dictKeyHashable(key)) return runtimeError("unhashable dictionary key");
                 if (!dictStoreValue(gc_, container, key, regAtUnchecked(frame, inst.c)))
                     return runtimeError("out of memory");
                 break;
             }
-            if (!std::holds_alternative<ir::ArrayValue>(container)) {
+            auto* array = std::get_if<ir::ArrayValue>(&container);
+            if (!array) {
                 return runtimeError("set element of a non-array value");
             }
-            auto& array = std::get<ir::ArrayValue>(container);
             double raw = 0;
             if (!numeric(regAtUnchecked(frame, inst.b), raw)) return runtimeError("array index must be numeric");
             const std::int64_t index = static_cast<std::int64_t>(raw);
-            if (index < 0 || index >= static_cast<std::int64_t>(array.elements.size())) {
+            if (index < 0 || index >= static_cast<std::int64_t>(array->elements.size())) {
                 return runtimeError("array index out of bounds");
             }
             const VyxGCHandle handle = vyx_gc_alloc(gc_, VYX_GC_TYPE_CONSTANT, kConstantPayload);
             if (handle == VYX_GC_HANDLE_NULL) return runtimeError("out of memory");
             void* payload = vyx_gc_payload(gc_, handle);
             new (payload) Value(regAtUnchecked(frame, inst.c));
-            array.elements[static_cast<std::size_t>(index)] = static_cast<ir::GCHandle>(handle);
+            array->elements[static_cast<std::size_t>(index)] = static_cast<ir::GCHandle>(handle);
             break;
         }
 
         case Op::ArrayLen: {
             const Value& container = regAtUnchecked(frame, inst.b);
-            if (std::holds_alternative<std::string>(container)) {
-                regAtUnchecked(frame, inst.a) = utf8Count(std::get<std::string>(container));
+            if (const auto* text = std::get_if<std::string>(&container)) {
+                regAtUnchecked(frame, inst.a) = utf8Count(*text);
                 break;
             }
-            if (std::holds_alternative<ir::DictValue>(container)) {
-                regAtUnchecked(frame, inst.a) =
-                    static_cast<std::int64_t>(std::get<ir::DictValue>(container).entries.size());
+            if (const auto* dict = std::get_if<ir::DictValue>(&container)) {
+                regAtUnchecked(frame, inst.a) = static_cast<std::int64_t>(dict->entries.size());
                 break;
             }
-            if (!std::holds_alternative<ir::ArrayValue>(container)) {
+            const auto* array = std::get_if<ir::ArrayValue>(&container);
+            if (!array) {
                 return runtimeError("length of a non-array value");
             }
-            regAtUnchecked(frame, inst.a) =
-                static_cast<std::int64_t>(std::get<ir::ArrayValue>(container).elements.size());
+            regAtUnchecked(frame, inst.a) = static_cast<std::int64_t>(array->elements.size());
             break;
         }
 
