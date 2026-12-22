@@ -1,0 +1,23 @@
+import "gfx.vyx";
+
+fn main() {
+    let app = gfxCreate(960, 600, "Cube", "d3d11");
+    if (app == 0) {
+        print(gfxLastError());
+        exit(1);
+    }
+
+    let cam = gfxCamera(60.0, 0.1, 100.0);
+    gfxCameraLookAt(cam, 2.4, 1.8, -3.6, 0.0, 0.0, 0.0);
+    let cube = gfxMeshCube(1.0);
+    let mat = gfxMaterialLit(0.85, 0.35, 0.2);
+
+    while (!gfxShouldClose(app)) {
+        gfxBeginFrame(app);
+        gfxClear(app, 0.08, 0.10, 0.14, 1.0);
+        gfxDraw(app, cam, cube, mat, 0.0, 0.0, 0.0);
+        gfxEndFrame(app);
+    }
+
+    gfxDestroy(app);
+}

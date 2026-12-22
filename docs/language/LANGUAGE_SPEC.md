@@ -126,6 +126,7 @@ fn name(param: T, ...): R { body }
 - `stdlib/string.vyx`: `upper`, `lower`, `trim`, `strTrimLeft`, `strTrimRight`, `replace`, `strStartsWith`, `strEndsWith`, `strSplit`, `strIsEmpty`, `strReverse`, `strCount`, `strPadLeft`, `strPadRight`, `strCapitalize`
 - `stdlib/collections.vyx`: `push`, `pop`, `dropLast`, `clone`, `find`, `count`, `filter`, `slice`, `concat`, `first`, `last`, `take`, `drop`, `range`, `unique`, `map`, `reduce`, `join`, `every`, `some`
 - `stdlib/time.vyx`: `now`, `sleep_ms` (native `time_*` wrappers)
+- `stdlib/gfx.vyx`: 3D graphics API (`gfxCreate`, `gfxBeginFrame`, `gfxClear`, `gfxEndFrame`, camera, mesh, material, draw, input; native `gfx_*` wrappers)
 - Stdlib directory is on the import search path (current `driver.cpp`).
 
 ---

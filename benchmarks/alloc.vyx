@@ -1,0 +1,23 @@
+fn makeArray(n) {
+    let a = newArray(n);
+    let i = 0;
+    while (i < n) {
+        a[i] = i;
+        i = i + 1;
+    }
+    return a;
+}
+
+let total = 0;
+let round = 0;
+while (round < 15000) {
+    let a = makeArray(50);
+    let i = 0;
+    while (i < 50) {
+        total = total + a[i];
+        i = i + 1;
+    }
+    round = round + 1;
+}
+if (total != 18375000) { exit(1); }
+print("alloc ok");

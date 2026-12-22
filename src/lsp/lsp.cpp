@@ -382,6 +382,13 @@ JsonValue LspServer::completionsAt(const Document& doc, int offset) const {
         "time_now", "time_sleep_ms",
         "random_seed", "random_int", "random_double",
         "fs_exists", "fs_list_dir", "fs_read_file", "fs_write_file", "fs_remove",
+        "gfx_create", "gfx_destroy", "gfx_should_close", "gfx_poll",
+        "gfx_begin_frame", "gfx_end_frame", "gfx_clear", "gfx_elapsed", "gfx_delta_time",
+        "gfx_camera", "gfx_camera_look_at", "gfx_mesh_create", "gfx_mesh_cube",
+        "gfx_mesh_quad", "gfx_mesh_destroy", "gfx_material_lit", "gfx_material_unlit",
+        "gfx_material_destroy", "gfx_set_light_direction", "gfx_set_light_color", "gfx_draw",
+        "gfx_key_down", "gfx_key_pressed", "gfx_mouse_x", "gfx_mouse_y",
+        "gfx_mouse_delta_x", "gfx_mouse_delta_y", "gfx_last_error",
         "strCharAt", "strSubstr", "strContains", "strIndexOf", "strEqual",
     };
     for (const char* b : builtins) {

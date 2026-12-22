@@ -43,12 +43,13 @@ add_library(vyxrt STATIC
     alloc.c
     os.c
     llvm_helpers.cpp
+    gfx_d3d11.cpp
 )
 target_include_directories(vyxrt PUBLIC .)
 add_dependencies(vyxrt vyx_rt_build)
 target_link_libraries(vyxrt PRIVATE ${RUNTIME_RS_LIB})
 if(WIN32)
-    target_link_libraries(vyxrt PRIVATE kernel32 ws2_32)
+    target_link_libraries(vyxrt PRIVATE kernel32 ws2_32 d3d11 dxgi d3dcompiler user32 gdi32)
 endif()
 
 set_target_properties(vyxrt PROPERTIES

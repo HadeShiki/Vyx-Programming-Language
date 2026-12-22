@@ -1,6 +1,7 @@
 #include "vyx/vm/vm.hpp"
 
 #include "os.h"
+#include "gfx.h"
 #include "vyx/embedding.h"
 #include "vyx/gc.h"
 #include "vyx/native_abi.h"
@@ -42,6 +43,7 @@ namespace vyx::vm {
    vm.hpp names the same type. */
 struct Frame {
     const Proto* proto = nullptr;
+    int fnIndex = -1;
     std::size_t ip = 0;
     std::vector<ir::Constant> locals;
     std::vector<ir::Constant> regs;
@@ -486,6 +488,175 @@ bool dictStoreValue(VyxGC* gc, Value& dictVal, const Value& key, const Value& va
     return true;
 }
 
+Value nativeGfxCreate(int argc, const Value* argv) {
+    double width = 0;
+    double height = 0;
+    if (argc != 4 || !numeric(argv[0], width) || !numeric(argv[1], height) ||
+        !std::holds_alternative<std::string>(argv[2]) ||
+        !std::holds_alternative<std::string>(argv[3])) {
+        return Value(static_cast<std::int64_t>(0));
+    }
+    const int handle = vyx::gfx::create(
+        static_cast<int>(width), static_cast<int>(height),
+        std::get<std::string>(argv[2]).c_str(), std::get<std::string>(argv[3]).c_str());
+    return Value(static_cast<std::int64_t>(handle));
+}
+
+Value nativeGfxBeginFrame(int argc, const Value* argv) {
+    double handle = 0;
+    if (argc == 1 && numeric(argv[0], handle)) {
+        vyx::gfx::beginFrame(static_cast<int>(handle));
+    }
+    return Value{std::monostate{}};
+}
+
+Value nativeGfxClear(int argc, const Value* argv) {
+    double handle = 0;
+    double red = 0;
+    double green = 0;
+    double blue = 0;
+    double alpha = 1;
+    if (argc != 5 || !numeric(argv[0], handle) || !numeric(argv[1], red) ||
+        !numeric(argv[2], green) || !numeric(argv[3], blue) || !numeric(argv[4], alpha)) {
+        return Value{std::monostate{}};
+    }
+    vyx::gfx::clear(static_cast<int>(handle), red, green, blue, alpha);
+    return Value{std::monostate{}};
+}
+
+Value nativeGfxEndFrame(int argc, const Value* argv) {
+    double handle = 0;
+    if (argc == 1 && numeric(argv[0], handle)) {
+        vyx::gfx::endFrame(static_cast<int>(handle));
+    }
+    return Value{std::monostate{}};
+}
+
+Value nativeGfxLastError(int argc, const Value* argv) {
+    (void)argc;
+    (void)argv;
+    return Value(std::string(vyx::gfx::lastError()));
+}
+
+Value nativeGfxCamera(int argc, const Value* argv) {
+    double fovDegrees = 0;
+    double nearPlane = 0;
+    double farPlane = 0;
+    if (argc != 3 || !numeric(argv[0], fovDegrees) || !numeric(argv[1], nearPlane) ||
+        !numeric(argv[2], farPlane)) {
+        return Value(static_cast<std::int64_t>(0));
+    }
+    const int handle = vyx::gfx::createCamera(fovDegrees, nearPlane, farPlane);
+    return Value(static_cast<std::int64_t>(handle));
+}
+
+Value nativeGfxCameraLookAt(int argc, const Value* argv) {
+    double camera = 0;
+    double eyeX = 0;
+    double eyeY = 0;
+    double eyeZ = 0;
+    double targetX = 0;
+    double targetY = 0;
+    double targetZ = 0;
+    if (argc != 7 || !numeric(argv[0], camera) || !numeric(argv[1], eyeX) ||
+        !numeric(argv[2], eyeY) || !numeric(argv[3], eyeZ) || !numeric(argv[4], targetX) ||
+        !numeric(argv[5], targetY) || !numeric(argv[6], targetZ)) {
+        return Value{std::monostate{}};
+    }
+    vyx::gfx::cameraLookAt(static_cast<int>(camera), eyeX, eyeY, eyeZ, targetX, targetY, targetZ);
+    return Value{std::monostate{}};
+}
+
+Value nativeGfxMeshCreate(VyxGC* gc, int argc, const Value* argv) {
+    if (argc != 2 || !std::holds_alternative<ir::ArrayValue>(argv[0]) ||
+        !std::holds_alternative<ir::ArrayValue>(argv[1])) {
+        return Value(static_cast<std::int64_t>(0));
+    }
+    auto readNumbers = [gc](const Value& value, std::vector<double>& out) -> bool {
+        const auto& array = std::get<ir::ArrayValue>(value);
+        out.reserve(array.elements.size());
+        for (const ir::GCHandle handle : array.elements) {
+            if (handle == ir::kNullHandle) return false;
+            const Value* element = static_cast<const Value*>(vyx_gc_payload(gc, handle));
+            double number = 0;
+            if (!element || !numeric(*element, number)) return false;
+            out.push_back(number);
+        }
+        return true;
+    };
+    std::vector<double> vertexNumbers;
+    std::vector<double> indexNumbers;
+    if (!readNumbers(argv[0], vertexNumbers) || !readNumbers(argv[1], indexNumbers)) {
+        return Value(static_cast<std::int64_t>(0));
+    }
+    if (vertexNumbers.empty() || vertexNumbers.size() % 8 != 0 || indexNumbers.empty() ||
+        indexNumbers.size() % 3 != 0) {
+        return Value(static_cast<std::int64_t>(0));
+    }
+    std::vector<float> vertices;
+    vertices.reserve(vertexNumbers.size());
+    for (const double value : vertexNumbers) vertices.push_back(static_cast<float>(value));
+    std::vector<std::uint32_t> indices;
+    indices.reserve(indexNumbers.size());
+    for (const double value : indexNumbers) {
+        if (value < 0) return Value(static_cast<std::int64_t>(0));
+        indices.push_back(static_cast<std::uint32_t>(value));
+    }
+    const int handle = vyx::gfx::createMesh(
+        vertices.data(), static_cast<int>(vertices.size() / 8),
+        indices.data(), static_cast<int>(indices.size()));
+    return Value(static_cast<std::int64_t>(handle));
+}
+
+Value nativeGfxMeshCube(int argc, const Value* argv) {
+    double size = 0;
+    if (argc != 1 || !numeric(argv[0], size)) return Value(static_cast<std::int64_t>(0));
+    const int handle = vyx::gfx::createCubeMesh(size);
+    return Value(static_cast<std::int64_t>(handle));
+}
+
+Value nativeGfxMaterialLit(int argc, const Value* argv) {
+    double red = 0;
+    double green = 0;
+    double blue = 0;
+    if (argc != 3 || !numeric(argv[0], red) || !numeric(argv[1], green) ||
+        !numeric(argv[2], blue)) {
+        return Value(static_cast<std::int64_t>(0));
+    }
+    const int handle = vyx::gfx::createLitMaterial(red, green, blue);
+    return Value(static_cast<std::int64_t>(handle));
+}
+
+Value nativeGfxDraw(int argc, const Value* argv) {
+    double app = 0;
+    double camera = 0;
+    double mesh = 0;
+    double material = 0;
+    double x = 0;
+    double y = 0;
+    double z = 0;
+    if (argc != 7 || !numeric(argv[0], app) || !numeric(argv[1], camera) ||
+        !numeric(argv[2], mesh) || !numeric(argv[3], material) || !numeric(argv[4], x) ||
+        !numeric(argv[5], y) || !numeric(argv[6], z)) {
+        return Value{std::monostate{}};
+    }
+    vyx::gfx::draw(static_cast<int>(app), static_cast<int>(camera), static_cast<int>(mesh),
+                   static_cast<int>(material), x, y, z);
+    return Value{std::monostate{}};
+}
+
+Value nativeGfxShouldClose(int argc, const Value* argv) {
+    double app = 0;
+    if (argc != 1 || !numeric(argv[0], app)) return Value(false);
+    return Value(vyx::gfx::shouldClose(static_cast<int>(app)));
+}
+
+Value nativeGfxDestroy(int argc, const Value* argv) {
+    double app = 0;
+    if (argc == 1 && numeric(argv[0], app)) vyx::gfx::destroy(static_cast<int>(app));
+    return Value{std::monostate{}};
+}
+
 }  // namespace
 
 Vm::Vm() : gc_(vyx_gc_create()) {
@@ -510,9 +681,25 @@ Vm::Vm() : gc_(vyx_gc_create()) {
     registerNative("fs_read_file", nativeFsReadFile);
     registerNative("fs_write_file", nativeFsWriteFile);
     registerNative("fs_remove", nativeFsRemove);
+    registerNative("gfx_create", nativeGfxCreate);
+    registerNative("gfx_begin_frame", nativeGfxBeginFrame);
+    registerNative("gfx_clear", nativeGfxClear);
+    registerNative("gfx_end_frame", nativeGfxEndFrame);
+    registerNative("gfx_last_error", nativeGfxLastError);
+    registerNative("gfx_camera", nativeGfxCamera);
+    registerNative("gfx_camera_look_at", nativeGfxCameraLookAt);
+    registerNative("gfx_mesh_create", [this](int argc, const Value* argv) {
+        return nativeGfxMeshCreate(gc_, argc, argv);
+    });
+    registerNative("gfx_mesh_cube", nativeGfxMeshCube);
+    registerNative("gfx_material_lit", nativeGfxMaterialLit);
+    registerNative("gfx_draw", nativeGfxDraw);
+    registerNative("gfx_should_close", nativeGfxShouldClose);
+    registerNative("gfx_destroy", nativeGfxDestroy);
 }
 
 Vm::~Vm() {
+    vyx::gfx::shutdown();
 #if defined(_WIN32)
     for (void* mod : loadedModules_) FreeLibrary(static_cast<HMODULE>(mod));
 #else
@@ -744,34 +931,49 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
     }
 
     frames_.reserve(16);
+    std::vector<Frame> reusableFrames;
+    reusableFrames.reserve(8);
 
-    auto pushFrame = [&](int fnIndex, std::vector<Value> args, int returnReg,
-                         std::vector<ir::UpvalueCellPtr> upvalues = {}) -> bool {
+    auto acquireFrame = [&]() -> Frame {
+        if (!reusableFrames.empty()) {
+            Frame frame = std::move(reusableFrames.back());
+            reusableFrames.pop_back();
+            return frame;
+        }
+        return Frame{};
+    };
+
+    auto resetFrame = [&](Frame& frame, int fnIndex, int returnReg,
+                          const std::vector<ir::UpvalueCellPtr>* upvalues) -> bool {
         if (fnIndex < 0 || fnIndex >= static_cast<int>(module.functions.size())) return false;
         const Proto& proto = module.functions[static_cast<std::size_t>(fnIndex)];
-        Frame frame;
         frame.proto = &proto;
+        frame.fnIndex = fnIndex;
+        frame.ip = 0;
         frame.locals.assign(static_cast<std::size_t>(std::max(0, proto.localCount)),
                             Value{std::monostate{}});
-        /* At least one register so regAt() always has a valid fallback. */
         frame.regs.assign(static_cast<std::size_t>(std::max(1, proto.regCount)),
                           Value{std::monostate{}});
-        for (std::size_t i = 0; i < args.size() && i < frame.locals.size(); ++i) {
-            frame.locals[i] = std::move(args[i]);
-        }
+        frame.stack.clear();
         frame.returnReg = returnReg;
-        frame.upvalues = std::move(upvalues);
-        frames_.push_back(std::move(frame));
+        if (upvalues) frame.upvalues = *upvalues;
+        else frame.upvalues.clear();
         return true;
+    };
+
+    auto recycleFrame = [&](Frame& frame) {
+        reusableFrames.push_back(std::move(frame));
     };
 
     const bool keepFrames = resuming_ && !frames_.empty();
     if (!debugPaused_ && !keepFrames) {
         frames_.clear();
-        if (!pushFrame(entryIndex, {}, -1)) {
+        Frame entry = acquireFrame();
+        if (!resetFrame(entry, entryIndex, -1, nullptr)) {
             error = "invalid entry function";
             return false;
         }
+        frames_.push_back(std::move(entry));
     }
     for (std::size_t i = 0; i < args.size() && i < frames_.back().locals.size(); ++i) {
         frames_.back().locals[i] = args[i];
@@ -805,16 +1007,8 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
 
         Frame& frame = frames_.back();
 
-        /* Check breakpoint at the instruction about to execute. */
-        int fnIndex = -1;
-        for (std::size_t i = 0; i < module.functions.size(); ++i) {
-            if (&module.functions[i] == frame.proto) {
-                fnIndex = static_cast<int>(i);
-                break;
-            }
-        }
-        if (fnIndex >= 0 && debugBreakpoints_.count({fnIndex, frame.ip})) {
-            if (resumeSkip_ && *resumeSkip_ == std::make_pair(fnIndex, frame.ip)) {
+        if (!debugBreakpoints_.empty() && debugBreakpoints_.count({frame.fnIndex, frame.ip})) {
+            if (resumeSkip_ && *resumeSkip_ == std::make_pair(frame.fnIndex, frame.ip)) {
                 resumeSkip_.reset();
             } else {
                 debugPaused_ = true;
@@ -835,6 +1029,7 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
                 if (finalRegs) *finalRegs = frame.regs;
                 if (resultOut) *resultOut = Value{std::monostate{}};
             }
+            recycleFrame(frame);
             frames_.pop_back();
             while (!handlers_.empty() && handlers_.back().frameDepth > frames_.size())
                 handlers_.pop_back();
@@ -851,7 +1046,8 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
         ++frame.ip;
         ++instructions_since_gc_;
 
-        if (vyx_gc_allocated(gc_) - bytes_at_last_gc >= gc_threshold_) {
+        if ((instructions_since_gc_ & 31u) == 0 &&
+            vyx_gc_allocated(gc_) - bytes_at_last_gc >= gc_threshold_) {
             collectGarbage(frames_, module.functions);
             bytes_at_last_gc = vyx_gc_allocated(gc_);
         }
@@ -904,8 +1100,8 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
         case Op::Mul:
         case Op::Div:
         case Op::Mod: {
-            Value left = regAtUnchecked(frame, inst.b);
-            Value right = regAtUnchecked(frame, inst.c);
+            const Value& left = regAtUnchecked(frame, inst.b);
+            const Value& right = regAtUnchecked(frame, inst.c);
             Value result;
             if (inst.op == Op::Add && std::holds_alternative<std::string>(left) &&
                 std::holds_alternative<std::string>(right)) {
@@ -1171,13 +1367,13 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
             if (frames_.size() >= 8192) {
                 return runtimeError("call stack overflow");
             }
-            std::vector<Value> args;
-            args.reserve(static_cast<std::size_t>(argc));
             const std::size_t base = frame.stack.size() - static_cast<std::size_t>(argc);
-            for (int i = 0; i < argc; ++i) args.push_back(std::move(frame.stack[base + static_cast<std::size_t>(i)]));
+            Frame next = acquireFrame();
+            if (!resetFrame(next, fnIndex, inst.a, nullptr)) return runtimeError("invalid function call");
+            const std::size_t count = std::min(next.locals.size(), static_cast<std::size_t>(argc));
+            for (std::size_t i = 0; i < count; ++i) next.locals[i] = std::move(frame.stack[base + i]);
             frame.stack.resize(base);
-            const int dst = inst.a;
-            if (!pushFrame(fnIndex, std::move(args), dst)) return runtimeError("invalid function call");
+            frames_.push_back(std::move(next));
             break;
         }
         case Op::CallNative: {
@@ -1186,10 +1382,6 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
                 return runtimeError("stack underflow in native call");
             }
             const std::size_t base = frame.stack.size() - static_cast<std::size_t>(argc);
-            std::vector<Value> args;
-            args.reserve(static_cast<std::size_t>(argc));
-            for (int i = 0; i < argc; ++i) args.push_back(std::move(frame.stack[base + static_cast<std::size_t>(i)]));
-            frame.stack.resize(base);
             const int nameIndex = inst.a;
             if (nameIndex < 0 || nameIndex >= static_cast<int>(proto.constants.size())) {
                 return runtimeError("invalid native function name");
@@ -1205,7 +1397,8 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
                 return runtimeError(msg.c_str());
             }
             const int dst = inst.c;
-            Value result = found->second(static_cast<int>(args.size()), args.data());
+            Value result = found->second(argc, argc > 0 ? frame.stack.data() + base : nullptr);
+            frame.stack.resize(base);
             regAtUnchecked(frame, dst) = std::move(result);
             break;
         }
@@ -1357,13 +1550,13 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
             if (frames_.size() >= 8192) {
                 return runtimeError("call stack overflow");
             }
-            std::vector<Value> args;
-            args.reserve(static_cast<std::size_t>(argc));
             const std::size_t base = frame.stack.size() - static_cast<std::size_t>(argc);
-            for (int i = 0; i < argc; ++i) args.push_back(std::move(frame.stack[base + static_cast<std::size_t>(i)]));
+            Frame next = acquireFrame();
+            if (!resetFrame(next, fnIndex, inst.a, &cv.upvalues)) return runtimeError("invalid closure call");
+            const std::size_t count = std::min(next.locals.size(), static_cast<std::size_t>(argc));
+            for (std::size_t i = 0; i < count; ++i) next.locals[i] = std::move(frame.stack[base + i]);
             frame.stack.resize(base);
-            const int dst = inst.a;
-            if (!pushFrame(fnIndex, std::move(args), dst, cv.upvalues)) return runtimeError("invalid closure call");
+            frames_.push_back(std::move(next));
             break;
         }
 
@@ -1578,6 +1771,7 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
                 if (finalRegs) *finalRegs = frame.regs;
                 if (resultOut) *resultOut = result;
             }
+            recycleFrame(frame);
             frames_.pop_back();
             while (!handlers_.empty() && handlers_.back().frameDepth > frames_.size())
                 handlers_.pop_back();
@@ -1635,6 +1829,7 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
                         cell->ref = nullptr;
                     }
                 }
+                recycleFrame(dying);
                 frames_.pop_back();
             }
             if (frames_.empty()) {

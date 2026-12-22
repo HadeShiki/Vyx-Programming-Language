@@ -1,0 +1,111 @@
+fn gfxCreate(width: i32, height: i32, title: string, backend: string): i32 {
+    return gfx_create(width, height, title, backend);
+}
+
+fn gfxDestroy(app: i32) {
+    gfx_destroy(app);
+}
+
+fn gfxShouldClose(app: i32): bool {
+    return gfx_should_close(app);
+}
+
+fn gfxPoll(app: i32) {
+    gfx_poll(app);
+}
+
+fn gfxBeginFrame(app: i32) {
+    gfx_begin_frame(app);
+}
+
+fn gfxEndFrame(app: i32) {
+    gfx_end_frame(app);
+}
+
+fn gfxClear(app: i32, red: float, green: float, blue: float, alpha: float) {
+    gfx_clear(app, red, green, blue, alpha);
+}
+
+fn gfxElapsed(app: i32): float {
+    return gfx_elapsed(app);
+}
+
+fn gfxDeltaTime(app: i32): float {
+    return gfx_delta_time(app);
+}
+
+fn gfxCamera(fovDegrees: float, nearPlane: float, farPlane: float): i32 {
+    return gfx_camera(fovDegrees, nearPlane, farPlane);
+}
+
+fn gfxCameraLookAt(cam: i32, eyeX: float, eyeY: float, eyeZ: float, targetX: float, targetY: float, targetZ: float) {
+    gfx_camera_look_at(cam, eyeX, eyeY, eyeZ, targetX, targetY, targetZ);
+}
+
+fn gfxMeshCreate(vertices, indices): i32 {
+    return gfx_mesh_create(vertices, indices);
+}
+
+fn gfxMeshCube(size: float): i32 {
+    return gfx_mesh_cube(size);
+}
+
+fn gfxMeshQuad(width: float, height: float): i32 {
+    return gfx_mesh_quad(width, height);
+}
+
+fn gfxMeshDestroy(mesh: i32) {
+    gfx_mesh_destroy(mesh);
+}
+
+fn gfxMaterialLit(red: float, green: float, blue: float): i32 {
+    return gfx_material_lit(red, green, blue);
+}
+
+fn gfxMaterialUnlit(red: float, green: float, blue: float): i32 {
+    return gfx_material_unlit(red, green, blue);
+}
+
+fn gfxMaterialDestroy(mat: i32) {
+    gfx_material_destroy(mat);
+}
+
+fn gfxSetLightDirection(app: i32, dirX: float, dirY: float, dirZ: float) {
+    gfx_set_light_direction(app, dirX, dirY, dirZ);
+}
+
+fn gfxSetLightColor(app: i32, red: float, green: float, blue: float) {
+    gfx_set_light_color(app, red, green, blue);
+}
+
+fn gfxDraw(app: i32, cam: i32, mesh: i32, mat: i32, x: float, y: float, z: float) {
+    gfx_draw(app, cam, mesh, mat, x, y, z);
+}
+
+fn gfxKeyDown(app: i32, key: string): bool {
+    return gfx_key_down(app, key);
+}
+
+fn gfxKeyPressed(app: i32, key: string): bool {
+    return gfx_key_pressed(app, key);
+}
+
+fn gfxMouseX(app: i32): float {
+    return gfx_mouse_x(app);
+}
+
+fn gfxMouseY(app: i32): float {
+    return gfx_mouse_y(app);
+}
+
+fn gfxMouseDeltaX(app: i32): float {
+    return gfx_mouse_delta_x(app);
+}
+
+fn gfxMouseDeltaY(app: i32): float {
+    return gfx_mouse_delta_y(app);
+}
+
+fn gfxLastError(): string {
+    return gfx_last_error();
+}

@@ -177,6 +177,34 @@ ModuleResolver makeResolver() {
     resolver.registerNative("fs_read_file");
     resolver.registerNative("fs_write_file");
     resolver.registerNative("fs_remove");
+    resolver.registerNative("gfx_create");
+    resolver.registerNative("gfx_destroy");
+    resolver.registerNative("gfx_should_close");
+    resolver.registerNative("gfx_poll");
+    resolver.registerNative("gfx_begin_frame");
+    resolver.registerNative("gfx_end_frame");
+    resolver.registerNative("gfx_clear");
+    resolver.registerNative("gfx_elapsed");
+    resolver.registerNative("gfx_delta_time");
+    resolver.registerNative("gfx_camera");
+    resolver.registerNative("gfx_camera_look_at");
+    resolver.registerNative("gfx_mesh_create");
+    resolver.registerNative("gfx_mesh_cube");
+    resolver.registerNative("gfx_mesh_quad");
+    resolver.registerNative("gfx_mesh_destroy");
+    resolver.registerNative("gfx_material_lit");
+    resolver.registerNative("gfx_material_unlit");
+    resolver.registerNative("gfx_material_destroy");
+    resolver.registerNative("gfx_set_light_direction");
+    resolver.registerNative("gfx_set_light_color");
+    resolver.registerNative("gfx_draw");
+    resolver.registerNative("gfx_key_down");
+    resolver.registerNative("gfx_key_pressed");
+    resolver.registerNative("gfx_mouse_x");
+    resolver.registerNative("gfx_mouse_y");
+    resolver.registerNative("gfx_mouse_delta_x");
+    resolver.registerNative("gfx_mouse_delta_y");
+    resolver.registerNative("gfx_last_error");
 
     return resolver;
 }
