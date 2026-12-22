@@ -678,6 +678,44 @@ Vm::Vm() : gc_(vyx_gc_create()) {
     registerNative("fs_read_file", nativeFsReadFile);
     registerNative("fs_write_file", nativeFsWriteFile);
     registerNative("fs_remove", nativeFsRemove);
+    registerNative("gc_unlock", [this](int argc, const Value* argv) {
+        (void)argc; (void)argv;
+        return Value(vyx_gc_unlock(gc_) ? 1 : 0);
+    });
+    registerNative("gc_lock", [this](int argc, const Value* argv) {
+        (void)argc; (void)argv;
+        return Value(vyx_gc_lock(gc_) ? 1 : 0);
+    });
+    registerNative("gc_is_unlocked", [this](int argc, const Value* argv) {
+        (void)argc; (void)argv;
+        return Value(vyx_gc_is_unlocked(gc_) ? 1 : 0);
+    });
+    registerNative("gc_collect", [this](int argc, const Value* argv) {
+        (void)argc; (void)argv;
+        vyx_gc_collect(gc_);
+        return Value{std::monostate{}};
+    });
+    registerNative("gc_collect_force", [this](int argc, const Value* argv) {
+        (void)argc; (void)argv;
+        vyx_gc_collect_force(gc_);
+        return Value{std::monostate{}};
+    });
+    registerNative("gc_verify", [this](int argc, const Value* argv) {
+        (void)argc; (void)argv;
+        return Value(vyx_gc_verify(gc_) ? 1 : 0);
+    });
+    registerNative("gc_alloc_raw", [this](int argc, const Value* argv) {
+        if (argc != 1 || !std::holds_alternative<std::int64_t>(argv[0]))
+            return Value{std::monostate{}};
+        void* ptr = vyx_gc_alloc_raw(gc_, static_cast<size_t>(std::get<std::int64_t>(argv[0])));
+        return Value(ptr ? static_cast<std::int64_t>(reinterpret_cast<std::intptr_t>(ptr)) : 0);
+    });
+    registerNative("gc_free_raw", [this](int argc, const Value* argv) {
+        if (argc != 1 || !std::holds_alternative<std::int64_t>(argv[0]))
+            return Value{std::monostate{}};
+        vyx_gc_free_raw(gc_, reinterpret_cast<void*>(static_cast<std::intptr_t>(std::get<std::int64_t>(argv[0]))));
+        return Value{std::monostate{}};
+    });
     registerNative("gfx_create", nativeGfxCreate);
     registerNative("gfx_begin_frame", nativeGfxBeginFrame);
     registerNative("gfx_clear", nativeGfxClear);

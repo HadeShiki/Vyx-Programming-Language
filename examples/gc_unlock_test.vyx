@@ -1,0 +1,25 @@
+let before = gc_is_unlocked();
+print("unlocked before:", before);
+gc_unlock();
+print("unlocked after:", gc_is_unlocked());
+
+let a = gc_alloc_raw(64);
+print("raw alloc ok:", a != 0);
+gc_free_raw(a);
+
+gc_collect();
+print("collect ok");
+
+gc_lock();
+print("unlocked after lock:", gc_is_unlocked());
+
+gc_collect_force();
+print("collect force ok");
+
+print("verify:", gc_verify());
+
+gc_unlock();
+gc_collect();
+gc_lock();
+print("gc_verify after:", gc_verify());
+print("ALL GC TESTS DONE");

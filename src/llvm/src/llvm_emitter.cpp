@@ -110,6 +110,14 @@ const NativeSig* nativeSignature(const std::string& name) {
         add("random_double", "vyxrt_random_double", {}, CType::Double, Ty::Double);
         add("fs_exists", "vyxrt_fs_exists", {CType::Ptr}, CType::Int32, Ty::Int);
         add("fs_list_dir", "vyxrt_fs_list_dir", {CType::Ptr}, CType::Ptr, Ty::Str);
+        add("gc_unlock", "vyx_gc_unlock_default", {}, CType::Int32, Ty::Int);
+        add("gc_lock", "vyx_gc_lock_default", {}, CType::Int32, Ty::Int);
+        add("gc_is_unlocked", "vyx_gc_is_unlocked_default", {}, CType::Int32, Ty::Int);
+        add("gc_collect", "vyx_gc_collect_default", {}, CType::Void, Ty::Void);
+        add("gc_collect_force", "vyx_gc_collect_force_default", {}, CType::Void, Ty::Void);
+        add("gc_verify", "vyx_gc_verify_default", {}, CType::Int32, Ty::Int);
+        add("gc_alloc_raw", "vyx_gc_alloc_raw_default", {CType::Int64}, CType::Ptr, Ty::Str);
+        add("gc_free_raw", "vyx_gc_free_raw_default", {CType::Ptr}, CType::Void, Ty::Void);
         return m;
     }();
     auto it = table.find(name);

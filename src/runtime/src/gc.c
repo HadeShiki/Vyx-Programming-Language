@@ -39,6 +39,13 @@ typedef struct GCImpl {
     size_t allocated_bytes;
     size_t reserved_bytes;
     size_t live_count;
+    int gc_disabled;
+    VyxGCHandle* roots;
+    size_t root_count;
+    size_t root_capacity;
+    void** raw_allocs;
+    size_t raw_count;
+    size_t raw_capacity;
 } GCImpl;
 
 static const uint32_t kSlotMask = 0x003FFFFFu;
@@ -98,6 +105,9 @@ static int decode_handle(VyxGCHandle handle, size_t* out_idx, uint32_t* out_gen)
     *out_gen = gen_part;
     return 1;
 }
+
+static int raw_alloc_track(GCImpl* impl, void* ptr);
+static int raw_alloc_untrack(GCImpl* impl, void* ptr);
 
 static Slot* live_slot(GCImpl* impl, VyxGCHandle handle) {
     size_t idx = 0;
@@ -223,6 +233,45 @@ VyxGC* vyx_gc_create(void) {
     return (VyxGC*)impl;
 }
 
+static VyxGC* g_default_gc = NULL;
+
+VyxGC* vyx_gc_default(void) {
+    if (!g_default_gc) g_default_gc = vyx_gc_create();
+    return g_default_gc;
+}
+
+int vyx_gc_unlock_default(void) {
+    return vyx_gc_unlock(vyx_gc_default());
+}
+
+int vyx_gc_lock_default(void) {
+    return vyx_gc_lock(vyx_gc_default());
+}
+
+int vyx_gc_is_unlocked_default(void) {
+    return vyx_gc_is_unlocked(vyx_gc_default());
+}
+
+void vyx_gc_collect_default(void) {
+    vyx_gc_collect(vyx_gc_default());
+}
+
+void vyx_gc_collect_force_default(void) {
+    vyx_gc_collect_force(vyx_gc_default());
+}
+
+int vyx_gc_verify_default(void) {
+    return vyx_gc_verify(vyx_gc_default());
+}
+
+void* vyx_gc_alloc_raw_default(size_t byte_size) {
+    return vyx_gc_alloc_raw(vyx_gc_default(), byte_size);
+}
+
+void vyx_gc_free_raw_default(void* ptr) {
+    vyx_gc_free_raw(vyx_gc_default(), ptr);
+}
+
 void vyx_gc_destroy(VyxGC* gc) {
     GCImpl* impl = (GCImpl*)gc;
     if (!impl) return;
@@ -235,6 +284,9 @@ void vyx_gc_destroy(VyxGC* gc) {
     for (size_t i = 0; i < impl->chunk_count; ++i) free(impl->chunks[i]);
     free(impl->chunks);
     free(impl->slots);
+    free(impl->roots);
+    for (size_t i = 0; i < impl->raw_count; ++i) free(impl->raw_allocs[i]);
+    free(impl->raw_allocs);
     free(impl);
 }
 
@@ -323,6 +375,10 @@ int vyx_gc_mark(VyxGC* gc, VyxGCHandle handle) {
 void vyx_gc_collect(VyxGC* gc) {
     GCImpl* impl = (GCImpl*)gc;
     if (!impl) return;
+    if (impl->gc_disabled) return;
+    for (size_t i = 0; i < impl->root_count; ++i) {
+        vyx_gc_mark(gc, impl->roots[i]);
+    }
     for (size_t i = 0; i < impl->slot_count; ++i) {
         Slot* slot = &impl->slots[i];
         if (type_of(slot) == VYX_GC_TYPE_NONE) continue;
@@ -335,6 +391,129 @@ void vyx_gc_collect(VyxGC* gc) {
         clear_slot(impl, slot);
         push_free_slot(impl, i);
     }
+}
+
+int vyx_gc_unlock(VyxGC* gc) {
+    GCImpl* impl = (GCImpl*)gc;
+    if (!impl) return 0;
+    int was_locked = !impl->gc_disabled;
+    impl->gc_disabled = 1;
+    return was_locked;
+}
+
+int vyx_gc_lock(VyxGC* gc) {
+    GCImpl* impl = (GCImpl*)gc;
+    if (!impl) return 0;
+    int was_unlocked = impl->gc_disabled;
+    impl->gc_disabled = 0;
+    return was_unlocked;
+}
+
+int vyx_gc_is_unlocked(const VyxGC* gc) {
+    const GCImpl* impl = (const GCImpl*)gc;
+    return impl ? impl->gc_disabled : 0;
+}
+
+static int raw_alloc_track(GCImpl* impl, void* ptr) {
+    if (impl->raw_count == impl->raw_capacity) {
+        size_t capacity = impl->raw_capacity ? impl->raw_capacity * 2 : 16;
+        void** grown = (void**)realloc(impl->raw_allocs, capacity * sizeof(void*));
+        if (!grown) return 0;
+        impl->raw_allocs = grown;
+        impl->raw_capacity = capacity;
+    }
+    impl->raw_allocs[impl->raw_count++] = ptr;
+    return 1;
+}
+
+static int raw_alloc_untrack(GCImpl* impl, void* ptr) {
+    for (size_t i = 0; i < impl->raw_count; ++i) {
+        if (impl->raw_allocs[i] == ptr) {
+            impl->raw_allocs[i] = impl->raw_allocs[--impl->raw_count];
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void* vyx_gc_alloc_raw(VyxGC* gc, size_t byte_size) {
+    GCImpl* impl = (GCImpl*)gc;
+    if (!impl) return NULL;
+    void* payload = malloc(byte_size == 0 ? 1 : byte_size);
+    if (!payload) return NULL;
+    if (!raw_alloc_track(impl, payload)) {
+        free(payload);
+        return NULL;
+    }
+    impl->reserved_bytes += byte_size;
+    return payload;
+}
+
+void vyx_gc_free_raw(VyxGC* gc, void* ptr) {
+    GCImpl* impl = (GCImpl*)gc;
+    if (!impl || !ptr) return;
+    if (raw_alloc_untrack(impl, ptr)) {
+        free(ptr);
+    }
+}
+
+void vyx_gc_collect_force(VyxGC* gc) {
+    GCImpl* impl = (GCImpl*)gc;
+    if (!impl) return;
+    int was_disabled = impl->gc_disabled;
+    impl->gc_disabled = 0;
+    vyx_gc_collect(gc);
+    impl->gc_disabled = was_disabled;
+}
+
+int vyx_gc_verify(const VyxGC* gc) {
+    const GCImpl* impl = (const GCImpl*)gc;
+    if (!impl) return 0;
+    for (size_t i = 0; i < impl->root_count; ++i) {
+        VyxGCHandle h = impl->roots[i];
+        size_t idx = 0;
+        uint32_t gen = 0;
+        if (!decode_handle(h, &idx, &gen)) return 0;
+        if (idx >= impl->slot_count) return 0;
+        const Slot* slot = &impl->slots[idx];
+        if (type_of(slot) == VYX_GC_TYPE_NONE) return 0;
+        if (generation_of(slot) != gen) return 0;
+    }
+    size_t head = impl->free_head;
+    size_t seen = 0;
+    while (head != 0) {
+        if (seen++ > impl->slot_count) return 0;
+        size_t idx = head - 1;
+        if (idx >= impl->slot_count) return 0;
+        head = impl->slots[idx].data.next_free;
+    }
+    return 1;
+}
+
+int vyx_gc_push_root(VyxGC* gc, VyxGCHandle handle) {
+    GCImpl* impl = (GCImpl*)gc;
+    if (!impl) return 0;
+    if (impl->root_count == impl->root_capacity) {
+        size_t capacity = impl->root_capacity ? impl->root_capacity * 2 : 64;
+        VyxGCHandle* grown = (VyxGCHandle*)realloc(impl->roots, capacity * sizeof(VyxGCHandle));
+        if (!grown) return 0;
+        impl->roots = grown;
+        impl->root_capacity = capacity;
+    }
+    impl->roots[impl->root_count++] = handle;
+    return 1;
+}
+
+int vyx_gc_pop_root(VyxGC* gc, VyxGCHandle handle) {
+    GCImpl* impl = (GCImpl*)gc;
+    if (!impl) return 0;
+    for (size_t i = 0; i < impl->root_count; ++i) {
+        if (impl->roots[i] == handle) {
+            impl->roots[i] = impl->roots[--impl->root_count];
+            return 1;
+        }
+    }
+    return 0;
 }
 
 size_t vyx_gc_allocated(const VyxGC* gc) {

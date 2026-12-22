@@ -194,6 +194,14 @@ ModuleResolver makeResolver() {
     resolver.registerNative("gfx_mouse_delta_x");
     resolver.registerNative("gfx_mouse_delta_y");
     resolver.registerNative("gfx_last_error");
+    resolver.registerNative("gc_unlock");
+    resolver.registerNative("gc_lock");
+    resolver.registerNative("gc_is_unlocked");
+    resolver.registerNative("gc_collect");
+    resolver.registerNative("gc_collect_force");
+    resolver.registerNative("gc_verify");
+    resolver.registerNative("gc_alloc_raw");
+    resolver.registerNative("gc_free_raw");
 
     return resolver;
 }

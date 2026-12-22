@@ -368,3 +368,8 @@ FodyWeavers.xsd
 build/
 *.vxx
 out.txt
+
+# OCaml build artifacts (codegen table generator)
+*.cmi
+*.cmx
+*.o

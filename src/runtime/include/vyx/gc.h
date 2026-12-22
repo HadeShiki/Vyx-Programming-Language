@@ -35,6 +35,11 @@ extern "C" {
  *  - Sweep rebuilds the free-slot list from scratch, so a slot can never be
  *    pushed twice, and no "marked but dead" state can survive a cycle.
  *
+ *  - GC can be unlocked (disabled) for system-level manual memory
+ *    management. While unlocked, collections are no-ops and nothing is
+ *    reclaimed automatically; use vyx_gc_alloc_raw/vyx_gc_free_raw for
+ *    fully manual memory. Locking re-enables collection and reclamation.
+ *
  *  - Not thread-safe. A VyxGC must be confined to one thread at a time.
  */
 
@@ -59,8 +64,24 @@ typedef enum {
  * or collector destruction). Use it to run C++ destructors on the payload. */
 typedef void (*VyxGCFinalizer)(void* payload, size_t byte_size);
 
+/* GC lifecycle. */
 VyxGC* vyx_gc_create(void);
 void vyx_gc_destroy(VyxGC* gc);
+
+/* Returns a process-wide default GC instance, created lazily.
+ * Used by the LLVM native backend which does not thread a VyxGC* through
+ * every call. */
+VyxGC* vyx_gc_default(void);
+
+/* No-arg wrappers around the default GC, convenient for the LLVM backend. */
+int vyx_gc_unlock_default(void);
+int vyx_gc_lock_default(void);
+int vyx_gc_is_unlocked_default(void);
+void vyx_gc_collect_default(void);
+void vyx_gc_collect_force_default(void);
+int vyx_gc_verify_default(void);
+void* vyx_gc_alloc_raw_default(size_t byte_size);
+void vyx_gc_free_raw_default(void* ptr);
 
 /* Register (or clear, with NULL) the finalizer for a type tag. */
 void vyx_gc_set_finalizer(VyxGC* gc, VyxGCType type, VyxGCFinalizer fn);
@@ -94,8 +115,28 @@ int vyx_gc_mark(VyxGC* gc, VyxGCHandle handle);
 
 /* Run a mark-and-sweep collection. All roots must already be marked.
  * Unmarked objects are finalized, their payloads released, and their
- * handles invalidated. */
+ * handles invalidated. When GC is unlocked this is a no-op. */
 void vyx_gc_collect(VyxGC* gc);
+
+/* Lock / unlock the collector. While unlocked, vyx_gc_collect() is a
+ * no-op and allocations return untracked raw memory. Locking re-enables
+ * collection and tracking. Returns the previous lock state (1 = locked). */
+int vyx_gc_unlock(VyxGC* gc);
+int vyx_gc_lock(VyxGC* gc);
+
+/* 1 when the collector is currently unlocked (collections disabled). */
+int vyx_gc_is_unlocked(const VyxGC* gc);
+
+/* Allocate `byte_size` bytes of raw, untracked memory. The caller owns the
+ * pointer and must free it with vyx_gc_free_raw(). The memory is not
+ * scanned by the collector. Returns NULL on failure. */
+void* vyx_gc_alloc_raw(VyxGC* gc, size_t byte_size);
+
+/* Free memory allocated with vyx_gc_alloc_raw(). Safe to call with NULL. */
+void vyx_gc_free_raw(VyxGC* gc, void* ptr);
+
+/* Force an immediate collection regardless of lock state. */
+void vyx_gc_collect_force(VyxGC* gc);
 
 /* Live payload bytes (the sum of the byte sizes requested by alloc). */
 size_t vyx_gc_allocated(const VyxGC* gc);
@@ -109,6 +150,10 @@ size_t vyx_gc_count(const VyxGC* gc);
 
 /* Number of slots in the handle table (high-water mark of live + free). */
 size_t vyx_gc_capacity(const VyxGC* gc);
+
+/* Verify internal consistency. Returns 1 when the heap is consistent, 0
+ * when corruption is detected. Intended for debugging / stress testing. */
+int vyx_gc_verify(const VyxGC* gc);
 
 #ifdef __cplusplus
 }

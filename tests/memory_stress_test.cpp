@@ -151,6 +151,64 @@ void testLargePayloadStress() {
     vyx_gc_destroy(gc);
 }
 
+/* GC unlock/lock: while unlocked, a normal collect must not free live
+   objects; while locked, collect must reclaim them. Raw allocations are
+   tracked separately and survive either mode until explicitly freed. */
+void testGcUnlockRegression() {
+    VyxGC* gc = vyx_gc_create();
+    assert(gc != nullptr);
+
+    assert(vyx_gc_is_unlocked(gc) == 0);
+
+    const VyxGCHandle h = vyx_gc_alloc(gc, VYX_GC_TYPE_CONSTANT, 64);
+    assert(h != VYX_GC_HANDLE_NULL);
+
+    assert(vyx_gc_unlock(gc) != 0);
+    assert(vyx_gc_is_unlocked(gc) == 1);
+
+    /* Unlocked collect must be a no-op: the object survives. */
+    vyx_gc_collect(gc);
+    assert(vyx_gc_count(gc) == 1);
+    assert(vyx_gc_is_valid(gc, h) != 0);
+    assert(vyx_gc_payload(gc, h) != nullptr);
+
+    /* Collecting while unlocked still reclaims garbage, not live roots. */
+    const VyxGCHandle dead = vyx_gc_alloc(gc, VYX_GC_TYPE_CONSTANT, 32);
+    assert(dead != VYX_GC_HANDLE_NULL);
+    vyx_gc_release(gc, dead);
+    vyx_gc_collect(gc);
+    assert(vyx_gc_is_valid(gc, h) != 0);
+    assert(vyx_gc_is_valid(gc, dead) == 0);
+
+    assert(vyx_gc_lock(gc) != 0);
+    assert(vyx_gc_is_unlocked(gc) == 0);
+
+    /* Locked collect reclaims unreferenced objects. */
+    const VyxGCHandle garbage = vyx_gc_alloc(gc, VYX_GC_TYPE_CONSTANT, 48);
+    assert(garbage != VYX_GC_HANDLE_NULL);
+    vyx_gc_release(gc, garbage);
+    vyx_gc_collect(gc);
+    assert(vyx_gc_is_valid(gc, h) != 0);
+    assert(vyx_gc_is_valid(gc, garbage) == 0);
+
+    /* Raw allocations are tracked and verifiable. */
+    void* raw = vyx_gc_alloc_raw(gc, 128);
+    assert(raw != nullptr);
+    assert(vyx_gc_verify(gc) != 0);
+    vyx_gc_free_raw(gc, raw);
+    assert(vyx_gc_verify(gc) != 0);
+
+    assert(vyx_gc_lock(gc) != 0);  /* already locked; idempotent */
+    vyx_gc_collect(gc);
+    assert(vyx_gc_is_valid(gc, h) != 0);
+    vyx_gc_release(gc, h);
+    vyx_gc_collect(gc);
+    assert(vyx_gc_is_valid(gc, h) == 0);
+    assert(vyx_gc_verify(gc) != 0);
+
+    vyx_gc_destroy(gc);
+}
+
 }  // namespace
 
 void runMemoryStressTests() {
@@ -165,6 +223,7 @@ void runMemoryStressTests() {
 
     testGcApiStress();
     testLargePayloadStress();
+    testGcUnlockRegression();
 
     std::cout << "memory stress: " << files.size() << " programs ok\n";
 }
