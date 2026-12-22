@@ -6,6 +6,7 @@ import { VyxHoverProvider } from "./hover";
 import { VyxDocumentSymbolProvider } from "./symbols";
 import { VyxDocumentFormatProvider } from "./format";
 import { VyxEditingProvider } from "./editing";
+import { VyxFoldingRangeProvider } from "./folding";
 
 export function activate(context: vscode.ExtensionContext): void {
     const bin = vscode.workspace.getConfiguration("vyx").get<string>("bin", "vyx");
@@ -33,6 +34,10 @@ export function activate(context: vscode.ExtensionContext): void {
         { language: "vyx", scheme: "file" },
         new VyxEditingProvider(),
         ";"
+    );
+    const folding = vscode.languages.registerFoldingRangeProvider(
+        { language: "vyx", scheme: "file" },
+        new VyxFoldingRangeProvider()
     );
 
     const runFile = vscode.commands.registerCommand("vyx.runFile", async () => {
@@ -77,6 +82,7 @@ export function activate(context: vscode.ExtensionContext): void {
         symbols,
         format,
         editing,
+        folding,
         runFile,
         checkFile,
         fmtFile

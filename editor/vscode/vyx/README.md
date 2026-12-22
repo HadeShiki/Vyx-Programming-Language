@@ -7,10 +7,11 @@
 - Smart Enter: auto-inserts the missing `;` after a complete statement, indents inside `{ }`, `( )`, `[ ]`, and continues `//` comments
 - Auto-trims spaces before `;` and collapses duplicate `;;` while typing
 - Snippet completion for `fn`, `let`, `const`, `if`, `else`, `while`, `for`, `do`, `try`, `struct`, `enum`, `import`, `return`, `print`, and `exit`
-- Colorized bracket pairs, bracket matching, and region folding markers
+- Colorized bracket pairs, bracket matching, and code folding for function bodies, structs, enums, and control-flow blocks
 - Commands: **Vyx: Run Current File**, **Vyx: Check Current File**, **Vyx: Format Current File**
 - Hover documentation for keywords and builtins
 - Diagnostics on save and document symbols for functions
+- Code folding for function bodies, structs, enums, and control-flow blocks
 
 ## Requirements
 
@@ -25,6 +26,10 @@
 None.
 
 ## Release Notes
+
+### Unreleased
+
+- Code folding for function bodies, structs, enums, and control-flow blocks (if/else, while, for, do, try/catch, loop, switch/match)
 
 ### 0.2.1
 
