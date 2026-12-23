@@ -733,83 +733,48 @@ int runDriver(const std::vector<std::string>& args) {
 
         /* Compile LLVM IR to object file. */
         std::string objPath = exePath + ".o";
-        std::string clangCmd = "clang-cl -O2 -c \"" + llPath + "\" -o \"" + objPath + "\"";
+        std::string clangCmd = "clang -O2 -c \"" + llPath + "\" -o \"" + objPath + "\"";
         int result = std::system(clangCmd.c_str());
         if (result != 0) {
-            std::cerr << "error: clang-cl compilation failed for '" << llPath << "'\n";
+            std::cerr << "error: clang compilation failed for '" << llPath << "'\n";
             return 1;
         }
         std::cout << "wrote " << objPath << '\n';
 
-#ifdef _WIN32
-        /* MSVC toolchain paths for compiling the Vyx runtime and linking. */
-        const std::string clPath =
-            "C:\\Program Files\\Microsoft Visual Studio\\18\\Enterprise\\"
-            "VC\\Tools\\MSVC\\14.50.35717\\bin\\Hostx64\\x64\\cl.exe";
-        const std::string linkPath =
-            "C:\\Program Files\\Microsoft Visual Studio\\18\\Enterprise\\"
-            "VC\\Tools\\MSVC\\14.50.35717\\bin\\Hostx64\\x64\\link.exe";
-        const std::string msvcInc =
-            "C:\\Program Files\\Microsoft Visual Studio\\18\\Enterprise\\"
-            "VC\\Tools\\MSVC\\14.50.35717\\include";
-        const std::string ucrtInc =
-            "C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\ucrt";
-        const std::string sharedInc =
-            "C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\shared";
-        const std::string umInc =
-            "C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\um";
-        const std::string msvcLib =
-            "C:\\Program Files\\Microsoft Visual Studio\\18\\Enterprise\\"
-            "VC\\Tools\\MSVC\\14.50.35717\\lib\\x64";
-        const std::string ucrtLib =
-            "C:\\Program Files (x86)\\Windows Kits\\10\\Lib\\10.0.26100.0\\ucrt\\x64";
-        const std::string umLib =
-            "C:\\Program Files (x86)\\Windows Kits\\10\\Lib\\10.0.26100.0\\um\\x64";
-
-        /* Write a batch file to avoid cmd.exe quoting issues with paths that
-           contain spaces. Each command runs on its own line. */
-        std::string batPath = exePath + "_build.bat";
-        std::ofstream bat(batPath);
-        if (!bat) {
-            std::cerr << "error: cannot write build script '" << batPath << "'\n";
-            return 1;
-        }
-        bat << "@echo off\n";
-
-        /* Compile Vyx runtime sources with cl.exe. */
+        /* Compile Vyx runtime sources with clang (cross-platform). */
         std::string rtDir = "src/runtime";
         std::string rtInclude = rtDir + "/include";
         std::vector<std::pair<std::string, std::string>> rtSources = {
-            {"os.c", exePath + "_rt_os.obj"},
-            {"runtime.c", exePath + "_rt_runtime.obj"},
-            {"llvm_helpers.c", exePath + "_rt_helpers.obj"},
+            {"os.c", exePath + "_rt_os.o"},
+            {"runtime.c", exePath + "_rt_runtime.o"},
+            {"llvm_helpers.c", exePath + "_rt_helpers.o"},
         };
         for (const auto& [name, obj] : rtSources) {
-            bat << "\"" << clPath << "\" /c /O2 /TC /std:c17 \"" << rtDir << "/src/" << name << "\" /Fo\""
-                << obj << "\" /I\"" << rtInclude << "\" /I\"" << msvcInc << "\" /I\""
-                << ucrtInc << "\" /I\"" << sharedInc << "\" /I\"" << umInc << "\"\n";
+            std::string cmd = "clang -O2 -c -std=c17 \"" + rtDir + "/src/" + name +
+                             "\" -o \"" + obj + "\" -I\"" + rtInclude + "\"";
+            result = std::system(cmd.c_str());
+            if (result != 0) {
+                std::cerr << "error: clang compilation failed for '" << name << "'\n";
+                return 1;
+            }
+            std::cout << "wrote " << obj << '\n';
         }
 
-        /* Link everything into a native executable with link.exe. */
-        bat << "\"" << linkPath << "\" /OUT:\"" << exePath << "\" \"" << objPath << "\"";
-        for (const auto& entry : rtSources) bat << " \"" << entry.second << "\"";
-        bat << " /LIBPATH:\"" << msvcLib << "\" /LIBPATH:\"" << ucrtLib << "\" /LIBPATH:\""
-            << umLib << "\" libcmt.lib kernel32.lib user32.lib advapi32.lib\n";
-        bat.close();
-
-        /* Execute the batch file. */
-        std::string runBatCmd = "cmd /c \"" + batPath + "\"";
-        result = std::system(runBatCmd.c_str());
+        /* Link everything into a native executable with clang. */
+        std::string linkCmd = "clang -O2 -o \"" + exePath + "\" \"" + objPath + "\"";
+        for (const auto& entry : rtSources) linkCmd += " \"" + entry.second + "\"";
+#ifdef _WIN32
+        linkCmd += " -lkernel32 -luser32 -ladvapi32";
+#else
+        linkCmd += " -lm -lpthread -ldl";
+#endif
+        result = std::system(linkCmd.c_str());
         if (result != 0) {
-            std::cerr << "error: build script failed for '" << exePath << "'\n";
+            std::cerr << "error: linking failed for '" << exePath << "'\n";
             return 1;
         }
         std::cout << "wrote " << exePath << '\n';
         return 0;
-#else
-        std::cerr << "error: --emit-native is only supported on Windows\n";
-        return 1;
-#endif
     }
 
     std::cerr << "error: unknown command '" << command << "'\n";
