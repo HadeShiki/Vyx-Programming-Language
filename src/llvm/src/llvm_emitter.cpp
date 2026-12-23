@@ -1,4 +1,5 @@
 #include "vyx/llvm/llvm_emitter.hpp"
+#include "os.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -423,6 +424,13 @@ std::string formatDouble(double value) {
     return out.str();
 }
 
+double nilDoubleValue() {
+    std::uint64_t bits = VYX_NIL_DOUBLE_BITS;
+    double value = 0.0;
+    std::memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
 class FunctionEmitter {
 public:
     FunctionEmitter(const ir::Module& module, const ModuleTypes& types, std::size_t index,
@@ -453,7 +461,10 @@ public:
 
         const int slots = slotCount(fn);
         for (int s = 0; s < slots; ++s) out_ << "  %s" << s << " = alloca i64, align 8\n";
-        for (int s = 0; s < slots; ++s) out_ << "  store i64 0, ptr %s" << s << ", align 8\n";
+        for (int s = 0; s < slots; ++s) {
+            out_ << "  store i64 " << nilCellFor(slotType(s)) << ", ptr %s" << s
+                 << ", align 8\n";
+        }
 
         /* Copy incoming arguments into their slots as raw i64 cells. */
         for (std::size_t p = 0; p < fnTypes.params.size() && static_cast<int>(p) < slots; ++p) {
@@ -475,7 +486,8 @@ public:
                 if (defs > 1) {
                     multiDefRegs_.insert(regIndex);
                     out_ << "  %r" << regIndex << ".slot = alloca i64, align 8\n";
-                    out_ << "  store i64 0, ptr %r" << regIndex << ".slot, align 8\n";
+                    out_ << "  store i64 " << nilCellFor(typeOf(regIndex)) << ", ptr %r"
+                         << regIndex << ".slot, align 8\n";
                 }
             }
         }
@@ -563,6 +575,36 @@ private:
         return normalize(fnTypes.regs[static_cast<std::size_t>(regIndex)]);
     }
 
+    Ty slotType(int index) const {
+        const FunctionTypes& fnTypes = types_.functions[index_];
+        if (index < 0 || index >= static_cast<int>(fnTypes.slots.size())) return Ty::Int;
+        return normalize(fnTypes.slots[static_cast<std::size_t>(index)]);
+    }
+
+    static std::string nilIntLit() {
+        return std::to_string(static_cast<long long>(VYX_NIL_INT));
+    }
+
+    static std::string nilDoubleBitsLit() {
+        return std::to_string(static_cast<long long>(VYX_NIL_DOUBLE_BITS));
+    }
+
+    static std::string nilDoubleLit() {
+        return formatDouble(nilDoubleValue());
+    }
+
+    std::string nilCellFor(Ty type) const {
+        switch (normalize(type)) {
+        case Ty::Bool: return "0";
+        case Ty::Double: return nilDoubleBitsLit();
+        case Ty::Str:
+        case Ty::Arr:
+        case Ty::Dict:
+        case Ty::Closure: return "0";
+        default: return nilIntLit();
+        }
+    }
+
     std::string fresh() { return "%t" + std::to_string(temp_++); }
 
     std::string freshFrameAddress() {
@@ -641,31 +683,63 @@ private:
         }
 
         if (from == Ty::Int && to == Ty::Double) {
-            out_ << "  " << dst << " = sitofp i64 " << src << " to double\n";
+            const std::string isnil = fresh();
+            out_ << "  " << isnil << " = icmp eq i64 " << src << ", " << nilIntLit() << "\n";
+            const std::string converted = fresh();
+            out_ << "  " << converted << " = sitofp i64 " << src << " to double\n";
+            out_ << "  " << dst << " = select i1 " << isnil << ", double " << nilDoubleLit()
+                 << ", double " << converted << "\n";
             return dst;
         }
         if (from == Ty::Double && to == Ty::Int) {
-            out_ << "  " << dst << " = fptosi double " << src << " to i64\n";
+            const std::string bits = fresh();
+            out_ << "  " << bits << " = bitcast double " << src << " to i64\n";
+            const std::string isnil = fresh();
+            out_ << "  " << isnil << " = icmp eq i64 " << bits << ", " << nilDoubleBitsLit() << "\n";
+            const std::string converted = fresh();
+            out_ << "  " << converted << " = fptosi double " << src << " to i64\n";
+            out_ << "  " << dst << " = select i1 " << isnil << ", i64 " << nilIntLit()
+                 << ", i64 " << converted << "\n";
             return dst;
         }
         if (isPointer(from) && to == Ty::Int) {
-            out_ << "  " << dst << " = ptrtoint ptr " << src << " to i64\n";
+            const std::string isnil = fresh();
+            out_ << "  " << isnil << " = icmp eq ptr " << src << ", null\n";
+            const std::string bits = fresh();
+            out_ << "  " << bits << " = ptrtoint ptr " << src << " to i64\n";
+            out_ << "  " << dst << " = select i1 " << isnil << ", i64 " << nilIntLit()
+                 << ", i64 " << bits << "\n";
             return dst;
         }
         if (from == Ty::Int && isPointer(to)) {
-            out_ << "  " << dst << " = inttoptr i64 " << src << " to ptr\n";
+            const std::string isnil = fresh();
+            out_ << "  " << isnil << " = icmp eq i64 " << src << ", " << nilIntLit() << "\n";
+            const std::string converted = fresh();
+            out_ << "  " << converted << " = inttoptr i64 " << src << " to ptr\n";
+            out_ << "  " << dst << " = select i1 " << isnil << ", ptr null, ptr "
+                 << converted << "\n";
             return dst;
         }
         if (isPointer(from) && to == Ty::Double) {
+            const std::string isnil = fresh();
+            out_ << "  " << isnil << " = icmp eq ptr " << src << ", null\n";
             const std::string bits = fresh();
             out_ << "  " << bits << " = ptrtoint ptr " << src << " to i64\n";
-            out_ << "  " << dst << " = bitcast i64 " << bits << " to double\n";
+            const std::string converted = fresh();
+            out_ << "  " << converted << " = bitcast i64 " << bits << " to double\n";
+            out_ << "  " << dst << " = select i1 " << isnil << ", double " << nilDoubleLit()
+                 << ", double " << converted << "\n";
             return dst;
         }
         if (from == Ty::Double && isPointer(to)) {
             const std::string bits = fresh();
             out_ << "  " << bits << " = bitcast double " << src << " to i64\n";
-            out_ << "  " << dst << " = inttoptr i64 " << bits << " to ptr\n";
+            const std::string isnil = fresh();
+            out_ << "  " << isnil << " = icmp eq i64 " << bits << ", " << nilDoubleBitsLit() << "\n";
+            const std::string converted = fresh();
+            out_ << "  " << converted << " = inttoptr i64 " << bits << " to ptr\n";
+            out_ << "  " << dst << " = select i1 " << isnil << ", ptr null, ptr "
+                 << converted << "\n";
             return dst;
         }
         return copyInto(dst, src, to);
@@ -797,6 +871,20 @@ private:
             return;
         }
 
+        if (std::holds_alternative<std::monostate>(value)) {
+            if (dstType == Ty::Bool) {
+                out_ << "  " << dst << " = and i1 false, true\n";
+            } else if (dstType == Ty::Double) {
+                out_ << "  " << dst << " = fadd double " << nilDoubleLit()
+                     << ", 0.000000e+00\n";
+            } else if (isPointer(dstType)) {
+                out_ << "  " << dst << " = inttoptr i64 0 to ptr\n";
+            } else {
+                out_ << "  " << dst << " = add i64 " << nilIntLit() << ", 0\n";
+            }
+            return;
+        }
+
         bool floating = false;
         double fp = 0.0;
         std::int64_t literal = 0;
@@ -808,7 +896,6 @@ private:
             floating = true;
             fp = std::get<double>(value);
         }
-        /* monostate (nil) stays literal 0. */
 
         if (dstType == Ty::Bool) {
             if (floating) {
@@ -870,11 +957,25 @@ private:
         if (normalize(type) == Ty::Bool) return value;
         const std::string tmp = fresh();
         if (normalize(type) == Ty::Double) {
-            out_ << "  " << tmp << " = fcmp une double " << value << ", 0.000000e+00\n";
+            const std::string nonzero = fresh();
+            const std::string bits = fresh();
+            const std::string isnil = fresh();
+            const std::string notnil = fresh();
+            out_ << "  " << nonzero << " = fcmp une double " << value << ", 0.000000e+00\n";
+            out_ << "  " << bits << " = bitcast double " << value << " to i64\n";
+            out_ << "  " << isnil << " = icmp eq i64 " << bits << ", " << nilDoubleBitsLit() << "\n";
+            out_ << "  " << notnil << " = xor i1 " << isnil << ", true\n";
+            out_ << "  " << tmp << " = and i1 " << nonzero << ", " << notnil << "\n";
         } else if (isPointer(type)) {
             out_ << "  " << tmp << " = icmp ne ptr " << value << ", null\n";
         } else {
-            out_ << "  " << tmp << " = icmp ne i64 " << value << ", 0\n";
+            const std::string nonzero = fresh();
+            const std::string isnil = fresh();
+            const std::string notnil = fresh();
+            out_ << "  " << nonzero << " = icmp ne i64 " << value << ", 0\n";
+            out_ << "  " << isnil << " = icmp eq i64 " << value << ", " << nilIntLit() << "\n";
+            out_ << "  " << notnil << " = xor i1 " << isnil << ", true\n";
+            out_ << "  " << tmp << " = and i1 " << nonzero << ", " << notnil << "\n";
         }
         return tmp;
     }
@@ -894,9 +995,9 @@ private:
         type = normalize(type);
         if (!value) {
             if (type == Ty::Bool) return "ret i1 false";
-            if (type == Ty::Double) return "ret double 0.000000e+00";
+            if (type == Ty::Double) return "ret double " + nilDoubleLit();
             if (isPointer(type)) return "ret ptr null";
-            return "ret i64 0";
+            return "ret i64 " + nilIntLit();
         }
         if (type == Ty::Bool) return "ret i1 " + *value;
         if (type == Ty::Double) return "ret double " + *value;
@@ -929,7 +1030,10 @@ private:
         }
 
         case ir::Opcode::Store: {
-            const std::string cell = box(reg(inst.src1), typeOf(inst.src1));
+            const Ty target = slotType(inst.src2);
+            const std::string converted =
+                convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), target);
+            const std::string cell = box(converted, target);
             out_ << "  store i64 " << cell << ", ptr " << slot(inst.src2) << ", align 8\n";
             break;
         }
@@ -1047,13 +1151,41 @@ private:
             const std::string truth = i1Dest(dst, dstType);
 
             if (type == Ty::Double) {
-                const char* cmp = inst.opcode == ir::Opcode::Equal ? "oeq"
-                                : inst.opcode == ir::Opcode::NotEqual ? "une"
-                                : inst.opcode == ir::Opcode::Less ? "olt"
-                                : inst.opcode == ir::Opcode::Greater ? "ogt"
-                                : inst.opcode == ir::Opcode::LessEqual ? "ole" : "oge";
-                out_ << "  " << truth << " = fcmp " << cmp << " double " << lhs << ", " << rhs
-                     << "\n";
+                if (inst.opcode == ir::Opcode::Equal || inst.opcode == ir::Opcode::NotEqual) {
+                    const std::string lhsBits = fresh();
+                    const std::string rhsBits = fresh();
+                    const std::string lhsNil = fresh();
+                    const std::string rhsNil = fresh();
+                    const std::string bothNil = fresh();
+                    const std::string anyNil = fresh();
+                    const std::string orderedEq = fresh();
+                    const std::string eq = fresh();
+                    out_ << "  " << lhsBits << " = bitcast double " << lhs << " to i64\n";
+                    out_ << "  " << rhsBits << " = bitcast double " << rhs << " to i64\n";
+                    out_ << "  " << lhsNil << " = icmp eq i64 " << lhsBits << ", "
+                         << nilDoubleBitsLit() << "\n";
+                    out_ << "  " << rhsNil << " = icmp eq i64 " << rhsBits << ", "
+                         << nilDoubleBitsLit() << "\n";
+                    out_ << "  " << bothNil << " = and i1 " << lhsNil << ", " << rhsNil << "\n";
+                    out_ << "  " << anyNil << " = or i1 " << lhsNil << ", " << rhsNil << "\n";
+                    out_ << "  " << orderedEq << " = fcmp oeq double " << lhs << ", " << rhs
+                         << "\n";
+                    out_ << "  " << eq << " = select i1 " << anyNil << ", i1 " << bothNil
+                         << ", i1 " << orderedEq << "\n";
+                    if (inst.opcode == ir::Opcode::Equal) {
+                        out_ << "  " << truth << " = and i1 " << eq << ", true\n";
+                    } else {
+                        const std::string inverted = fresh();
+                        out_ << "  " << inverted << " = xor i1 " << eq << ", true\n";
+                        out_ << "  " << truth << " = and i1 " << inverted << ", true\n";
+                    }
+                } else {
+                    const char* cmp = inst.opcode == ir::Opcode::Less ? "olt"
+                                    : inst.opcode == ir::Opcode::Greater ? "ogt"
+                                    : inst.opcode == ir::Opcode::LessEqual ? "ole" : "oge";
+                    out_ << "  " << truth << " = fcmp " << cmp << " double " << lhs << ", "
+                         << rhs << "\n";
+                }
             } else if (type == Ty::Str &&
                        (inst.opcode == ir::Opcode::Equal ||
                         inst.opcode == ir::Opcode::NotEqual)) {
@@ -1408,7 +1540,15 @@ private:
                  << ", i64 " << inst.src1 << ")\n";
             const std::string value = fresh();
             out_ << "  " << value << " = call ptr @vyxrt_upvalue_get(ptr " << cell << ")\n";
-            if (!dst.empty()) convertInto(dst, value, Ty::Closure, dstType);
+            if (!dst.empty()) {
+                if (isPointer(dstType)) {
+                    convertInto(dst, value, Ty::Closure, dstType);
+                } else {
+                    const std::string bits = fresh();
+                    out_ << "  " << bits << " = ptrtoint ptr " << value << " to i64\n";
+                    unboxInto(dst, bits, dstType);
+                }
+            }
             break;
         }
 
@@ -1582,7 +1722,8 @@ private:
         case ir::Opcode::Print: {
             const Ty type = typeOf(inst.src1);
             if (type == Ty::Double) {
-                out_ << "  call void @vyxrt_print_double(double " << reg(inst.src1) << ")\n";
+                out_ << "  call void @vyxrt_print_cell_double(double " << reg(inst.src1)
+                     << ")\n";
             } else if (type == Ty::Dict) {
                 const std::string str = fresh();
                 out_ << "  " << str << " = call ptr @vyxrt_dict_format(ptr " << reg(inst.src1) << ")\n";
@@ -1593,9 +1734,12 @@ private:
                 out_ << "  call void @vyxrt_print_str(ptr " << str << ")\n";
             } else if (isPointer(type)) {
                 out_ << "  call void @vyxrt_print_str(ptr " << reg(inst.src1) << ")\n";
-            } else {
+            } else if (type == Ty::Bool) {
                 const std::string value = convertInto(fresh(), reg(inst.src1), type, Ty::Int);
                 out_ << "  call void @vyxrt_print_int(i64 " << value << ")\n";
+            } else {
+                const std::string value = convertInto(fresh(), reg(inst.src1), type, Ty::Int);
+                out_ << "  call void @vyxrt_print_cell_int(i64 " << value << ")\n";
             }
             break;
         }
@@ -1650,6 +1794,8 @@ std::string emitLlvmIr(const ir::Module& module) {
     out << "declare void @vyxrt_print_int(i64)\n";
     out << "declare void @vyxrt_print_double(double)\n";
     out << "declare void @vyxrt_print_str(ptr)\n";
+    out << "declare void @vyxrt_print_cell_int(i64)\n";
+    out << "declare void @vyxrt_print_cell_double(double)\n";
     out << "declare ptr @vyxrt_concat(ptr, ptr)\n";
     out << "declare ptr @vyxrt_int_to_str(i64)\n";
     out << "declare ptr @vyxrt_double_to_str(double)\n";
