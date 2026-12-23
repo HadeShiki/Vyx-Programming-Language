@@ -115,6 +115,64 @@ export function activate(context: vscode.ExtensionContext): void {
         }
     );
 
+    const buildFile = vscode.commands.registerCommand("vyx.buildFile", async () => {
+        const editor = vscode.window.activeTextEditor;
+        if (!editor || editor.document.languageId !== "vyx") {
+            void vscode.window.showWarningMessage("Open a .vyx file first");
+            return;
+        }
+        const result = await client.build(editor.document.uri.fsPath);
+        if (result.ok) {
+            void vscode.window.showInformationMessage(`Vyx: built ${result.output ?? ""}`);
+        } else {
+            void vscode.window.showErrorMessage(`Vyx: build failed\n${result.stderr}`);
+        }
+    });
+
+    const disasmFile = vscode.commands.registerCommand("vyx.disasmFile", async () => {
+        const editor = vscode.window.activeTextEditor;
+        if (!editor || editor.document.languageId !== "vyx") {
+            void vscode.window.showWarningMessage("Open a .vyx file first");
+            return;
+        }
+        const result = await client.disasm(editor.document.uri.fsPath);
+        const channel = vscode.window.createOutputChannel("Vyx Disasm");
+        channel.appendLine(result.stdout || result.stderr);
+        channel.show();
+    });
+
+    const statsFile = vscode.commands.registerCommand("vyx.statsFile", async () => {
+        const editor = vscode.window.activeTextEditor;
+        if (!editor || editor.document.languageId !== "vyx") {
+            void vscode.window.showWarningMessage("Open a .vyx file first");
+            return;
+        }
+        const result = await client.stats(editor.document.uri.fsPath);
+        const channel = vscode.window.createOutputChannel("Vyx Stats");
+        channel.appendLine(result.stdout || result.stderr);
+        channel.show();
+    });
+
+    const emitLlvm = vscode.commands.registerCommand("vyx.emitLlvm", async () => {
+        const editor = vscode.window.activeTextEditor;
+        if (!editor || editor.document.languageId !== "vyx") {
+            void vscode.window.showWarningMessage("Open a .vyx file first");
+            return;
+        }
+        const result = await client.emitLlvm(editor.document.uri.fsPath);
+        if (result.code === 0) {
+            void vscode.window.showInformationMessage("Vyx: LLVM IR emitted");
+        } else {
+            void vscode.window.showErrorMessage(`Vyx: emit-llvm failed\n${result.stderr}`);
+        }
+    });
+
+    const runRepl = vscode.commands.registerCommand("vyx.runRepl", async () => {
+        const terminal = vscode.window.createTerminal("Vyx REPL");
+        terminal.sendText("vyx repl");
+        terminal.show();
+    });
+
     context.subscriptions.push(
         diagnostics,
         completion,
@@ -130,7 +188,12 @@ export function activate(context: vscode.ExtensionContext): void {
         runFile,
         checkFile,
         fmtFile,
-        declareSymbol
+        declareSymbol,
+        buildFile,
+        disasmFile,
+        statsFile,
+        emitLlvm,
+        runRepl
     );
 
     diagnostics.checkEditor();

@@ -93,7 +93,16 @@ export class VyxClient {
         return { ok: res.code === 0, output: res.stdout.trim() || null, stderr: res.stderr };
     }
 
-    async runFile(file: string): Promise<{ code: number; stdout: string; stderr: string }> {
-        return this.run(["run", file]);
+    async disasm(file: string): Promise<{ code: number; stdout: string; stderr: string }> {
+        return this.run(["disasm", file]);
+    }
+
+    async stats(file: string): Promise<{ code: number; stdout: string; stderr: string }> {
+        return this.run(["stats", file]);
+    }
+
+    async emitLlvm(file: string, output?: string): Promise<{ code: number; stdout: string; stderr: string }> {
+        const args = output ? ["--emit-llvm", file, "-o", output] : ["--emit-llvm", file];
+        return this.run(args);
     }
 }

@@ -80,22 +80,62 @@
         "command": "vyx.declareSymbol",
         "title": "Vyx: Declare Symbol",
         "enablement": "editorLangId == vyx"
+      },
+      {
+        "command": "vyx.buildFile",
+        "title": "Vyx: Build Current File",
+        "icon": "$(package)",
+        "enablement": "editorLangId == vyx"
+      },
+      {
+        "command": "vyx.disasmFile",
+        "title": "Vyx: Disassemble Current File",
+        "icon": "$(code)",
+        "enablement": "editorLangId == vyx"
+      },
+      {
+        "command": "vyx.statsFile",
+        "title": "Vyx: Show Stats",
+        "icon": "$(graph)",
+        "enablement": "editorLangId == vyx"
+      },
+      {
+        "command": "vyx.emitLlvm",
+        "title": "Vyx: Emit LLVM IR",
+        "icon": "$(file-code)",
+        "enablement": "editorLangId == vyx"
+      },
+      {
+        "command": "vyx.runRepl",
+        "title": "Vyx: Open REPL",
+        "icon": "$(terminal)",
+        "enablement": "true"
       }
     ],
-    "menus": {
-      "editor/title": [
-        {
-          "command": "vyx.runFile",
-          "when": "editorLangId == vyx",
-          "group": "navigation"
-        },
-        {
-          "command": "vyx.checkFile",
-          "when": "editorLangId == vyx",
-          "group": "navigation"
-        }
-      ]
-    },
+  "menus": {
+    "editor/title": [
+      {
+        "command": "vyx.runFile",
+        "when": "editorLangId == vyx",
+        "group": "navigation"
+      },
+      {
+        "command": "vyx.checkFile",
+        "when": "editorLangId == vyx",
+        "group": "navigation"
+      },
+      {
+        "command": "vyx.buildFile",
+        "when": "editorLangId == vyx",
+        "group": "navigation"
+      },
+      {
+        "command": "vyx.disasmFile",
+        "when": "editorLangId == vyx",
+        "group": "navigation"
+      }
+    ]
+  },
     "configuration": {
       "type": "object",
       "title": "Vyx configuration",
@@ -132,7 +172,32 @@
         "problemMatcher": ["$vyx"]
       }
     ],
-    "debuggers": [
+    "keybindings": [
+      {
+        "command": "vyx.runFile",
+        "key": "ctrl+f5",
+        "mac": "cmd+f5",
+        "when": "editorLangId == vyx"
+      },
+      {
+        "command": "vyx.checkFile",
+        "key": "ctrl+shift+b",
+        "mac": "cmd+shift+b",
+        "when": "editorLangId == vyx"
+      },
+      {
+        "command": "vyx.formatFile",
+        "key": "shift+alt+f",
+        "mac": "shift+option+f",
+        "when": "editorLangId == vyx"
+      },
+      {
+        "command": "vyx.buildFile",
+        "key": "ctrl+shift+b",
+        "mac": "cmd+shift+b",
+        "when": "editorLangId == vyx && false"
+      }
+    ],
       {
         "type": "vyx",
         "label": "Vyx Debugger",
