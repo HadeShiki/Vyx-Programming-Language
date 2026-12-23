@@ -74,15 +74,15 @@ Each `Inst` = `{op (uint8), a (int32), b (int32), c (int32)}`. Each `Proto` = `{
 - `string`: non-empty = true
 - `array`, `struct`/`dict`, `closure`: always true (any non-nil, non-false value is truthy)
 
-### 1.6 Gaps
+### 1.6 Current status and remaining limits
 
-1. **No stack overflow protection** — call depth capped at 8192 frames.
-2. **No debugger hooks / profiler API** — cannot inspect frame state from host.
+1. **Stack overflow protection** — call depth is capped at 8192 frames and reports a clean runtime error.
+2. **Debugger support** — `vyx debug` exposes a DAP server with breakpoints (`Op::Breakpoint`) and frame inspection.
 3. **No coroutine support** — frames are strictly stacked; no suspend/resume.
-4. **No bytecode versioning** — only magic `VYX1`; no version field.
-5. **No read/write barriers on upvalue cells** — GC roots mark open cells pointing into live frames.
+4. **Bytecode versioning** — `.vxx` header carries format version 2; mismatched versions are rejected on load (`bundle.cpp`).
+5. **Upvalue cells** — GC roots mark open cells pointing into live frames.
 
-GC, mark-and-sweep, upvalue cells, and bytecode validation (`passes.cpp`) are implemented.
+GC, mark-and-sweep, upvalue cells, bytecode validation (`validate.cpp`), and bytecode versioning are implemented.
 ---
 
 ## 2. Target VM Design (proposed)
@@ -96,12 +96,12 @@ Per the master prompt (Section 4.1), the VM should have:
 | Register-based | Current design | Implemented |
 | Efficient calls | Frame push/pop with arg copying | Implemented |
 | Constant handling | Constant pool per function with dedup | Implemented |
-| GC integration | Tracing GC optional; decision pending | Not implemented |
-| Bytecode validation | Verify opcodes/operands before execution | Not implemented |
-| Bytecode versioning | Add version field to `.vxx` header | Not implemented |
+| GC integration | Tracing GC optional; decision pending | Implemented (mark-and-sweep) |
+| Bytecode validation | Verify opcodes/operands before execution | Implemented |
+| Bytecode versioning | Add version field to `.vxx` header | Implemented (version 2) |
 
 ---
 
 ## 3. Relationship to LLVM Backend
 
-The VM and LLVM backend must produce identical observable behavior (Section 3.3 consistency). Currently the LLVM backend is a stub and does not satisfy this. When the LLVM backend is implemented, the same conformance test programs must run on both backends.
+The VM and LLVM backend must produce identical observable behavior. The LLVM backend is implemented as a text emitter with a C17 runtime, and the conformance suite checks VM-vs-LLVM parity for every conformance case (native execution is covered by the native parity tests).
