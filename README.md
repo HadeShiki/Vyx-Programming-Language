@@ -52,11 +52,15 @@ vyx repl
 - **Structs & Enums:** `struct Name { field: T }`, `enum Name { V1, V2 }`, field access
 - **Arrays:** `[a, b, c]` literals, `arr[i]` access, `ArrayLen` opcode
 - **Closures:** `fn (params) { body }` captures enclosing scope variables by reference
+- **Dictionaries & For-In:** `{key: value}` literals, dict indexing, `for x in array|string|dict`
+- **Optionals:** `T?` accepts `T` or `nil` and rejects implicit narrowing to `T`
 - **String/Int/Float/Bool:** primitives with UTF-8 strings
 - **Error handling:** `try`/`catch` with located diagnostics
 - **Module System:** `import "path.vyx";` with `.vxx` bundle caching
 - **LLVM Backend:** `--emit-llvm` produces IR text; `--emit-native` builds a native `.exe` (Windows, clang-cl + MSVC link)
-- **Mark-Sweep GC:** generation-aware handles, adaptive threshold
-- **Bytecode Validation:** opcodes and operands validated before execution
+- **Mark-Sweep GC:** generation-aware handles, adaptive threshold, optional manual `gc_unlock`/`gc_alloc_raw`
+- **Bytecode Validation & Versioning:** opcodes and operands validated before execution; `.vxx` format version 2
 - **Formatter:** `vyx fmt` pretty-prints source
 - **REPL:** `vyx repl` interactive evaluation
+- **Tooling:** `vyx lsp` language server, `vyx debug` DAP debugger, `vyx check`, `vyx disasm`, `vyx stats`
+- **Graphics:** D3D11 renderer behind the `gfx` stdlib (`gfxCreate`, mesh, material, camera, draw)
