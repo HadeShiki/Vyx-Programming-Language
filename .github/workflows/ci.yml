@@ -16,6 +16,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Clang (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          choco install llvm --version=18.1.8 -y
+          echo "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+
+      - name: Install Clang (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang
+
+      - name: Install Clang (macOS)
+        if: runner.os == 'macOS'
+        run: brew install llvm
+
       - name: Setup Ninja
         uses: seanmiddleditch/gha-setup-ninja@v6
 
