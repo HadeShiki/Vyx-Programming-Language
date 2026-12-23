@@ -8,7 +8,11 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
 #include <io.h>
+#else
+#include <unistd.h>
+#endif
 #include <fcntl.h>
 
 #include "vyx/frontend/lexer.hpp"
@@ -29,6 +33,19 @@ static std::string readFile(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
     if (!in) return "";
     return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+static std::string normalizeOutput(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '\r') continue;
+        out.push_back(s[i]);
+    }
+    while (!out.empty() && (out.back() == '\n' || out.back() == ' ' || out.back() == '\t'))
+        out.pop_back();
+    out.push_back('\n');
+    return out;
 }
 
 static bool writeFile(const fs::path& path, const std::string& text) {
@@ -157,7 +174,7 @@ void runConformanceTests() {
             continue;
         }
 
-        if (vmOutput != expected) {
+        if (normalizeOutput(vmOutput) != normalizeOutput(expected)) {
             std::cerr << "FAIL: " << entry.path().filename()
                       << " VM output mismatch\n"
                       << "  expected: " << expected

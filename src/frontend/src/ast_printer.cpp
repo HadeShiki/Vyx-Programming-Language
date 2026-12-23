@@ -55,7 +55,7 @@ void printExpr(const ast::BaseExpr& expr, std::ostringstream& out, int depth) {
         return;
     }
     if (const auto* idx = dynamic_cast<const ast::ArrayIndexExpr*>(&expr)) {
-        out << idx->isDict ? "dictIndex\n" : "index\n";
+        out << (idx->isDict ? "dictIndex\n" : "index\n");
         printExpr(*idx->object, out, depth + 1);
         printExpr(*idx->index, out, depth + 1);
         return;
@@ -180,7 +180,7 @@ void printStmt(const ast::BaseStmt& stmt, std::ostringstream& out, int depth) {
         return;
     }
     if (const auto* arrayAssign = dynamic_cast<const ast::ArrayAssignStmt*>(&stmt)) {
-        out << arrayAssign->isDict ? "dictAssign\n" : "arrayAssign\n";
+        out << (arrayAssign->isDict ? "dictAssign\n" : "arrayAssign\n");
         printExpr(*arrayAssign->object, out, depth + 1);
         printExpr(*arrayAssign->index, out, depth + 1);
         printExpr(*arrayAssign->value, out, depth + 1);

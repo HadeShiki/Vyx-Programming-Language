@@ -18,7 +18,11 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
 #include <io.h>
+#else
+#include <unistd.h>
+#endif
 #include <fcntl.h>
 #include <process.h>
 
@@ -236,7 +240,11 @@ bool buildAndRunNative(const std::string& ir, const std::string& compiler,
         (runtimeDir / "src" / "llvm_helpers.c").string(),
         "-static", "-o", exe.string()};
     if (runProcessNoShell(compiler, linkArgs, buildLog.string()) != 0) {
-        error = "native build failed: " + readFile(buildLog);
+        std::string buildOutput = readFile(buildLog);
+        std::cerr << "native build failed (exit != 0)\n"
+                  << "  command: " << compiler << " " << ll.string() << " ...\n"
+                  << "  output:  " << buildOutput << "\n";
+        error = "native build failed: " + buildOutput;
         fs::remove_all(tmp);
         return false;
     }
@@ -253,7 +261,11 @@ bool buildAndRunNative(const std::string& ir, const std::string& compiler,
                       (runtimeDir / "src" / "llvm_helpers.c").string() +
                       "\" -static -o \"" + exe.string() + "\" 2> \"" + buildLog.string() + "\"";
     if (std::system(cmd.c_str()) != 0) {
-        error = "native build failed: " + readFile(buildLog);
+        std::string buildOutput = readFile(buildLog);
+        std::cerr << "native build failed (exit != 0)\n"
+                  << "  command: " << cmd << "\n"
+                  << "  output:  " << buildOutput << "\n";
+        error = "native build failed: " + buildOutput;
         fs::remove_all(tmp);
         return false;
     }
