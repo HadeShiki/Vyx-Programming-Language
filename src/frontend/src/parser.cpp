@@ -95,7 +95,9 @@ ast::Module Parser::parseModule() {
 
 std::string Parser::parseTypeName() {
     Token token = matchOrError(TokenKind::Identifier, "expected a type name");
-    return std::string(token.lexeme);
+    std::string name(token.lexeme);
+    while (match(TokenKind::Question)) name += '?';
+    return name;
 }
 
 ast::FunctionDecl Parser::parseFunction() {
@@ -105,6 +107,17 @@ ast::FunctionDecl Parser::parseFunction() {
     Token name = matchOrError(TokenKind::Identifier, "expected a function name");
     fn.name = std::string(name.lexeme);
     fn.location = name.location;
+    if (match(TokenKind::Lt)) {
+        if (!check(TokenKind::Gt)) {
+            while (true) {
+                Token typeParam = matchOrError(TokenKind::Identifier, "expected a type parameter name");
+                if (typeParam.kind == TokenKind::Identifier)
+                    fn.typeParameters.push_back(std::string(typeParam.lexeme));
+                if (!match(TokenKind::Comma)) break;
+            }
+        }
+        matchOrError(TokenKind::Gt, "expected '>' after type parameters");
+    }
     matchOrError(TokenKind::LParen, "expected '(' after function name");
     if (!check(TokenKind::RParen)) {
         while (true) {
