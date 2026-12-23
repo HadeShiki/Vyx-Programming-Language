@@ -55,43 +55,45 @@ char* vyxrt_int_to_str(long long value);
 char* vyxrt_double_to_str(double value);
 ```
 
-### 1.3 C++ compiler-as-library API
+### 1.3 Embedding API (implemented)
 
-No stable `vyx/cpp.hpp` or `vyx.h` public compiler API exists yet. The `driver/` CLI is the primary interface. Blueprint mentions `vyx/cpp.hpp` (compiler-as-library) and `vyx.h` (C ABI for embedding) but neither is implemented.
+The C embedding API lives in `src/runtime/include/vyx/embedding.h` with implementation in
+`src/embedding/src/embedding.cpp`. The user guide is `docs/embedding.md` and the API reference
+is `docs/EMBEDDING_API.md`. The `vyx/cpp.hpp` C++ compiler-as-library API does not exist yet;
+the C API and the `driver/` CLI are the supported interfaces.
 
 ### 1.4 What an embedder can do today
 
-- Link `vyxrt` (static) into a C/C++ application.
-- Call `vyxrt_print_int` / `vyxrt_print_str` / `vyxrt_sleep_ms` from Vyx code via `print`.
-- Call `vyxrt_alloc` / `vyxrt_free` / `vyxrt_reset` directly (but `free` is a no-op).
+- Link `vyxrt` (static) and `vyx-embedding` into a C/C++ application.
+- Create/destroy a `VyxState` (`vyx_state_create` / `vyx_state_destroy`).
+- Compile and run Vyx source (`vyx_compile`, `vyx_load_source`, `vyx_run`, `vyx_exec`, `vyx_eval`).
+- Call named Vyx functions (`vyx_call`) and register C natives (`vyx_register_native`).
+- Pass and inspect values with `VyxValue` (`vyx_value_*` constructors, getters, release).
+- Read error messages through `vyx_state_last_error`.
 
-### 1.5 What an embedder cannot do today
+### 1.5 Remaining limits
 
-- Create/destroy a Vyx runtime state (no `vyx_state_create` / `vyx_state_destroy`).
-- Load/compile/execute Vyx source from C (no `vyx_compile` / `vyx_run` C API).
-- Call Vyx functions from C/C++ (no function lookup or invocation API).
-- Register native functions callable from Vyx (no `vyx_register_native` API).
-- Pass structured values between host and Vyx (no value get/set API).
-- Handle runtime errors from C (no error out-parameter or callback API).
-- Manage memory safely across the host/Vy boundary (no ownership documentation).
+- No structured error codes are returned yet (`VyxError` enum is declared but functions return int).
+- No C++ `vyx/cpp.hpp` compiler-as-library API.
+- One state per thread; states are not thread-safe.
 
 ---
 
-## 2. Target Embedding API (proposed)
+## 2. Embedding API status
 
-Per the master prompt (Section 4.5), the embedding API should provide:
+Per the master prompt (Section 4.5), the embedding API provides:
 
-| Capability | Proposed C API | Status |
-|------------|---------------|--------|
-| Create/destroy state | `vyx_state* vyx_state_create(void); void vyx_state_destroy(vyx_state*);` | Not implemented |
-| Load source | `vyx_error_t vyx_load_source(vyx_state*, const char* path, ...);` | Not implemented |
-| Compile | `vyx_error_t vyx_compile(vyx_state*, const char* source, ...);` | Not implemented |
-| Execute | `vyx_error_t vyx_run(vyx_state*, const char* entry, ...);` | Not implemented |
-| Call Vyx function | `vyx_error_t vyx_call(vyx_state*, const char* name, vyx_value* args, int argc, vyx_value* out);` | Not implemented |
-| Register native | `vyx_error_t vyx_register_native(vyx_state*, const char* name, vyx_native_fn fn, void* userdata);` | Not implemented |
-| Value access | `vyx_value` type with type tag + getters (int/float/string/bool/nil) | Not implemented |
-| Error handling | `vyx_error_t` out-parameter or callback; located diagnostics | Not implemented |
-| Memory | `vyx_alloc`/`vyx_free` with ownership documentation | Not implemented |
+| Capability | C API | Status |
+|------------|-------|--------|
+| Create/destroy state | `vyx_state_create` / `vyx_state_destroy` | Implemented |
+| Load source | `vyx_load_source` | Implemented |
+| Compile | `vyx_compile` | Implemented |
+| Execute | `vyx_run` / `vyx_exec` / `vyx_eval` | Implemented |
+| Call Vyx function | `vyx_call` | Implemented |
+| Register native | `vyx_register_native` | Implemented |
+| Value access | `VyxValue` type tag + getters/constructors | Implemented |
+| Error handling | `vyx_state_last_error` string message | Implemented (string message; structured error enum unused) |
+| Memory | `vyx_value_release` ownership documented in `docs/EMBEDDING_API.md` | Implemented |
 
 ### 2.2 Value type (proposed)
 
