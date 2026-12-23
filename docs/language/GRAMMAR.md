@@ -47,10 +47,22 @@ assign_stmt   ::= identifier '=' expression ';'
 expr_stmt     ::= expression ';'
 break_stmt    ::= 'break' ';'
 continue_stmt ::= 'continue' ';'
-function      ::= 'fn' identifier '(' parameter (',' parameter)* ')' (':' type_name)? block_stmt
+function      ::= 'fn' identifier ('<' identifier (',' identifier)* '>')? '(' parameter (',' parameter)* ')' (':' type_name)? block_stmt
 parameter     ::= identifier (':' type_name)?
-type_name     ::= identifier
+type_name     ::= identifier '?'?
 ```
+
+### Generic functions
+
+`fn id<T>(x: T): T { return x; }` declares a generic function. Type parameters are
+inferred from call arguments and specialized per concrete type set. Generic structs,
+enums, explicit type arguments, and bounds are not part of the current grammar.
+
+### Optional types
+
+`T?` is a nullable type. `let x: int? = nil;`, parameters, returns, struct fields, and
+function expressions all accept the optional suffix. `nil` and `T` assign to `T?`; `T?`
+does not assign to `T`, so nil-checked programs compare against `nil` first.
 
 ### Expression grammar (precedence, low → high)
 
