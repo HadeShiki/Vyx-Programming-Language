@@ -151,7 +151,11 @@ int runProcessNoShell(const std::string& program, const std::vector<std::string>
                       const std::string& logPath) {
     std::string command = shellFreeCommand(program, args);
 
-    HANDLE log = CreateFileA(logPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+    SECURITY_ATTRIBUTES sa{};
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+
+    HANDLE log = CreateFileA(logPath.c_str(), GENERIC_WRITE, 0, &sa, CREATE_ALWAYS,
                             FILE_ATTRIBUTE_NORMAL, nullptr);
     if (log == INVALID_HANDLE_VALUE) return -1;
 
