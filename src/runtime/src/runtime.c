@@ -130,6 +130,24 @@ void vyxrt_print_str(const char* text) {
     puts(text ? text : "nil");
 }
 
+void vyxrt_print_cell_int(long long value) {
+    if (value == VYX_NIL_INT) {
+        puts("nil");
+        return;
+    }
+    printf("%lld\n", value);
+}
+
+void vyxrt_print_cell_double(double value) {
+    uint64_t bits = 0;
+    memcpy(&bits, &value, sizeof(bits));
+    if (bits == VYX_NIL_DOUBLE_BITS) {
+        puts("nil");
+        return;
+    }
+    printf("%g\n", value);
+}
+
 char* vyxrt_read_line(void) {
     size_t capacity = 64;
     size_t length = 0;
