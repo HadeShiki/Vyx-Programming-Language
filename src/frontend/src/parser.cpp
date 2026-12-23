@@ -80,10 +80,27 @@ void Parser::skipToStatementEnd() {
 
 ast::Module Parser::parseModule() {
     ast::Module module;
+
+    /* Top-of-file attributes: ![name(args)] ... stacked before any code. */
+    while (check(TokenKind::Bang)) {
+        auto attr = parseAttribute();
+        if (attr.has_value()) module.attributes.push_back(std::move(attr.value()));
+        if (hadError_) break;
+    }
+
     while (!check(TokenKind::End)) {
         depthFailure_ = false;
         if (check(TokenKind::Fn)) {
-            module.functions.push_back(parseFunction());
+            /* Function-level attributes #[attr] ... stacked before fn. */
+            std::vector<ast::Attribute> fnAttrs;
+            while (check(TokenKind::Bang)) {
+                auto attr = parseAttribute();
+                if (attr.has_value()) fnAttrs.push_back(std::move(attr.value()));
+                if (hadError_) break;
+            }
+            auto fn = parseFunction();
+            fn.attributes = std::move(fnAttrs);
+            module.functions.push_back(std::move(fn));
         } else {
             auto stmt = parseStatement();
             if (stmt) module.statements.push_back(std::move(stmt));
@@ -791,6 +808,50 @@ std::unique_ptr<ast::BaseExpr> Parser::parsePrimary() {
         expr->value = std::monostate{};
         return expr;
     }
+}
+
+/* Parse a top-of-file attribute: ![name(arg1, arg2, ...)]
+   The leading '!' has already been consumed by the caller. */
+std::optional<ast::Attribute> Parser::parseAttribute() {
+    ast::Attribute attr;
+    attr.location = peek().location;  /* location of '!' */
+    advance();  /* consume '!' */
+
+    if (!match(TokenKind::Lbracket)) {
+        errorAt(peek(), "expected '[' after '!' in attribute");
+        return std::nullopt;
+    }
+
+    Token nameTok = matchOrError(TokenKind::Identifier, "expected attribute name");
+    if (nameTok.kind != TokenKind::Identifier) return std::nullopt;
+    attr.name = std::string(nameTok.lexeme);
+
+    if (!match(TokenKind::LParen)) {
+        errorAt(peek(), "expected '(' after attribute name");
+        return std::nullopt;
+    }
+
+    if (!check(TokenKind::RParen)) {
+        while (true) {
+            if (check(TokenKind::Identifier)) {
+                Token argTok = advance();
+                attr.args.push_back(std::string(argTok.lexeme));
+            } else if (check(TokenKind::StringLiteral)) {
+                Token argTok = advance();
+                attr.args.push_back(std::string(argTok.lexeme));
+            } else {
+                errorAt(peek(), "expected attribute argument");
+                break;
+            }
+            if (!match(TokenKind::Comma)) break;
+        }
+    }
+
+    matchOrError(TokenKind::RParen, "expected ')' after attribute arguments");
+    matchOrError(TokenKind::Rbracket, "expected ']' to close attribute");
+
+    if (hadError_) return std::nullopt;
+    return attr;
 }
 
 }

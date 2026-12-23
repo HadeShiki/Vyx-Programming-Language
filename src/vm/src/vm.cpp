@@ -656,7 +656,10 @@ Value nativeGfxDestroy(int argc, const Value* argv) {
 
 }  // namespace
 
-Vm::Vm() : gc_(vyx_gc_create()) {
+Vm::Vm() : Vm(VYX_GC_MODE_TRACING) {}
+
+Vm::Vm(VyxGCMode mode) : gcMode_(mode) {
+    gc_ = vyx_gc_create_with_mode(mode);
     if (gc_) vyx_gc_set_finalizer(gc_, VYX_GC_TYPE_CONSTANT, &finalizeConstant);
     mark_stack_.reserve(256);
 
@@ -896,6 +899,7 @@ std::string Vm::format(VyxGC* gc, const ir::Constant& value) {
 void Vm::collectGarbage(std::vector<Frame>& frames,
                         const std::vector<Proto>& functions) {
     if (!gc_) return;
+    if (gcMode_ == VYX_GC_MODE_MANUAL) return;
 
     mark_stack_.clear();
 
@@ -1081,7 +1085,8 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
         ++frame.ip;
         ++instructions_since_gc_;
 
-        if ((instructions_since_gc_ & 31u) == 0 &&
+        if (gcMode_ != VYX_GC_MODE_MANUAL &&
+            (instructions_since_gc_ & 31u) == 0 &&
             vyx_gc_allocated(gc_) - bytes_at_last_gc >= gc_threshold_) {
             collectGarbage(frames_, module.functions);
             bytes_at_last_gc = vyx_gc_allocated(gc_);

@@ -157,6 +157,8 @@ struct Function {
     std::string name;
     int paramCount = 0;
     int localCount = 0;
+    bool inlineHint = false;   /* #[inline] — suggest inlining at call sites */
+    bool pure = false;         /* #[pure] — no side effects, safe for CSE/DCE */
     std::vector<ir::Constant> constants;
     std::vector<Upvalue> upvalues;  /* upvalues this function captures from enclosing scopes */
     std::vector<Inst> code;

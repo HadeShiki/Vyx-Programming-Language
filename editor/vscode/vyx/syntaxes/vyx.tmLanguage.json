@@ -3,6 +3,9 @@
   "name": "Vyx",
   "patterns": [
     {
+      "include": "#attribute"
+    },
+    {
       "include": "#comment"
     },
     {
@@ -31,6 +34,19 @@
     }
   ],
   "repository": {
+    "attribute": {
+      "patterns": [
+        {
+          "name": "meta.attribute.vyx",
+          "match": "(!#?)\\[([a-zA-Z_][a-zA-Z0-9_]*)(\\([^)]*\\))?\\]",
+          "captures": {
+            "1": { "name": "punctuation.definition.attribute.vyx" },
+            "2": { "name": "entity.name.function.decorator.vyx" },
+            "3": { "name": "meta.attribute.arguments.vyx" }
+          }
+        }
+      ]
+    },
     "comment": {
       "patterns": [
         {

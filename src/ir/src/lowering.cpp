@@ -1010,6 +1010,10 @@ ir::Module lowerToIr(const ast::Module& module,
         lowerer.structFieldCounts = structFieldCounts;
         lowerer.fn.name = decl.name;
         lowerer.fn.paramCount = static_cast<int>(decl.parameters.size());
+        for (const auto& attr : decl.attributes) {
+            if (attr.name == "inline") lowerer.fn.inlineHint = true;
+            if (attr.name == "pure") lowerer.fn.pure = true;
+        }
         lowerer.fn.localCount = decl.maxSlots > 0 ? decl.maxSlots : lowerer.fn.paramCount;
         if (!decl.typeParameters.empty()) {
             int nilReg = lowerer.fresh();

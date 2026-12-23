@@ -214,7 +214,7 @@ int commandRun(const std::string& path) {
         reportError(error);
         return 1;
     }
-    vm::Vm vm;
+    vm::Vm vm(bytecode.gcMode);
     if (!vm.run(bytecode, error)) {
         reportError(error);
         return 1;
@@ -250,7 +250,7 @@ int commandRunBundle(const std::string& path) {
         reportError(error);
         return 1;
     }
-    vm::Vm vm;
+    vm::Vm vm(module.gcMode);
     if (!vm.run(module, error)) {
         reportError(error);
         return 1;

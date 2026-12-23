@@ -49,6 +49,13 @@ typedef uint32_t VyxGCHandle;
 
 #define VYX_GC_HANDLE_NULL ((VyxGCHandle)0)
 
+/* GC mode: tracing (mark-and-sweep, automatic) or manual (deterministic
+ * free, no collector cycle — like C/C++/Rust ownership). */
+typedef enum {
+    VYX_GC_MODE_TRACING = 0,  /* mark-and-sweep collector runs automatically */
+    VYX_GC_MODE_MANUAL = 1,   /* no collection; caller frees every object explicitly */
+} VyxGCMode;
+
 /* Maximum number of simultaneously live objects (22-bit slot index). */
 #define VYX_GC_MAX_OBJECTS ((uint32_t)0x003FFFFFu)
 
@@ -66,7 +73,14 @@ typedef void (*VyxGCFinalizer)(void* payload, size_t byte_size);
 
 /* GC lifecycle. */
 VyxGC* vyx_gc_create(void);
+
+/* Create a collector in `mode`. `vyx_gc_create()` defaults to tracing mode. */
+VyxGC* vyx_gc_create_with_mode(VyxGCMode mode);
+
 void vyx_gc_destroy(VyxGC* gc);
+
+/* Query the collector's mode. */
+VyxGCMode vyx_gc_mode(const VyxGC* gc);
 
 /* Returns a process-wide default GC instance, created lazily.
  * Used by the LLVM native backend which does not thread a VyxGC* through
@@ -92,8 +106,17 @@ void vyx_gc_set_finalizer(VyxGC* gc, VyxGCType type, VyxGCFinalizer fn);
 VyxGCHandle vyx_gc_alloc(VyxGC* gc, VyxGCType type, size_t byte_size);
 
 /* Release an object immediately. The handle and every copy of it become
- * invalid. Safe to call with NULL / stale / null handles. */
+ * invalid. Safe to call with NULL / stale / null handles. In manual mode this
+ * is the deterministic free (like `delete`/`free`/`drop`); in tracing mode it
+ * is an explicit early reclamation. */
 void vyx_gc_release(VyxGC* gc, VyxGCHandle handle);
+
+/* Deterministic free of a GC object. Identical to vyx_gc_release; provided
+ * as a clearer name for manual-mode callers. Safe to call with NULL / stale /
+ * null handles. */
+static inline void vyx_gc_free(VyxGC* gc, VyxGCHandle handle) {
+    vyx_gc_release(gc, handle);
+}
 
 /* Payload pointer, or NULL when the handle is null, stale or collected. */
 void* vyx_gc_payload(VyxGC* gc, VyxGCHandle handle);
@@ -115,7 +138,8 @@ int vyx_gc_mark(VyxGC* gc, VyxGCHandle handle);
 
 /* Run a mark-and-sweep collection. All roots must already be marked.
  * Unmarked objects are finalized, their payloads released, and their
- * handles invalidated. When GC is unlocked this is a no-op. */
+ * handles invalidated. When GC is unlocked this is a no-op. In manual mode
+ * this is always a no-op; use vyx_gc_release/vyx_gc_free to reclaim. */
 void vyx_gc_collect(VyxGC* gc);
 
 /* Lock / unlock the collector. While unlocked, vyx_gc_collect() is a

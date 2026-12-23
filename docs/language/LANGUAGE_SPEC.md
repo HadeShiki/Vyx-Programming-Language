@@ -176,7 +176,7 @@ fn name<T, U>(param: T, ...): U { body }
 
 ### 7.1 Current implementation
 
-- Mark-and-sweep garbage collector in `vm/src/gc.cpp` against C ABI in `runtime/include/vyx/gc.h`.
+- Mark-and-sweep garbage collector in `src/runtime/src/gc.c` against C ABI in `src/runtime/include/vyx/gc.h`.
 - Handles are 32-bit (22-bit slot index + 10-bit generation), no ABA problem.
 - Slot table and payload storage separate; growing slot table never moves payloads.
 - Size-classed allocator (16–4096 B) with per-class free lists; >4 KiB uses `malloc`.
@@ -184,11 +184,30 @@ fn name<T, U>(param: T, ...): U { body }
 - Roots: all constants in live frames plus each `Proto::constants` array.
 - Finalizers per type tag; VM uses to run `ir::Constant` destructor on heap payloads.
 
-### 7.2 Target model
+### 7.2 GC modes
 
-- RAII by default for deterministic cleanup where possible.
-- Optional tracing garbage collector for cyclic structures (implemented).
-- No manual memory management exposed to Vyx programs.
+Two collector modes are supported, selectable at GC/VM creation time:
+
+| Mode | C API | Semantics | Best for |
+|------|-------|-----------|----------|
+| `VYX_GC_MODE_TRACING` | `vyx_gc_create()` / `vyx_gc_create_with_mode(VYX_GC_MODE_TRACING)` | Mark-and-sweep collector runs automatically when allocation crosses a threshold. Objects are reclaimed when unreachable. | General-purpose scripts; cycles handled automatically. |
+| `VYX_GC_MODE_MANUAL` | `vyx_gc_create_with_mode(VYX_GC_MODE_MANUAL)` | No collector cycle runs. Objects are reclaimed only via explicit `vyx_gc_release()` / `vyx_gc_free()` (deterministic, like C `free` / C++ `delete` / Rust `drop`). `vyx_gc_collect()` is a no-op. | Embedding hosts that want full ownership control; deterministic teardown; no GC pauses. |
+
+### 7.3 Allocation primitives
+
+| Primitive | Meaning |
+|-----------|---------|
+| `vyx_gc_alloc(gc, type, byte_size)` | Allocate a GC-tracked object; returns a 32-bit handle (slot + generation). Works in both modes. |
+| `vyx_gc_release(gc, handle)` / `vyx_gc_free(gc, handle)` | Immediately free the object, run its finalizer, and invalidate the handle (and all copies). In manual mode this is the *only* reclamation path. Safe on null/stale handles. |
+| `vyx_gc_alloc_raw(gc, byte_size)` / `vyx_gc_free_raw(gc, ptr)` | Allocate/free raw untracked memory not scanned by the collector. Fully manual; the caller owns the pointer. |
+| `vyx_gc_collect(gc)` | Run a mark-and-sweep cycle. No-op when GC is unlocked or in manual mode. |
+| `vyx_gc_unlock(gc)` / `vyx_gc_lock(gc)` | Temporarily disable/enable automatic collection (tracing mode only). |
+
+### 7.4 Ownership model
+
+- RAII-style deterministic cleanup where possible; `vyx_gc_free` provides explicit teardown in manual mode.
+- Optional tracing garbage collector for cyclic structures (tracing mode).
+- No manual memory management exposed to Vyx programs by default; the embedding host chooses the mode via `vyx_state_create_with_mode` / `Vm(VyxGCMode)`.
 - Native resources (file handles, etc.) require explicit lifetime management by the embedding host.
 
 ---
@@ -212,6 +231,20 @@ fn name<T, U>(param: T, ...): U { body }
 - Compile errors → non-zero exit + located diagnostic to stderr.
 - Runtime errors → non-zero exit + runtime error message to stderr.
 - No exceptions propagate across the C embedding boundary; errors are reported via `std::string& error` out-parameters.
+
+### 8.4 Module attributes
+
+Module attributes appear only at the top of a source file, before any other code. They are stacked (`![...]` on one or more lines) and apply to the whole module. Each attribute has the form `![name(arg1, arg2, ...)]` where arguments are identifiers or string literals.
+
+| Attribute | Arguments | Meaning |
+|-----------|-----------|---------|
+| `![gc(tracing)]` | `tracing` \| `manual` | GC mode: `tracing` = automatic mark-and-sweep (default); `manual` = deterministic `vyx_gc_free()`/`vyx_gc_release()` only, no collector cycle. |
+| `![optimize(speed)]` | `speed` \| `size` \| `off` \| `0` \| `1` \| `2` | Optimisation level for the IR optimiser. |
+| `![debug(trace)]` | `trace` \| `off` \| `on` | Debug/tracing verbosity. |
+| `![allow(unsafe)]` | any identifiers | Permission allow-list; currently informational, reserved for future capability checks. |
+| `![native(cdecl)]` | `cdecl` \| `stdcall` | Native calling convention for FFI. |
+
+Attributes are validated by sema: unknown attribute names, wrong argument counts, or invalid argument values produce a located compile error. The `![gc(...)]` attribute selects the GC mode passed to `Vm` / `vyx_state_create_with_mode`, so both GC-backed and No-GC execution are chosen entirely from source.
 
 ---
 
@@ -246,7 +279,8 @@ fn name<T, U>(param: T, ...): U { body }
 | Type inference | Partially (let initializers) |
 | Scope rules / symbol table | Implemented |
 | Module system / `.vxx` cache | Implemented |
-| Memory management | Mark-sweep GC |
+| Memory management | Mark-sweep GC + manual mode (`![gc(manual)]`) |
+| Module attributes | Implemented (`![gc]`, `![optimize]`, `![debug]`, `![allow]`, `![native]`) |
 | Error handling (located diagnostics) | Implemented |
 | Backend consistency | Partial (LLVM backend subset) |
 | Closures | Implemented (surface syntax + sema + IR/VM opcodes) |

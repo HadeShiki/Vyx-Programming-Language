@@ -40,6 +40,7 @@ typedef struct GCImpl {
     size_t reserved_bytes;
     size_t live_count;
     int gc_disabled;
+    VyxGCMode mode;
     VyxGCHandle* roots;
     size_t root_count;
     size_t root_capacity;
@@ -229,7 +230,13 @@ static size_t pop_free_slot(GCImpl* impl) {
 }
 
 VyxGC* vyx_gc_create(void) {
+    return vyx_gc_create_with_mode(VYX_GC_MODE_TRACING);
+}
+
+VyxGC* vyx_gc_create_with_mode(VyxGCMode mode) {
     GCImpl* impl = (GCImpl*)calloc(1, sizeof(GCImpl));
+    if (!impl) return NULL;
+    impl->mode = mode;
     return (VyxGC*)impl;
 }
 
@@ -375,6 +382,7 @@ int vyx_gc_mark(VyxGC* gc, VyxGCHandle handle) {
 void vyx_gc_collect(VyxGC* gc) {
     GCImpl* impl = (GCImpl*)gc;
     if (!impl) return;
+    if (impl->mode == VYX_GC_MODE_MANUAL) return;
     if (impl->gc_disabled) return;
     for (size_t i = 0; i < impl->root_count; ++i) {
         vyx_gc_mark(gc, impl->roots[i]);
@@ -460,6 +468,7 @@ void vyx_gc_free_raw(VyxGC* gc, void* ptr) {
 void vyx_gc_collect_force(VyxGC* gc) {
     GCImpl* impl = (GCImpl*)gc;
     if (!impl) return;
+    if (impl->mode == VYX_GC_MODE_MANUAL) return;
     int was_disabled = impl->gc_disabled;
     impl->gc_disabled = 0;
     vyx_gc_collect(gc);
@@ -534,4 +543,9 @@ size_t vyx_gc_count(const VyxGC* gc) {
 size_t vyx_gc_capacity(const VyxGC* gc) {
     const GCImpl* impl = (const GCImpl*)gc;
     return impl ? impl->slot_count : 0;
+}
+
+VyxGCMode vyx_gc_mode(const VyxGC* gc) {
+    const GCImpl* impl = (const GCImpl*)gc;
+    return impl ? impl->mode : VYX_GC_MODE_TRACING;
 }

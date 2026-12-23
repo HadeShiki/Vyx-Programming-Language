@@ -121,7 +121,45 @@ export type VyxBuiltin =
   | "filter"
   | "reduce"
   | "every"
-  | "some";
+  | "some"
+  | "math_sqrt"
+  | "math_sin"
+  | "math_cos"
+  | "math_pow"
+  | "math_floor"
+  | "math_ceil"
+  | "math_abs"
+  | "time_now"
+  | "time_sleep_ms"
+  | "random_seed"
+  | "random_int"
+  | "random_double"
+  | "fs_exists"
+  | "fs_list_dir"
+  | "fs_read_file"
+  | "fs_write_file"
+  | "fs_remove"
+  | "gc_unlock"
+  | "gc_lock"
+  | "gc_is_unlocked"
+  | "gc_collect"
+  | "gc_collect_force"
+  | "gc_verify"
+  | "gc_alloc_raw"
+  | "gc_free_raw"
+  | "gfx_create"
+  | "gfx_begin_frame"
+  | "gfx_clear"
+  | "gfx_end_frame"
+  | "gfx_last_error"
+  | "gfx_camera"
+  | "gfx_camera_look_at"
+  | "gfx_mesh_create"
+  | "gfx_mesh_cube"
+  | "gfx_material_lit"
+  | "gfx_draw"
+  | "gfx_should_close"
+  | "gfx_destroy";
 
 export const VYX_KEYWORDS: readonly string[] = [
     "let",
@@ -156,4 +194,29 @@ export const VYX_TYPES: readonly string[] = [
     "dict",
     "void",
     "auto"
+];
+
+export const VYX_ATTRIBUTES: readonly string[] = [
+    /* top-of-file ![...] */
+    "gc",
+    "optimize",
+    "debug",
+    "allow",
+    "native",
+    "target",
+    "module",
+    "version",
+    /* function #[...] */
+    "inline",
+    "noinline",
+    "pure",
+    "deprecated",
+    "export",
+    "noreturn",
+    "nocapture",
+    "hot",
+    "cold",
+    "deprecated",
+    "unsafe",
+    "packed"
 ];

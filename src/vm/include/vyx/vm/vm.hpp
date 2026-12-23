@@ -27,6 +27,7 @@ using NativeFn = std::function<ir::Constant(int argc, const ir::Constant* argv)>
 class Vm {
 public:
     Vm();
+    Vm(VyxGCMode mode);
     ~Vm();
 
     Vm(const Vm&) = delete;
@@ -105,6 +106,7 @@ public:
     bool loadNativeModule(const std::string& path, std::string& error);
 
     VyxGC* gc() const { return gc_; }
+    VyxGCMode gcMode() const { return gcMode_; }
     std::optional<int> exitCode() const { return exitCode_; }
 
     /* Instructions executed since the last collection (diagnostics). */
@@ -118,6 +120,7 @@ private:
     };
 
     VyxGC* gc_ = nullptr;
+    VyxGCMode gcMode_ = VYX_GC_MODE_TRACING;
     std::uint64_t instructions_since_gc_ = 0;
     std::uint64_t gc_threshold_ = 10000;
     std::vector<ir::GCHandle> mark_stack_;

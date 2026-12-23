@@ -1,18 +1,23 @@
 #include "lsp.hpp"
 
+#include "vyx/frontend/ast.hpp"
 #include "vyx/frontend/lexer.hpp"
 #include "vyx/frontend/parser.hpp"
+#include "vyx/sema/semantic.hpp"
 #include "vyx/support/diagnostic.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <iostream>
 #include <string>
+#include <utility>
 #include <vector>
 #include <windows.h>
 
 namespace vyx::lsp {
-
 namespace {
 
 std::string readAllStdin() {
@@ -25,21 +30,16 @@ std::string readAllStdin() {
     return result;
 }
 
-/* Parse one Content-Length-framed message from buf starting at *pos.
-   Returns false if no complete message remains. Updates *pos past the message.
-   On error, sets error and returns false (caller should stop). */
 bool parseMessage(const std::string& buf, std::size_t& pos, IncomingMessage& out, std::string& error) {
     const std::size_t n = buf.size();
 
-    /* Find Content-Length header */
     while (pos < n) {
-        /* Read until \n */
         std::size_t nl = buf.find('\n', pos);
         if (nl == std::string::npos) return false;
         std::string line = buf.substr(pos, nl - pos);
         pos = nl + 1;
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.empty()) break; /* end of headers */
+        if (line.empty()) break;
         if (line.rfind("Content-Length:", 0) == 0) {
             std::string num = line.substr(15);
             std::size_t a = 0;
@@ -56,7 +56,7 @@ bool parseMessage(const std::string& buf, std::size_t& pos, IncomingMessage& out
 
     if (out.contentLength_ == 0) return false;
 
-    if (pos + out.contentLength_ > n) return false; /* incomplete */
+    if (pos + out.contentLength_ > n) return false;
 
     std::string body = buf.substr(pos, out.contentLength_);
     pos += out.contentLength_;
@@ -100,6 +100,32 @@ bool parseMessage(const std::string& buf, std::size_t& pos, IncomingMessage& out
 
     return true;
 }
+
+const char* kKeywords[] = {
+    "let", "const", "fn", "return", "if", "else", "while", "for",
+    "break", "continue", "import", "nil", "true", "false",
+};
+
+const char* kBuiltins[] = {
+    /* stdlib natives (vm.cpp registerNative) */
+    "math_sqrt", "math_sin", "math_cos", "math_pow",
+    "math_floor", "math_ceil", "math_abs",
+    "time_now", "time_sleep_ms",
+    "random_seed", "random_int", "random_double",
+    "fs_exists", "fs_list_dir", "fs_read_file", "fs_write_file", "fs_remove",
+    "gc_unlock", "gc_lock", "gc_is_unlocked", "gc_collect", "gc_collect_force",
+    "gc_verify", "gc_alloc_raw", "gc_free_raw",
+    "gfx_create", "gfx_begin_frame", "gfx_clear", "gfx_end_frame", "gfx_last_error",
+    "gfx_camera", "gfx_camera_look_at", "gfx_mesh_create", "gfx_mesh_cube",
+    "gfx_material_lit", "gfx_material_unlit", "gfx_draw",
+    "gfx_should_close", "gfx_destroy",
+    "gfx_poll", "gfx_elapsed", "gfx_delta_time",
+    "gfx_key_down", "gfx_key_pressed",
+    "gfx_mouse_x", "gfx_mouse_y", "gfx_mouse_delta_x", "gfx_mouse_delta_y",
+    /* opcode/language builtins */
+    "print", "len", "newArray", "newDict",
+    "strCharAt", "strSubstr", "strContains", "strIndexOf", "strEqual",
+};
 
 }  // namespace
 
@@ -164,6 +190,12 @@ bool LspServer::dispatch(const IncomingMessage& msg, std::string& error) {
         writeMessage(out);
         return true;
     }
+    if (msg.method == "textDocument/definition") {
+        OutgoingMessage out;
+        if (!handleDefinition(msg, out)) return false;
+        writeMessage(out);
+        return true;
+    }
     if (msg.method == "shutdown") {
         if (msg.isRequest) {
             OutgoingMessage resp;
@@ -195,25 +227,24 @@ bool LspServer::handleInitialize(const IncomingMessage& msg, OutgoingMessage& ou
     out.result = JsonValue::object_({
         {"capabilities", JsonValue::object_({
             {"textDocumentSync", JsonValue::object_({
-                {"change", JsonValue::int_(1)}, /* full */
+                {"change", JsonValue::int_(1)},
                 {"openClose", JsonValue::bool_(true)},
             })},
             {"completionProvider", JsonValue::object_({
                 {"triggerCharacters", JsonValue::array_({JsonValue::string_("."), JsonValue::string_("\"")})},
             })},
             {"hoverProvider", JsonValue::bool_(true)},
+            {"definitionProvider", JsonValue::bool_(true)},
         })},
         {"serverInfo", JsonValue::object_({
             {"name", JsonValue::string_("vyx-lsp")},
-            {"version", JsonValue::string_("0.1.0")},
+            {"version", JsonValue::string_("0.2.0")},
         })},
     });
     return true;
 }
 
-void LspServer::handleInitialized(const IncomingMessage& /*msg*/) {
-    /* Client acknowledges initialization. Nothing to do. */
-}
+void LspServer::handleInitialized(const IncomingMessage& /*msg*/) {}
 
 bool LspServer::handleDidOpen(const IncomingMessage& msg, std::string& error) {
     const JsonValue* params = msg.params.find("textDocument");
@@ -244,8 +275,6 @@ bool LspServer::handleDidChange(const IncomingMessage& msg, std::string& error) 
         return false;
     }
     const JsonValue* uri = params->find("uri");
-    const JsonValue* version = params->find("version");
-    const JsonValue* changes = msg.params.find("contentChanges");
     if (!uri || !uri->isString()) {
         error = "missing uri";
         return false;
@@ -256,7 +285,9 @@ bool LspServer::handleDidChange(const IncomingMessage& msg, std::string& error) 
         return false;
     }
     Document& doc = it->second;
+    const JsonValue* version = params->find("version");
     if (version && version->isInt()) doc.version = std::to_string(version->asInt());
+    const JsonValue* changes = msg.params.find("contentChanges");
     if (changes && changes->isArray() && !changes->asArray().empty()) {
         const JsonValue& change = changes->asArray()[0];
         const JsonValue* text = change.find("text");
@@ -333,6 +364,32 @@ bool LspServer::handleHover(const IncomingMessage& msg, OutgoingMessage& out) {
     return true;
 }
 
+bool LspServer::handleDefinition(const IncomingMessage& msg, OutgoingMessage& out) {
+    out.isRequest = true;
+    out.id = msg.id;
+    const JsonValue* params = msg.params.find("textDocument");
+    const JsonValue* position = msg.params.find("position");
+    if (!params || !params->isObject() || !position || !position->isObject()) {
+        out.result = JsonValue::null();
+        return true;
+    }
+    const JsonValue* uri = params->find("uri");
+    if (!uri || !uri->isString()) {
+        out.result = JsonValue::null();
+        return true;
+    }
+    auto it = documents_.find(uri->asString());
+    if (it == documents_.end()) {
+        out.result = JsonValue::null();
+        return true;
+    }
+    int line = position->find("line")->asInt();
+    int col = position->find("character")->asInt();
+    int offset = offsetFromPosition(it->second.text, line, col);
+    out.result = definitionAt(it->second, offset);
+    return true;
+}
+
 int LspServer::lineFromOffset(const std::string& text, int offset) const {
     int line = 0;
     for (int i = 0; i < offset && i < static_cast<int>(text.size()); ++i) {
@@ -361,42 +418,102 @@ int LspServer::offsetFromPosition(const std::string& text, int line, int col) co
     return offset;
 }
 
+std::vector<Symbol> LspServer::collectSymbols(const Document& doc) const {
+    std::vector<Symbol> symbols;
+
+    SourceBuffer buffer(doc.uri, doc.text);
+    DiagnosticEngine diagnostics(&buffer);
+    Lexer lexer(buffer, diagnostics);
+    Parser parser(lexer.scanAll(), diagnostics);
+    ast::Module module = parser.parseModule();
+
+    auto addFunc = [&](const ast::FunctionDecl& f) {
+        symbols.push_back(Symbol{
+            f.name, 2,
+            f.location.line - 1, f.location.column - 1,
+            "fn " + f.name
+        });
+    };
+    for (const auto& f : module.functions) addFunc(f);
+
+    std::function<void(ast::BlockStmt&)> walkBlock = [&](ast::BlockStmt& block) {
+        for (auto& stmt : block.statements) {
+            if (auto letStmt = dynamic_cast<ast::LetStmt*>(stmt.get())) {
+                symbols.push_back(Symbol{
+                    letStmt->name, 3,
+                    letStmt->nameLocation.line - 1, letStmt->nameLocation.column - 1,
+                    "let " + letStmt->name
+                });
+            }
+            if (auto b = dynamic_cast<ast::BlockStmt*>(stmt.get())) walkBlock(*b);
+            if (auto i = dynamic_cast<ast::IfStmt*>(stmt.get())) {
+                if (i->thenBranch) walkBlock(*i->thenBranch);
+                if (i->elseBranch) walkBlock(*i->elseBranch);
+            }
+            if (auto w = dynamic_cast<ast::WhileStmt*>(stmt.get())) walkBlock(*w->body);
+            if (auto f = dynamic_cast<ast::ForStmt*>(stmt.get())) {
+                if (f->body) walkBlock(*f->body);
+            }
+            if (auto f = dynamic_cast<ast::ForInStmt*>(stmt.get())) walkBlock(*f->body);
+            if (auto d = dynamic_cast<ast::DoWhileStmt*>(stmt.get())) walkBlock(*d->body);
+            if (auto t = dynamic_cast<ast::TryStmt*>(stmt.get())) {
+                walkBlock(*t->tryBody);
+                walkBlock(*t->catchBody);
+            }
+        }
+    };
+
+    for (auto& stmt : module.statements) {
+        if (auto letStmt = dynamic_cast<ast::LetStmt*>(stmt.get())) {
+            symbols.push_back(Symbol{
+                letStmt->name, 3,
+                letStmt->nameLocation.line - 1, letStmt->nameLocation.column - 1,
+                "let " + letStmt->name
+            });
+        } else if (auto b = dynamic_cast<ast::BlockStmt*>(stmt.get())) {
+            walkBlock(*b);
+        }
+    }
+    for (auto& f : module.functions) {
+        if (f.body) walkBlock(*f.body);
+    }
+
+    return symbols;
+}
+
+std::pair<std::string, int> LspServer::currentWord(const Document& doc, int offset) const {
+    const std::string& text = doc.text;
+    if (offset < 0) offset = 0;
+    if (offset > static_cast<int>(text.size())) offset = static_cast<int>(text.size());
+    int start = offset;
+    while (start > 0 && (std::isalnum(static_cast<unsigned char>(text[start - 1])) || text[start - 1] == '_')) --start;
+    return {text.substr(start, offset - start), start};
+}
+
+bool prefixMatch(const std::string& label, const std::string& prefix) {
+    if (prefix.empty()) return true;
+    if (label.size() < prefix.size()) return false;
+    return std::equal(prefix.begin(), prefix.end(), label.begin(),
+        [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); });
+}
+
 JsonValue LspServer::completionsAt(const Document& doc, int offset) const {
+    auto [prefix, prefixStart] = currentWord(doc, offset);
+    (void)prefixStart;
     std::vector<JsonValue> items;
 
-    const char* keywords[] = {
-        "let", "const", "fn", "return", "if", "else", "while", "for",
-        "break", "continue", "import", "nil", "true", "false",
-    };
-    for (const char* kw : keywords) {
+    auto addItem = [&](const std::string& label, int kind, const std::string& detail) {
+        if (!prefixMatch(label, prefix)) return;
         items.push_back(JsonValue::object_({
-            {"label", JsonValue::string_(kw)},
-            {"kind", JsonValue::int_(1)}, /* Text */
+            {"label", JsonValue::string_(label)},
+            {"kind", JsonValue::int_(kind)},
+            {"detail", JsonValue::string_(detail)},
         }));
-    }
+    };
 
-    const char* builtins[] = {
-        "print", "len", "newArray", "newDict",
-        "math_sqrt", "math_sin", "math_cos", "math_pow",
-        "math_floor", "math_ceil", "math_abs",
-        "time_now", "time_sleep_ms",
-        "random_seed", "random_int", "random_double",
-        "fs_exists", "fs_list_dir", "fs_read_file", "fs_write_file", "fs_remove",
-        "gfx_create", "gfx_destroy", "gfx_should_close", "gfx_poll",
-        "gfx_begin_frame", "gfx_end_frame", "gfx_clear", "gfx_elapsed", "gfx_delta_time",
-        "gfx_camera", "gfx_camera_look_at", "gfx_mesh_create", "gfx_mesh_cube",
-        "gfx_mesh_quad", "gfx_mesh_destroy", "gfx_material_lit", "gfx_material_unlit",
-        "gfx_material_destroy", "gfx_set_light_direction", "gfx_set_light_color", "gfx_draw",
-        "gfx_key_down", "gfx_key_pressed", "gfx_mouse_x", "gfx_mouse_y",
-        "gfx_mouse_delta_x", "gfx_mouse_delta_y", "gfx_last_error",
-        "strCharAt", "strSubstr", "strContains", "strIndexOf", "strEqual",
-    };
-    for (const char* b : builtins) {
-        items.push_back(JsonValue::object_({
-            {"label", JsonValue::string_(b)},
-            {"kind", JsonValue::int_(2)}, /* Function */
-        }));
-    }
+    for (const char* kw : kKeywords) addItem(kw, 4, "keyword");
+    for (const char* b : kBuiltins) addItem(b, 5, "builtin");
+    for (const auto& s : collectSymbols(doc)) addItem(s.name, s.kind, s.detail);
 
     return JsonValue::object_({
         {"isIncomplete", JsonValue::bool_(false)},
@@ -405,36 +522,55 @@ JsonValue LspServer::completionsAt(const Document& doc, int offset) const {
 }
 
 JsonValue LspServer::hoverAt(const Document& doc, int offset) const {
-    const std::string& text = doc.text;
-    if (offset < 0 || offset > static_cast<int>(text.size())) return JsonValue::null();
+    auto [word, wordStart] = currentWord(doc, offset);
+    (void)wordStart;
+    if (word.empty()) return JsonValue::null();
 
-    int start = offset;
-    while (start > 0 && (std::isalnum(static_cast<unsigned char>(text[start - 1])) || text[start - 1] == '_')) --start;
-    int end = offset;
-    while (end < static_cast<int>(text.size()) && (std::isalnum(static_cast<unsigned char>(text[end])) || text[end] == '_')) ++end;
+    auto mkHover = [&](const std::string& name, const std::string& detail) {
+        return JsonValue::object_({
+            {"contents", JsonValue::object_({
+                {"kind", JsonValue::string_("markdown")},
+                {"value", JsonValue::string_("**" + name + "**\n\n" + detail)},
+            })},
+        });
+    };
 
-    if (start == end) return JsonValue::null();
+    for (const auto& s : collectSymbols(doc)) {
+        if (s.name == word) return mkHover(s.name, s.detail);
+    }
+    for (const char* kw : kKeywords) {
+        if (word == kw) return mkHover(kw, "keyword");
+    }
+    for (const char* b : kBuiltins) {
+        if (word == b) return mkHover(b, "builtin");
+    }
+    return JsonValue::null();
+}
 
-    std::string word = text.substr(start, end - start);
+JsonValue LspServer::definitionAt(const Document& doc, int offset) const {
+    auto [word, wordStart] = currentWord(doc, offset);
+    (void)wordStart;
+    if (word.empty()) return JsonValue::null();
 
-    const char* desc = nullptr;
-    if (word == "print") desc = "print(text: string) - Print a line to stdout.";
-    else if (word == "let") desc = "let name = value - Declare a mutable binding.";
-    else if (word == "const") desc = "const name = value - Declare an immutable binding.";
-    else if (word == "fn") desc = "fn name(params) { body } - Define a function.";
-    else if (word == "if") desc = "if (cond) { ... } else { ... } - Conditional.";
-    else if (word == "while") desc = "while (cond) { ... } - Loop.";
-    else if (word == "len") desc = "len(x) - Length of array or string.";
-    else if (word == "newArray") desc = "newArray(n) - Create an array.";
-    else if (word == "math_sqrt") desc = "math_sqrt(x) - Square root.";
-    else return JsonValue::null();
-
-    return JsonValue::object_({
-        {"contents", JsonValue::object_({
-            {"kind", JsonValue::string_("markdown")},
-            {"value", JsonValue::string_(desc)},
-        })},
-    });
+    for (const auto& s : collectSymbols(doc)) {
+        if (s.name == word) {
+            int endCol = s.col + static_cast<int>(word.size());
+            return JsonValue::object_({
+                {"uri", JsonValue::string_(doc.uri)},
+                {"range", JsonValue::object_({
+                    {"start", JsonValue::object_({
+                        {"line", JsonValue::int_(s.line)},
+                        {"character", JsonValue::int_(s.col)},
+                    })},
+                    {"end", JsonValue::object_({
+                        {"line", JsonValue::int_(s.line)},
+                        {"character", JsonValue::int_(endCol)},
+                    })},
+                })},
+            });
+        }
+    }
+    return JsonValue::null();
 }
 
 void LspServer::runDiagnostics(Document& doc) {
@@ -444,25 +580,26 @@ void LspServer::runDiagnostics(Document& doc) {
     DiagnosticEngine diagnostics(&buffer);
     Lexer lexer(buffer, diagnostics);
     Parser parser(lexer.scanAll(), diagnostics);
-    parser.parseModule();
+    ast::Module module = parser.parseModule();
 
-    if (diagnostics.hasErrors()) {
-        std::string rendered = diagnostics.render();
-        std::size_t start = 0;
-        while (start < rendered.size()) {
-            std::size_t nl = rendered.find('\n', start);
-            std::string line = (nl == std::string::npos) ? rendered.substr(start) : rendered.substr(start, nl - start);
-            if (line.find("error:") != std::string::npos) {
-                doc.diagnostics.push_back(Diagnostic{
-                    {0, 0, 0, 0},
-                    1,
-                    "vyx",
-                    line,
-                });
-            }
-            if (nl == std::string::npos) break;
-            start = nl + 1;
-        }
+    /* Semantic analysis only when the source parses cleanly, to avoid
+       cascading errors on a malformed AST. */
+    if (!diagnostics.hasErrors()) {
+        SemanticAnalyzer sema(diagnostics);
+        for (const char* b : kBuiltins) sema.registerExternalFunction(b, 0);
+        sema.analyze(module);
+    }
+
+    for (const auto& d : diagnostics.diagnostics()) {
+        int line = d.location.line - 1;
+        int col = d.location.column - 1;
+        if (line < 0) line = 0;
+        if (col < 0) col = 0;
+        Diagnostic ld;
+        ld.range = {line, col, line, col + 1};
+        ld.severity = (d.severity == Severity::Error) ? 1 : 2;
+        ld.message = d.message;
+        doc.diagnostics.push_back(ld);
     }
 
     publishDiagnostics(doc);

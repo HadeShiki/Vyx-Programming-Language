@@ -26,6 +26,15 @@ struct Diagnostic {
     std::string message;
 };
 
+/* A symbol harvested from a document for completion / hover / goto-def. */
+struct Symbol {
+    std::string name;
+    int kind = 1;            /* 1=text, 2=function, 3=variable, 4=keyword, 5=builtin */
+    int line = 0;            /* LSP 0-based line */
+    int col = 0;             /* LSP 0-based column */
+    std::string detail;      /* hover detail text */
+};
+
 /* Document stored by the language server. */
 struct Document {
     std::string uri;
@@ -89,6 +98,7 @@ private:
     bool handleDidClose(const IncomingMessage& msg, std::string& error);
     bool handleCompletion(const IncomingMessage& msg, OutgoingMessage& out);
     bool handleHover(const IncomingMessage& msg, OutgoingMessage& out);
+    bool handleDefinition(const IncomingMessage& msg, OutgoingMessage& out);
 
     /* Helpers */
     void sendResponse(const IncomingMessage& msg, const JsonValue& result);
@@ -101,11 +111,18 @@ private:
     int colFromOffset(const std::string& text, int offset) const;
     int offsetFromPosition(const std::string& text, int line, int col) const;
 
-    /* Completion / hover logic */
+    /* Symbol harvesting from a document's AST. */
+    std::vector<Symbol> collectSymbols(const Document& doc) const;
+
+    /* Word being typed at `offset` (and its start offset). */
+    std::pair<std::string, int> currentWord(const Document& doc, int offset) const;
+
+    /* Completion / hover / definition logic */
     JsonValue completionsAt(const Document& doc, int offset) const;
     JsonValue hoverAt(const Document& doc, int offset) const;
+    JsonValue definitionAt(const Document& doc, int offset) const;
 
-    /* Diagnostics */
+    /* Diagnostics: lex + parse + semantic analysis. */
     void runDiagnostics(Document& doc);
 };
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "vyx/gc.h"
 #include "vyx/ir/ir.hpp"
 
 #include <cstdint>
@@ -93,6 +94,7 @@ struct Proto {
 struct BytecodeModule {
     std::vector<Proto> functions;
     std::int32_t mainIndex = 0;
+    VyxGCMode gcMode = VYX_GC_MODE_TRACING;  /* from ![gc(...)] attribute, default tracing */
 };
 
 }

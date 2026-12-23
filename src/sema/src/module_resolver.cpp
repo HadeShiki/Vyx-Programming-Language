@@ -336,7 +336,7 @@ void ModuleResolver::collectSources(const std::string& path, const std::string& 
 }
 
 bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
-                                   std::string& error) {
+                                   std::string& error, VyxGCMode* gcModeOut) {
     std::vector<SourceModule> modules;
     std::unordered_set<std::string> visited;
     std::vector<std::string> stack;
@@ -359,6 +359,17 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
     }
 
     const std::string mainResolved = modules[0].path;
+
+    /* Extract GC mode from the main module's ![gc(...)] attribute. */
+    if (gcModeOut) {
+        *gcModeOut = VYX_GC_MODE_TRACING;
+        for (const auto& attr : modules[0].ast.attributes) {
+            if (attr.name == "gc" && attr.args.size() == 1) {
+                if (attr.args[0] == "manual") *gcModeOut = VYX_GC_MODE_MANUAL;
+                else if (attr.args[0] == "tracing") *gcModeOut = VYX_GC_MODE_TRACING;
+            }
+        }
+    }
 
     /* Every function declared anywhere, plus every native function, so a
        module can call into a sibling module or a C native: sema only needs
@@ -434,8 +445,11 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
 
 vm::BytecodeModule ModuleResolver::loadProgram(const std::string& mainPath, std::string& error) {
     ir::Module module;
-    if (!loadIrProgram(mainPath, module, error)) return {};
-    return emitBytecode(module);
+    VyxGCMode gcMode = VYX_GC_MODE_TRACING;
+    if (!loadIrProgram(mainPath, module, error, &gcMode)) return {};
+    vm::BytecodeModule bytecode = emitBytecode(module);
+    bytecode.gcMode = gcMode;
+    return bytecode;
 }
 
 bool ModuleResolver::hasCircularImport(const std::string& path) const {

@@ -4,6 +4,7 @@
 #include "vyx/frontend/token.hpp"
 #include "vyx/support/diagnostic.hpp"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -58,6 +59,7 @@ private:
     std::unique_ptr<ast::BaseExpr> parsePrimary();
     ast::FunctionDecl parseFunction();
     std::string parseTypeName();
+    std::optional<ast::Attribute> parseAttribute();
 
     std::vector<Token> tokens_;
     DiagnosticEngine& diagnostics_;

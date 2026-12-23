@@ -366,6 +366,41 @@ bool SemanticAnalyzer::analyze(ast::Module& module) {
     currentModule_ = &module;
     activeTypeBindings_.clear();
 
+    /* Validate top-of-file ![...] attributes. */
+    static const std::unordered_set<std::string> validAttrNames = {
+        "allow", "debug", "gc", "optimize", "native"
+    };
+    for (const auto& attr : module.attributes) {
+        if (validAttrNames.find(attr.name) == validAttrNames.end()) {
+            diagnostics_.error(attr.location, "unknown attribute '!" + attr.name + "'");
+            continue;
+        }
+        if (attr.name == "gc") {
+            if (attr.args.size() != 1 ||
+                (attr.args[0] != "tracing" && attr.args[0] != "manual")) {
+                diagnostics_.error(attr.location, "!gc expects 'tracing' or 'manual'");
+            }
+        } else if (attr.name == "optimize") {
+            if (attr.args.size() != 1 ||
+                (attr.args[0] != "speed" && attr.args[0] != "size" &&
+                 attr.args[0] != "off" && attr.args[0] != "0" &&
+                 attr.args[0] != "1" && attr.args[0] != "2")) {
+                diagnostics_.error(attr.location, "!optimize expects 'speed', 'size', 'off', '0', '1', or '2'");
+            }
+        } else if (attr.name == "debug") {
+            if (attr.args.size() != 1 ||
+                (attr.args[0] != "trace" && attr.args[0] != "off" && attr.args[0] != "on")) {
+                diagnostics_.error(attr.location, "!debug expects 'trace', 'off', or 'on'");
+            }
+        } else if (attr.name == "native") {
+            if (attr.args.size() != 1 ||
+                (attr.args[0] != "cdecl" && attr.args[0] != "stdcall")) {
+                diagnostics_.error(attr.location, "!native expects 'cdecl' or 'stdcall'");
+            }
+        }
+        /* !allow takes any identifiers — no further validation needed */
+    }
+
     // Pass 0: collect struct declarations.
     for (auto& stmt : module.statements) {
         if (auto* structDecl = dynamic_cast<ast::StructDecl*>(stmt.get())) {
@@ -398,6 +433,9 @@ bool SemanticAnalyzer::analyze(ast::Module& module) {
     }
 
     // Pass 1: collect global function indices (main module first).
+    static const std::unordered_set<std::string> validFnAttrs = {
+        "inline", "noinline", "pure", "deprecated", "export", "noreturn", "nocapture"
+    };
     for (std::size_t i = 0; i < module.functions.size(); ++i) {
         ast::FunctionDecl& fn = module.functions[i];
         fn.index = static_cast<int>(i);
@@ -405,6 +443,30 @@ bool SemanticAnalyzer::analyze(ast::Module& module) {
             genericFunctions_.find(fn.name) != genericFunctions_.end()) {
             diagnostics_.error(fn.location, "duplicate function '" + fn.name + "'");
         }
+
+        /* Validate function-level attributes. */
+        for (const auto& attr : fn.attributes) {
+            if (validFnAttrs.find(attr.name) == validFnAttrs.end()) {
+                diagnostics_.error(attr.location, "unknown function attribute '!" + attr.name + "'");
+                continue;
+            }
+            if (attr.name == "deprecated" && attr.args.size() > 1) {
+                diagnostics_.error(attr.location, "!deprecated takes at most one message argument");
+            }
+            if (attr.name == "export" && !attr.args.empty()) {
+                diagnostics_.error(attr.location, "!export takes no arguments");
+            }
+            if (attr.name == "inline" && !attr.args.empty()) {
+                diagnostics_.error(attr.location, "!inline takes no arguments");
+            }
+            if (attr.name == "pure" && !attr.args.empty()) {
+                diagnostics_.error(attr.location, "!pure takes no arguments");
+            }
+            if (attr.name == "deprecated") {
+                deprecatedFunctions_.insert(fn.name);
+            }
+        }
+
         if (fn.typeParameters.empty()) {
             functions_[fn.name] = static_cast<int>(i);
             continue;
@@ -1201,6 +1263,16 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
             return Type{TypeKind::Unknown, "auto"};
         }
         const auto& callee = currentModule_->functions[static_cast<std::size_t>(found->second)];
+        if (deprecatedFunctions_.find(callee.name) != deprecatedFunctions_.end()) {
+            std::string msg = "function '" + callee.name + "' is deprecated";
+            for (const auto& attr : callee.attributes) {
+                if (attr.name == "deprecated" && attr.args.size() == 1) {
+                    msg += ": " + attr.args[0];
+                    break;
+                }
+            }
+            diagnostics_.warning(call->location, msg);
+        }
         if (call->arguments.size() != callee.parameters.size()) {
             diagnostics_.error(call->location, "function '" + callee.name + "' expects " +
                 std::to_string(callee.parameters.size()) + " arguments, got " +

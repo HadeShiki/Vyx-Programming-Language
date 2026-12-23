@@ -654,7 +654,8 @@ bool threadJumps(Function& fn, PassStats& stats) {
     return changed;
 }
 
-bool eliminateDeadCode(Function& fn, PassStats& stats) {
+bool eliminateDeadCode(Function& fn, PassStats& stats,
+                       const std::unordered_set<int>* pureFunctions = nullptr) {
     bool changedAny = false;
 
     for (;;) {
@@ -671,7 +672,18 @@ bool eliminateDeadCode(Function& fn, PassStats& stats) {
         std::size_t removed = 0;
         for (std::size_t i = 0; i < fn.code.size(); ++i) {
             const Inst& inst = fn.code[i];
-            if (!isPure(inst.opcode)) continue;
+            if (!isPure(inst.opcode)) {
+                /* Calls to #[pure] functions are also eliminable when unused. */
+                if ((inst.opcode == Opcode::Call || inst.opcode == Opcode::CallClosure) &&
+                    pureFunctions && pureFunctions->count(inst.imm)) {
+                    if (inst.dst < 0 || inst.dst >= maxIndex ||
+                        !used[static_cast<std::size_t>(inst.dst)]) {
+                        keep[i] = 0;
+                        ++removed;
+                    }
+                }
+                continue;
+            }
             if (inst.dst < 0) continue;
             if (inst.dst >= maxIndex) continue;
             if (used[static_cast<std::size_t>(inst.dst)]) continue;
@@ -740,7 +752,8 @@ bool removeUnreachable(Function& fn, PassStats& stats) {
 
 }  // namespace
 
-PassStats optimizeFunction(Function& function, int maxIterations) {
+PassStats optimizeFunction(Function& function, int maxIterations,
+                           const std::unordered_set<int>* pureFunctions) {
     PassStats stats;
     stats.instructionsBefore = function.code.size();
 
@@ -751,7 +764,7 @@ PassStats optimizeFunction(Function& function, int maxIterations) {
         changed |= propagateCopies(function, stats);
         changed |= foldBranches(function, stats);
         changed |= threadJumps(function, stats);
-        changed |= eliminateDeadCode(function, stats);
+        changed |= eliminateDeadCode(function, stats, pureFunctions);
         changed |= removeUnreachable(function, stats);
         if (!changed) break;
     }
@@ -770,8 +783,18 @@ PassStats optimizeModule(Module& module, int optLevel) {
         return total;
     }
     int maxIterations = (optLevel >= 2) ? 64 : 8;
+
+    /* Collect indices of #[pure] functions so dead-code elimination can
+       drop calls to them when their result is unused. */
+    std::unordered_set<int> pureFunctions;
+    for (int i = 0; i < static_cast<int>(module.functions.size()); ++i) {
+        if (module.functions[static_cast<std::size_t>(i)].pure) {
+            pureFunctions.insert(i);
+        }
+    }
+
     for (Function& function : module.functions) {
-        const PassStats stats = optimizeFunction(function, maxIterations);
+        const PassStats stats = optimizeFunction(function, maxIterations, &pureFunctions);
         total.instructionsBefore += stats.instructionsBefore;
         total.instructionsAfter += stats.instructionsAfter;
         total.constantsFolded += stats.constantsFolded;

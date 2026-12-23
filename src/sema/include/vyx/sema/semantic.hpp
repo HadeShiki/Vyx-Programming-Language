@@ -50,6 +50,8 @@ private:
     /* Stack of closures currently being analyzed, so nested identifier
        references know which closure to capture into. */
     std::vector<ast::FnExpr*> fnStack_;
+    /* Functions marked #[deprecated], for emitting warnings at call sites. */
+    std::unordered_set<std::string> deprecatedFunctions_;
 };
 
 }

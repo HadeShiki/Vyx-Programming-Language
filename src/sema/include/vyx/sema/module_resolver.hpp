@@ -1,6 +1,7 @@
 #pragma once
 
 #include "vyx/frontend/ast.hpp"
+#include "vyx/gc.h"
 #include "vyx/ir/ir.hpp"
 #include "vyx/ir/passes.hpp"
 #include "vyx/support/diagnostic.hpp"
@@ -53,8 +54,11 @@ public:
     /* Compile a whole program, imports included, to bytecode. */
     vm::BytecodeModule loadProgram(const std::string& mainPath, std::string& error);
 
-    /* Compile a whole program to optimised, verified IR. `mainIndex` is set. */
-    bool loadIrProgram(const std::string& mainPath, ir::Module& out, std::string& error);
+    /* Compile a whole program to optimised, verified IR. `mainIndex` is set.
+       If `gcModeOut` is non-null, it receives the GC mode from ![gc(...)] on the
+       main module. */
+    bool loadIrProgram(const std::string& mainPath, ir::Module& out, std::string& error,
+                       VyxGCMode* gcModeOut = nullptr);
 
     bool hasCircularImport(const std::string& path) const;
     void markLoading(const std::string& path);

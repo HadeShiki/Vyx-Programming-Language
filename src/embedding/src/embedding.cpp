@@ -130,7 +130,8 @@ struct EmbState {
     std::string lastError;
     std::unordered_map<std::string, std::pair<VyxNativeFn, void*>> natives;
 
-    EmbState() : resolver({}) {
+    EmbState() : resolver({}), vm(VYX_GC_MODE_TRACING) {}
+    explicit EmbState(VyxGCMode mode) : resolver({}), vm(mode) {
         resolver.registerNative("math_sqrt");
         resolver.registerNative("math_sin");
         resolver.registerNative("math_cos");
@@ -184,6 +185,10 @@ extern "C" {
 
 VyxState* vyx_state_create(void) {
     return reinterpret_cast<VyxState*>(new EmbState());
+}
+
+VyxState* vyx_state_create_with_mode(VyxGCMode mode) {
+    return reinterpret_cast<VyxState*>(new EmbState(mode));
 }
 
 void vyx_state_destroy(VyxState* s) {

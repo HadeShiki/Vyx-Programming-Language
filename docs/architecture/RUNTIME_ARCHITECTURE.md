@@ -42,9 +42,14 @@ and the LLVM backend produce byte-identical output for the same program.
 
 ## 2. Garbage Collector
 
-The VM heap is managed by a compact mark-and-sweep collector implemented in `src/runtime/src/gc.c`
-against the C ABI in `src/runtime/include/vyx/gc.h`. The collector is fully independent of
-`ir::Constant`; it moves opaque bytes and defers interpretation to type tags and finalizers.
+The VM heap is managed by a collector implemented in `src/runtime/src/gc.c` against the C ABI in `src/runtime/include/vyx/gc.h`. The collector supports two modes, selected at creation time:
+
+| Mode | Create with | Behavior |
+|------|-------------|----------|
+| Tracing (`VYX_GC_MODE_TRACING`) | `vyx_gc_create()` or `vyx_gc_create_with_mode(VYX_GC_MODE_TRACING)` | Mark-and-sweep collector runs automatically when allocations cross a threshold; unreachable objects are reclaimed. |
+| Manual (`VYX_GC_MODE_MANUAL`) | `vyx_gc_create_with_mode(VYX_GC_MODE_MANUAL`) | No collector cycle runs. Objects are reclaimed only via explicit `vyx_gc_release()` / `vyx_gc_free()`. `vyx_gc_collect()` is a no-op. Finalizers run immediately on free (deterministic teardown, like C `free` / C++ `delete` / Rust `drop`). |
+
+The collector is fully independent of `ir::Constant`; it moves opaque bytes and defers interpretation to type tags and finalizers.
 
 ### 2.1 Handles
 
@@ -207,5 +212,7 @@ binary-compatibility guarantees are documented yet.
 4. **`alloc.c` is legacy** — the bump pool is unused by the VM and kept only for embedding
    experiments.
 5. **Large payloads use `malloc`** — sizes above 4 KiB bypass the free lists.
-6. **GC can be disabled** — `gc_unlock` switches to manual mode with `gc_alloc_raw` /
-   `gc_free_raw`; `gc_lock` re-enables automatic collection.
+6. **Manual GC mode** — `vyx_gc_create_with_mode(VYX_GC_MODE_MANUAL)` provides deterministic
+   free (`vyx_gc_release` / `vyx_gc_free`) with no collector cycle; `gc_alloc_raw` /
+   `gc_free_raw` remain for fully untracked memory. `gc_unlock`/`gc_lock` still disable/enable
+   automatic collection in tracing mode.

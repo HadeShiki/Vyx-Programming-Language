@@ -3,6 +3,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "vyx/gc.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -65,6 +67,10 @@ int vyx_bool(VyxValue* v);
 /* ----- State lifecycle ----- */
 
 VyxState* vyx_state_create(void);
+
+/* Create a state with the given GC mode (tracing or manual). */
+VyxState* vyx_state_create_with_mode(VyxGCMode mode);
+
 void vyx_state_destroy(VyxState* state);
 
 /* Last error message from the state, or NULL if none.  Valid until the next

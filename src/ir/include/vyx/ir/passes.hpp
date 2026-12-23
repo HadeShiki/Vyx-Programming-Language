@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <string>
+#include <unordered_set>
 
 namespace vyx::ir {
 
@@ -39,7 +40,8 @@ struct PassStats {
 
 /* Optimization level:
    0 = none, 1 = default fixpoint passes, 2 = more aggressive iterations. */
-PassStats optimizeFunction(Function& function, int maxIterations = 8);
+PassStats optimizeFunction(Function& function, int maxIterations = 8,
+                           const std::unordered_set<int>* pureFunctions = nullptr);
 PassStats optimizeModule(Module& module, int optLevel = 1);
 
 /* Structural verification. Returns false and fills `error` (when non-null)

@@ -27,7 +27,9 @@ keyword      ::= 'let' | 'const' | 'fn' | 'import' | 'return' | 'if' | 'else' | 
 ### Statement grammar
 
 ```
-module        ::= statement* function*
+module        ::= attribute* statement* function*
+attribute     ::= '!' '[' identifier '(' argument (',' argument)* ')' ']'
+argument      ::= identifier | string_literal
 statement     ::= let_stmt | import_stmt | return_stmt | if_stmt | while_stmt | do_while_stmt | for_stmt | enum_decl | struct_decl | block_stmt
                 | assign_stmt | expr_stmt | break_stmt | continue_stmt | try_stmt
 try_stmt      ::= 'try' block_stmt 'catch' block_stmt

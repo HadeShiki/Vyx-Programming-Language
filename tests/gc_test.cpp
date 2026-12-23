@@ -227,6 +227,134 @@ void testReservedAtLeastAllocated() {
 
 }  // namespace
 
+void testManualModeCreateAndQuery() {
+    VyxGC* gc = vyx_gc_create_with_mode(VYX_GC_MODE_MANUAL);
+    assert(gc != nullptr);
+    assert(vyx_gc_mode(gc) == VYX_GC_MODE_MANUAL);
+
+    VyxGC* tracing = vyx_gc_create_with_mode(VYX_GC_MODE_TRACING);
+    assert(vyx_gc_mode(tracing) == VYX_GC_MODE_TRACING);
+
+    VyxGC* defaultGc = vyx_gc_create();
+    assert(vyx_gc_mode(defaultGc) == VYX_GC_MODE_TRACING);
+
+    vyx_gc_destroy(gc);
+    vyx_gc_destroy(tracing);
+    vyx_gc_destroy(defaultGc);
+}
+
+void testManualModeDeterministicFree() {
+    VyxGC* gc = vyx_gc_create_with_mode(VYX_GC_MODE_MANUAL);
+
+    const VyxGCHandle h = vyx_gc_alloc(gc, VYX_GC_TYPE_CONSTANT, sizeof(std::int64_t));
+    assert(h != VYX_GC_HANDLE_NULL);
+    assert(vyx_gc_is_valid(gc, h));
+    assert(vyx_gc_count(gc) == 1);
+
+    auto* payload = static_cast<std::int64_t*>(vyx_gc_payload(gc, h));
+    *payload = 42;
+
+    /* Deterministic free: object is gone immediately, no collection needed. */
+    vyx_gc_free(gc, h);
+    assert(!vyx_gc_is_valid(gc, h));
+    assert(vyx_gc_payload(gc, h) == nullptr);
+    assert(vyx_gc_count(gc) == 0);
+
+    /* Collect is a no-op in manual mode: nothing resurrects, nothing changes. */
+    vyx_gc_collect(gc);
+    vyx_gc_collect_force(gc);
+    assert(vyx_gc_count(gc) == 0);
+
+    vyx_gc_destroy(gc);
+}
+
+void testManualModeCollectIsNoOp() {
+    VyxGC* gc = vyx_gc_create_with_mode(VYX_GC_MODE_MANUAL);
+
+    const VyxGCHandle a = vyx_gc_alloc(gc, VYX_GC_TYPE_CONSTANT, 16);
+    const VyxGCHandle b = vyx_gc_alloc(gc, VYX_GC_TYPE_CONSTANT, 16);
+    assert(vyx_gc_count(gc) == 2);
+
+    /* No roots are marked, but collect must not reclaim anything in manual mode. */
+    vyx_gc_collect(gc);
+    assert(vyx_gc_is_valid(gc, a));
+    assert(vyx_gc_is_valid(gc, b));
+    assert(vyx_gc_count(gc) == 2);
+
+    /* Explicit free is the only way to reclaim. */
+    vyx_gc_free(gc, a);
+    assert(!vyx_gc_is_valid(gc, a));
+    assert(vyx_gc_is_valid(gc, b));
+    assert(vyx_gc_count(gc) == 1);
+
+    vyx_gc_destroy(gc);
+}
+
+void testManualModeFinalizerRunsImmediately() {
+    g_finalized = 0;
+    VyxGC* gc = vyx_gc_create_with_mode(VYX_GC_MODE_MANUAL);
+    vyx_gc_set_finalizer(gc, VYX_GC_TYPE_CONSTANT, &countingFinalizer);
+
+    const VyxGCHandle h = vyx_gc_alloc(gc, VYX_GC_TYPE_CONSTANT, sizeof(std::int64_t));
+    *static_cast<std::int64_t*>(vyx_gc_payload(gc, h)) = 7;
+
+    assert(g_finalized == 0);
+
+    /* Finalizer runs immediately on free, not deferred to a collection cycle. */
+    vyx_gc_free(gc, h);
+    assert(g_finalized == 1);
+    assert(!vyx_gc_is_valid(gc, h));
+
+    vyx_gc_destroy(gc);
+    assert(g_finalized == 1);
+}
+
+void testManualModeStaleHandleAfterFree() {
+    VyxGC* gc = vyx_gc_create_with_mode(VYX_GC_MODE_MANUAL);
+
+    const VyxGCHandle old = vyx_gc_alloc(gc, VYX_GC_TYPE_CONSTANT, 16);
+    vyx_gc_free(gc, old);
+
+    /* A freed slot's generation is bumped, so the old handle can never alias
+       a new object reusing the slot. */
+    const VyxGCHandle newer = vyx_gc_alloc(gc, VYX_GC_TYPE_CONSTANT, 16);
+    assert(newer != old);
+    assert(vyx_gc_is_valid(gc, newer));
+    assert(!vyx_gc_is_valid(gc, old));
+
+    vyx_gc_destroy(gc);
+}
+
+void testManualModeReleaseAlias() {
+    VyxGC* gc = vyx_gc_create_with_mode(VYX_GC_MODE_MANUAL);
+
+    const VyxGCHandle h = vyx_gc_alloc(gc, VYX_GC_TYPE_CONSTANT, 8);
+    assert(vyx_gc_is_valid(gc, h));
+
+    /* vyx_gc_release is the same as vyx_gc_free. */
+    vyx_gc_release(gc, h);
+    assert(!vyx_gc_is_valid(gc, h));
+
+    vyx_gc_destroy(gc);
+}
+
+void testManualModeNullAndStaleSafe() {
+    VyxGC* gc = vyx_gc_create_with_mode(VYX_GC_MODE_MANUAL);
+
+    /* Freeing null or stale handles is safe. */
+    vyx_gc_free(gc, VYX_GC_HANDLE_NULL);
+    vyx_gc_free(gc, 0xDEADBEEF);
+    vyx_gc_release(gc, VYX_GC_HANDLE_NULL);
+    vyx_gc_release(gc, 0xDEADBEEF);
+
+    /* Double-free is safe. */
+    const VyxGCHandle h = vyx_gc_alloc(gc, VYX_GC_TYPE_CONSTANT, 8);
+    vyx_gc_free(gc, h);
+    vyx_gc_free(gc, h);
+
+    vyx_gc_destroy(gc);
+}
+
 void runGcTests() {
     testAllocAndPayload();
     testPayloadStableAcrossGrowth();
@@ -238,4 +366,11 @@ void runGcTests() {
     testSlotReuseKeepsCapacityBounded();
     testLargePayloads();
     testReservedAtLeastAllocated();
+    testManualModeCreateAndQuery();
+    testManualModeDeterministicFree();
+    testManualModeCollectIsNoOp();
+    testManualModeFinalizerRunsImmediately();
+    testManualModeStaleHandleAfterFree();
+    testManualModeReleaseAlias();
+    testManualModeNullAndStaleSafe();
 }

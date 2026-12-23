@@ -233,7 +233,14 @@ struct Parameter {
     SourceLocation location;
 };
 
+struct Attribute {
+    SourceLocation location;
+    std::string name;      /* e.g. "gc", "optimize", "debug", "allow", "native" */
+    std::vector<std::string> args;  /* e.g. {"manual"}, {"speed"}, {"trace"} */
+};
+
 struct FunctionDecl {
+    std::vector<Attribute> attributes;  /* #[...] before function declaration */
     std::string name;
     SourceLocation location;
     std::string returnAnnotation;
@@ -247,6 +254,7 @@ struct FunctionDecl {
 };
 
 struct Module {
+    std::vector<Attribute> attributes;  /* top-of-file ![...] directives only */
     std::vector<FunctionDecl> functions;
     std::vector<std::unique_ptr<BaseStmt>> statements;
     int maxSlots = 0;
