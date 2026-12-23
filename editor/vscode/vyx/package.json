@@ -2,8 +2,9 @@
   "name": "vyx",
   "displayName": "Vyx",
   "description": "Language support for the Vyx programming language: diagnostics, snippet completion, auto-closing pairs, smart semicolons, hover, symbols, formatting, folding, go-to-definition, rename, signature help, code actions, and debug configuration.",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "publisher": "vyx",
+  "icon": "icon/vyx.ico",
   "repository": {
     "type": "git",
     "url": "https://github.com/HadeShiki/Vyx-Programming-Language"
@@ -36,6 +37,15 @@
         "aliases": ["Vyx", "vyx"],
         "extensions": [".vyx"],
         "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "vyx-bundle",
+        "aliases": ["Vyx Bundle", "vxx"],
+        "extensions": [".vxx"],
+        "icon": {
+          "light": "icon/vxx.ico",
+          "dark": "icon/vxx.ico"
+        }
       }
     ],
     "grammars": [
