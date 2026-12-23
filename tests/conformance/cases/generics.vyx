@@ -1,0 +1,30 @@
+fn id<T>(x: T): T {
+    return x;
+}
+
+fn second<T, U>(a: T, b: U): U {
+    return b;
+}
+
+fn chooseFirst<T>(a: T, b: T): T {
+    return a;
+}
+
+print(id(42));
+print(id("hello"));
+print(id(3.5));
+print(id(true));
+print(second(1, "two"));
+print(chooseFirst(8, 9));
+print(chooseFirst("a", "b"));
+
+let n: int = id(7);
+print(n);
+
+struct Point { x: i32, y: i32 };
+let p: Point;
+p.x = 3;
+p.y = 4;
+let q = id(p);
+print(q.x);
+print(q.y);
