@@ -42,8 +42,8 @@ std::string typeName(TypeKind kind) {
 }
 
 std::string typeName(const Type& type) {
-    if (!type.name.empty()) return type.name;
-    return typeName(type.kind);
+    const std::string base = type.name.empty() ? typeName(type.kind) : type.name;
+    return type.optional ? base + "?" : base;
 }
 
 bool isNumeric(TypeKind kind) {
@@ -53,6 +53,15 @@ bool isNumeric(TypeKind kind) {
 bool isAssignableTo(const Type& from, const Type& to) {
     if (to.kind == TypeKind::Unknown) return true;
     if (from.kind == TypeKind::Unknown) return true;
+    if (to.optional) {
+        if (from.kind == TypeKind::Nil) return true;
+        Type bareFrom = from;
+        bareFrom.optional = false;
+        Type bareTo = to;
+        bareTo.optional = false;
+        return isAssignableTo(bareFrom, bareTo);
+    }
+    if (from.optional) return false;
     if (from.kind == to.kind) return true;
     if (from.kind == TypeKind::Int && to.kind == TypeKind::Float) return true;
     if (from.kind == TypeKind::Nil && (to.kind == TypeKind::Struct || to.kind == TypeKind::Enum)) return true;
