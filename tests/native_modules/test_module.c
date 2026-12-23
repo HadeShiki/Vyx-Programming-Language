@@ -32,7 +32,13 @@ static const VyxNativeModuleTable kTable = {
     kEntries,
 };
 
-const VyxNativeModuleTable* vyx_native_module_get_table(uint32_t vm_abi_version) {
+#ifdef _WIN32
+#define VYX_EXPORT __declspec(dllexport)
+#else
+#define VYX_EXPORT
+#endif
+
+const VyxNativeModuleTable* VYX_EXPORT vyx_native_module_get_table(uint32_t vm_abi_version) {
     if (vm_abi_version != VYX_NATIVE_ABI_VERSION) return NULL;
     return &kTable;
 }
