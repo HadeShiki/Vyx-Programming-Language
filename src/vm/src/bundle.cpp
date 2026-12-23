@@ -4,6 +4,12 @@
 
 #include <cstring>
 #include <fstream>
+#include <sstream>
+#include <sstream>
+#if __has_include(<zstd.h>)
+#include <zstd.h>
+#define VYX_HAS_ZSTD 1
+#endif
 #include <vector>
 
 namespace vyx::vm {
@@ -14,7 +20,7 @@ constexpr std::uint32_t kFormatVersion = 3;  /* v3: compact LEB128 encoding */
 
 /* --- LEB128 helpers --- */
 
-void writeUleb128(std::ofstream& out, std::uint64_t value) {
+void writeUleb128(std::ostream& out, std::uint64_t value) {
     do {
         std::uint8_t byte = static_cast<std::uint8_t>(value & 0x7F);
         value >>= 7;
@@ -23,7 +29,7 @@ void writeUleb128(std::ofstream& out, std::uint64_t value) {
     } while (value != 0);
 }
 
-void writeSleb128(std::ofstream& out, std::int64_t value) {
+void writeSleb128(std::ostream& out, std::int64_t value) {
     bool more = true;
     while (more) {
         std::uint8_t byte = static_cast<std::uint8_t>(value & 0x7F);
@@ -37,7 +43,7 @@ void writeSleb128(std::ofstream& out, std::int64_t value) {
     }
 }
 
-bool readUleb128(std::ifstream& in, std::uint64_t& out) {
+bool readUleb128(std::istream& in, std::uint64_t& out) {
     out = 0;
     int shift = 0;
     for (int i = 0; i < 10; ++i) {
@@ -51,7 +57,7 @@ bool readUleb128(std::ifstream& in, std::uint64_t& out) {
     return false;
 }
 
-bool readSleb128(std::ifstream& in, std::int64_t& out) {
+bool readSleb128(std::istream& in, std::int64_t& out) {
     out = 0;
     int shift = 0;
     std::uint8_t byte = 0;
@@ -71,7 +77,7 @@ bool readSleb128(std::ifstream& in, std::int64_t& out) {
 
 /* --- Constant serialization (compact) --- */
 
-void writeConstant(std::ofstream& out, const ir::Constant& value) {
+void writeConstant(std::ostream& out, const ir::Constant& value) {
     if (std::holds_alternative<std::monostate>(value)) {
         out.put(0);
     } else if (std::holds_alternative<bool>(value)) {
@@ -107,7 +113,7 @@ void writeConstant(std::ofstream& out, const ir::Constant& value) {
     }
 }
 
-bool readConstant(std::ifstream& in, ir::Constant& out) {
+bool readConstant(std::istream& in, ir::Constant& out) {
     int tagCh = in.get();
     if (tagCh == EOF) return false;
     std::uint8_t tag = static_cast<std::uint8_t>(tagCh);
@@ -183,151 +189,190 @@ bool readConstant(std::ifstream& in, ir::Constant& out) {
 /* --- Public API --- */
 
 bool saveBundle(const BytecodeModule& module, const std::string& path, std::string& error) {
-    std::ofstream out(path, std::ios::binary);
-    if (!out) {
-        error = "cannot open '" + path + "' for writing";
-        return false;
-    }
-    out.write(kMagic, 4);
-    writeUleb128(out, kFormatVersion);
-    writeUleb128(out, module.functions.size());
-    writeSleb128(out, module.mainIndex);
+    std::ostringstream oss(std::ios::binary | std::ios::out);
+    // serialize (copy of original logic) into oss
+    oss.write(kMagic, 4);
+    writeUleb128(oss, kFormatVersion);
+    writeUleb128(oss, module.functions.size());
+    writeSleb128(oss, module.mainIndex);
     for (const Proto& proto : module.functions) {
-        writeUleb128(out, proto.name.size());
-        out.write(proto.name.data(), static_cast<std::streamsize>(proto.name.size()));
-        writeSleb128(out, proto.paramCount);
-        writeSleb128(out, proto.localCount);
-        writeSleb128(out, proto.regCount);
-        writeUleb128(out, proto.upvalues.size());
+        writeUleb128(oss, proto.name.size());
+        oss.write(proto.name.data(), static_cast<std::streamsize>(proto.name.size()));
+        writeSleb128(oss, proto.paramCount);
+        writeSleb128(oss, proto.localCount);
+        writeSleb128(oss, proto.regCount);
+        writeUleb128(oss, proto.upvalues.size());
         for (const ir::Upvalue& uv : proto.upvalues) {
-            writeSleb128(out, uv.index);
-            out.put(uv.isLocal ? 1 : 0);
-            writeSleb128(out, uv.regOrSlot);
-            writeSleb128(out, uv.typeKind);
+            writeSleb128(oss, uv.index);
+            oss.put(uv.isLocal ? 1 : 0);
+            writeSleb128(oss, uv.regOrSlot);
+            writeSleb128(oss, uv.typeKind);
         }
-        writeUleb128(out, proto.constants.size());
-        for (const ir::Constant& value : proto.constants) writeConstant(out, value);
-        writeUleb128(out, proto.code.size());
+        writeUleb128(oss, proto.constants.size());
+        for (const ir::Constant& value : proto.constants) writeConstant(oss, value);
+        writeUleb128(oss, proto.code.size());
         for (const Inst& inst : proto.code) {
-            out.put(static_cast<char>(inst.op));
-            writeSleb128(out, inst.a);
-            writeSleb128(out, inst.b);
-            writeSleb128(out, inst.c);
+            oss.put(static_cast<char>(inst.op));
+            writeSleb128(oss, inst.a);
+            writeSleb128(oss, inst.b);
+            writeSleb128(oss, inst.c);
         }
     }
+    if (!oss) { error = "serialization failed"; return false; }
+    std::string raw = oss.str();
+    std::ofstream out(path, std::ios::binary);
+    if (!out) { error = "cannot open '" + path + "' for writing"; return false; }
+    // header magic for compressed/uncompressed
+#if defined(VYX_HAS_ZSTD)
+    size_t bound = ZSTD_compressBound(raw.size());
+    std::vector<char> comp(bound);
+    size_t csize = ZSTD_compress(comp.data(), bound, raw.data(), raw.size(), 22);
+    if (ZSTD_isError(csize)) { error = "zstd compress failed"; return false; }
+    const char magic[4] = {'V','Y','X','Z'};
+    out.write(magic,4);
+    writeUleb128(out, static_cast<std::uint64_t>(raw.size()));
+    writeUleb128(out, static_cast<std::uint64_t>(csize));
+    out.write(comp.data(), static_cast<std::streamsize>(csize));
+#else
+    out.write(kMagic,4);
+    writeUleb128(out, kFormatVersion);
+    // fallback: write raw uncompressed bundle format not re-implemented here; store raw
+    out.write(raw.data(), static_cast<std::streamsize>(raw.size()));
+#endif
     return static_cast<bool>(out);
 }
 
 bool loadBundle(const std::string& path, BytecodeModule& module, std::string& error) {
     std::ifstream in(path, std::ios::binary);
-    if (!in) {
-        error = "cannot open '" + path + "' for reading";
-        return false;
-    }
-    char magic[4] = {0, 0, 0, 0};
-    if (!in.read(magic, 4) || std::memcmp(magic, kMagic, 4) != 0) {
-        error = "'" + path + "' is not a Vyx bundle";
-        return false;
-    }
-    std::uint64_t version = 0;
-    if (!readUleb128(in, version)) {
-        error = "truncated bundle header in '" + path + "'";
-        return false;
-    }
-    if (version != kFormatVersion) {
-        error = "'" + path + "' has bundle version " + std::to_string(version) +
-                ", expected " + std::to_string(kFormatVersion) + " (rebuild it)";
+    if (!in) { error = "cannot open '" + path + "' for reading"; return false; }
+    std::vector<char> file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    std::string raw;
+    if (file.size() >= 4 && std::memcmp(file.data(), "VYXZ", 4) == 0) {
+#if defined(VYX_HAS_ZSTD)
+        size_t pos = 4;
+        // parse sizes via simple stream
+        std::istringstream hdr(std::string(file.data()+pos, file.size()-pos), std::ios::binary);
+        std::uint64_t orig=0, csize=0;
+        if (!readUleb128(hdr, orig) || !readUleb128(hdr, csize)) { error="bad header"; return false; }
+        size_t headerConsumed = static_cast<size_t>(hdr.tellg());
+        const char* cdata = file.data() + 4 + headerConsumed;
+        raw.resize(orig);
+        size_t dsize = ZSTD_decompress(raw.data(), orig, cdata, csize);
+        if (ZSTD_isError(dsize) || dsize != orig) { error = "zstd decompress failed"; return false; }
+#else
+        error = "compressed bundle unsupported (no zstd)"; return false;
+#endif
+    } else {
+        // uncompressed legacy: strip 4 magic + version then rest is raw serialized? Our raw serialization included magic+version originally; here raw file is legacy format. Just parse directly from file stream.
+        std::istringstream iss(std::string(file.data(), file.size()), std::ios::binary);
+        char magic[4]={0,0,0,0};
+        if (!iss.read(magic,4) || std::memcmp(magic,kMagic,4)!=0) { error="not a bundle"; return false; }
+        std::uint64_t version=0;
+        if (!readUleb128(iss, version) || version != kFormatVersion) { error="version mismatch"; return false; }
+        // parse rest like original but from iss
+        std::uint64_t fnCount=0;
+        if (!readUleb128(iss, fnCount)) { error="truncated"; return false; }
+        std::int64_t mainIdx=0;
+        if (!readSleb128(iss, mainIdx)) { error="truncated"; return false; }
+        module.mainIndex = static_cast<std::int32_t>(mainIdx);
         module.functions.clear();
-        return false;
+        for (std::uint64_t f=0; f<fnCount; ++f) {
+            Proto proto;
+            std::uint64_t nameLen=0;
+            if (!readUleb128(iss, nameLen) || nameLen > 16u*1024u*1024u) { error="truncated"; return false; }
+            proto.name.assign(nameLen,'\0');
+            if (nameLen>0 && !iss.read(proto.name.data(), static_cast<std::streamsize>(nameLen))) { error="truncated"; return false; }
+            std::int64_t pc=0,lc=0,rc=0;
+            if (!readSleb128(iss,pc)||!readSleb128(iss,lc)||!readSleb128(iss,rc)){error="truncated";return false;}
+            proto.paramCount=static_cast<std::int32_t>(pc);
+            proto.localCount=static_cast<std::int32_t>(lc);
+            proto.regCount=static_cast<std::int32_t>(rc);
+            std::uint64_t uvCount=0;
+            if (!readUleb128(iss,uvCount)||uvCount>16u*1024u*1024u){error="truncated";return false;}
+            for(std::uint64_t i=0;i<uvCount;++i){
+                ir::Upvalue uv; std::int64_t idx=0,ror=0,tk=0;
+                if(!readSleb128(iss,idx)){error="truncated";return false;}
+                int isLocal=iss.get(); if(isLocal==EOF){error="truncated";return false;}
+                if(!readSleb128(iss,ror)||!readSleb128(iss,tk)){error="truncated";return false;}
+                uv.index=static_cast<int>(idx); uv.isLocal=isLocal!=0; uv.regOrSlot=static_cast<int>(ror); uv.typeKind=static_cast<int>(tk);
+                proto.upvalues.push_back(std::move(uv));
+            }
+            std::uint64_t constCount=0;
+            if (!readUleb128(iss,constCount)||constCount>16u*1024u*1024u){error="truncated";return false;}
+            for(std::uint64_t i=0;i<constCount;++i){
+                ir::Constant value;
+                if(!readConstant(iss,value)){error="truncated";return false;}
+                proto.constants.push_back(std::move(value));
+            }
+            std::uint64_t codeCount=0;
+            if(!readUleb128(iss,codeCount)||codeCount>16u*1024u*1024u){error="truncated";return false;}
+            for(std::uint64_t i=0;i<codeCount;++i){
+                int opByte=iss.get(); if(opByte==EOF){error="truncated";return false;}
+                Inst inst; inst.op=static_cast<Op>(static_cast<std::uint8_t>(opByte));
+                std::int64_t a=0,b=0,c=0;
+                if(!readSleb128(iss,a)||!readSleb128(iss,b)||!readSleb128(iss,c)){error="truncated";return false;}
+                inst.a=static_cast<std::int32_t>(a); inst.b=static_cast<std::int32_t>(b); inst.c=static_cast<std::int32_t>(c);
+                proto.code.push_back(inst);
+            }
+            module.functions.push_back(std::move(proto));
+        }
+        if(!validateBytecode(module,error)){ error="'"+path+"': "+error; module.functions.clear(); return false; }
+        return true;
     }
-    std::uint64_t fnCount = 0;
-    if (!readUleb128(in, fnCount)) {
-        error = "truncated bundle header in '" + path + "'";
-        return false;
-    }
-    std::int64_t mainIdx = 0;
-    if (!readSleb128(in, mainIdx)) {
-        error = "truncated bundle header in '" + path + "'";
-        return false;
-    }
-    module.mainIndex = static_cast<std::int32_t>(mainIdx);
+    // compressed path: raw now contains uncompressed serialized bundle (with magic+version)
+    std::istringstream iss(raw, std::ios::binary);
+    char magic[4]={0,0,0,0};
+    if(!iss.read(magic,4)||std::memcmp(magic,kMagic,4)!=0){error="not a bundle";return false;}
+    std::uint64_t version=0;
+    if(!readUleb128(iss,version)||version!=kFormatVersion){error="version mismatch";return false;}
+    std::uint64_t fnCount=0;
+    if(!readUleb128(iss,fnCount)){error="truncated";return false;}
+    std::int64_t mainIdx=0;
+    if(!readSleb128(iss,mainIdx)){error="truncated";return false;}
+    module.mainIndex=static_cast<std::int32_t>(mainIdx);
     module.functions.clear();
-    for (std::uint64_t f = 0; f < fnCount; ++f) {
+    for(std::uint64_t f=0; f<fnCount; ++f){
         Proto proto;
-        std::uint64_t nameLen = 0;
-        if (!readUleb128(in, nameLen) || nameLen > 16u * 1024u * 1024u) {
-            error = "truncated function in '" + path + "'";
-            return false;
-        }
-        proto.name.assign(nameLen, '\0');
-        if (nameLen > 0 && !in.read(proto.name.data(), static_cast<std::streamsize>(nameLen))) {
-            error = "truncated function in '" + path + "'";
-            return false;
-        }
-        std::int64_t pc = 0, lc = 0, rc = 0;
-        if (!readSleb128(in, pc) || !readSleb128(in, lc) || !readSleb128(in, rc)) {
-            error = "truncated function in '" + path + "'";
-            return false;
-        }
-        proto.paramCount = static_cast<std::int32_t>(pc);
-        proto.localCount = static_cast<std::int32_t>(lc);
-        proto.regCount = static_cast<std::int32_t>(rc);
-        std::uint64_t uvCount = 0;
-        if (!readUleb128(in, uvCount) || uvCount > 16u * 1024u * 1024u) {
-            error = "truncated upvalues in '" + path + "'";
-            return false;
-        }
-        for (std::uint64_t i = 0; i < uvCount; ++i) {
-            ir::Upvalue uv;
-            std::int64_t idx = 0, ror = 0, tk = 0;
-            if (!readSleb128(in, idx)) { error = "truncated upvalue in '" + path + "'"; return false; }
-            int isLocal = in.get();
-            if (isLocal == EOF) { error = "truncated upvalue in '" + path + "'"; return false; }
-            if (!readSleb128(in, ror) || !readSleb128(in, tk)) { error = "truncated upvalue in '" + path + "'"; return false; }
-            uv.index = static_cast<int>(idx);
-            uv.isLocal = isLocal != 0;
-            uv.regOrSlot = static_cast<int>(ror);
-            uv.typeKind = static_cast<int>(tk);
+        std::uint64_t nameLen=0;
+        if(!readUleb128(iss,nameLen)||nameLen>16u*1024u*1024u){error="truncated";return false;}
+        proto.name.assign(nameLen,'\0');
+        if(nameLen>0 && !iss.read(proto.name.data(), static_cast<std::streamsize>(nameLen))){error="truncated";return false;}
+        std::int64_t pc=0,lc=0,rc=0;
+        if(!readSleb128(iss,pc)||!readSleb128(iss,lc)||!readSleb128(iss,rc)){error="truncated";return false;}
+        proto.paramCount=static_cast<std::int32_t>(pc);
+        proto.localCount=static_cast<std::int32_t>(lc);
+        proto.regCount=static_cast<std::int32_t>(rc);
+        std::uint64_t uvCount=0;
+        if(!readUleb128(iss,uvCount)||uvCount>16u*1024u*1024u){error="truncated";return false;}
+        for(std::uint64_t i=0;i<uvCount;++i){
+            ir::Upvalue uv; std::int64_t idx=0,ror=0,tk=0;
+            if(!readSleb128(iss,idx)){error="truncated";return false;}
+            int isLocal=iss.get(); if(isLocal==EOF){error="truncated";return false;}
+            if(!readSleb128(iss,ror)||!readSleb128(iss,tk)){error="truncated";return false;}
+            uv.index=static_cast<int>(idx); uv.isLocal=isLocal!=0; uv.regOrSlot=static_cast<int>(ror); uv.typeKind=static_cast<int>(tk);
             proto.upvalues.push_back(std::move(uv));
         }
-        std::uint64_t constCount = 0;
-        if (!readUleb128(in, constCount) || constCount > 16u * 1024u * 1024u) {
-            error = "truncated constants in '" + path + "'";
-            return false;
-        }
-        for (std::uint64_t i = 0; i < constCount; ++i) {
+        std::uint64_t constCount=0;
+        if(!readUleb128(iss,constCount)||constCount>16u*1024u*1024u){error="truncated";return false;}
+        for(std::uint64_t i=0;i<constCount;++i){
             ir::Constant value;
-            if (!readConstant(in, value)) { error = "truncated constant in '" + path + "'"; return false; }
+            if(!readConstant(iss,value)){error="truncated";return false;}
             proto.constants.push_back(std::move(value));
         }
-        std::uint64_t codeCount = 0;
-        if (!readUleb128(in, codeCount) || codeCount > 16u * 1024u * 1024u) {
-            error = "truncated code in '" + path + "'";
-            return false;
-        }
-        for (std::uint64_t i = 0; i < codeCount; ++i) {
-            int opByte = in.get();
-            if (opByte == EOF) { error = "truncated instruction in '" + path + "'"; return false; }
-            Inst inst;
-            inst.op = static_cast<Op>(static_cast<std::uint8_t>(opByte));
-            std::int64_t a = 0, b = 0, c = 0;
-            if (!readSleb128(in, a) || !readSleb128(in, b) || !readSleb128(in, c)) {
-                error = "truncated instruction in '" + path + "'";
-                return false;
-            }
-            inst.a = static_cast<std::int32_t>(a);
-            inst.b = static_cast<std::int32_t>(b);
-            inst.c = static_cast<std::int32_t>(c);
+        std::uint64_t codeCount=0;
+        if(!readUleb128(iss,codeCount)||codeCount>16u*1024u*1024u){error="truncated";return false;}
+        for(std::uint64_t i=0;i<codeCount;++i){
+            int opByte=iss.get(); if(opByte==EOF){error="truncated";return false;}
+            Inst inst; inst.op=static_cast<Op>(static_cast<std::uint8_t>(opByte));
+            std::int64_t a=0,b=0,c=0;
+            if(!readSleb128(iss,a)||!readSleb128(iss,b)||!readSleb128(iss,c)){error="truncated";return false;}
+            inst.a=static_cast<std::int32_t>(a); inst.b=static_cast<std::int32_t>(b); inst.c=static_cast<std::int32_t>(c);
             proto.code.push_back(inst);
         }
         module.functions.push_back(std::move(proto));
     }
-
-    if (!validateBytecode(module, error)) {
-        error = "'" + path + "': " + error;
-        module.functions.clear();
-        return false;
-    }
+    if(!validateBytecode(module,error)){ error="'"+path+"': "+error; module.functions.clear(); return false; }
     return true;
 }
 

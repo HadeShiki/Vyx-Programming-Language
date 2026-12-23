@@ -19,6 +19,7 @@
 #include <system_error>
 #include <sys/stat.h>
 #include <utility>
+#include "vyx/support/arena.hpp"
 
 namespace vyx {
 namespace {
@@ -648,7 +649,9 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
         }
     }
 
-    std::vector<ir::Module> lowered;
+    support::Arena arena;
+    std::vector<ir::Module, support::ArenaAllocator<ir::Module>> lowered{
+        support::ArenaAllocator<ir::Module>(&arena)};
     lowered.reserve(modules.size());
     std::vector<char> fromCache(modules.size(), 0);
 

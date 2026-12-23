@@ -21,6 +21,7 @@
 #include "dap.hpp"
 
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <optional>
@@ -773,6 +774,9 @@ int runDriver(const std::vector<std::string>& args) {
             std::cerr << "error: linking failed for '" << exePath << "'\n";
             return 1;
         }
+        std::filesystem::remove(llPath);
+        std::filesystem::remove(objPath);
+        for (const auto& entry : rtSources) std::filesystem::remove(entry.second);
         std::cout << "wrote " << exePath << '\n';
         return 0;
     }
