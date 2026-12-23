@@ -19,7 +19,7 @@ jobs:
       - name: Install Clang (Windows)
         if: runner.os == 'Windows'
         run: |
-          choco install llvm --version=18.1.8 -y
+          choco install llvm -y --force
           echo "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
 
       - name: Install Clang (Linux)

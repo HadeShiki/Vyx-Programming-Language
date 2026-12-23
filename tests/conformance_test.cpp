@@ -57,6 +57,7 @@ static bool writeFile(const fs::path& path, const std::string& text) {
 
 /* Capture C stdout output from a thunk that calls vyxrt_print_*. */
 static std::string captureStdout(std::function<void()> thunk) {
+#ifdef _WIN32
     int pipefd[2] = {-1, -1};
     if (_pipe(pipefd, 4096, _O_TEXT) != 0) return "";
     int savedStdout = _dup(_fileno(stdout));
@@ -78,6 +79,29 @@ static std::string captureStdout(std::function<void()> thunk) {
     }
     _close(pipefd[0]);
     return output;
+#else
+    int pipefd[2] = {-1, -1};
+    if (pipe(pipefd) != 0) return "";
+    int savedStdout = dup(fileno(stdout));
+    if (savedStdout < 0) { close(pipefd[0]); close(pipefd[1]); return ""; }
+    dup2(pipefd[1], fileno(stdout));
+    fflush(stdout);
+    thunk();
+    fflush(stdout);
+    dup2(savedStdout, fileno(stdout));
+    close(savedStdout);
+    close(pipefd[1]);
+
+    std::string output;
+    char buffer[4096];
+    ssize_t bytes = 0;
+    while ((bytes = read(pipefd[0], buffer, sizeof(buffer) - 1)) > 0) {
+        buffer[bytes] = '\0';
+        output += buffer;
+    }
+    close(pipefd[0]);
+    return output;
+#endif
 }
 
 /* Run `source` through the VM pipeline and capture stdout output.

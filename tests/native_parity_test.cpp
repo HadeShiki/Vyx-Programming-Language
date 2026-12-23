@@ -24,7 +24,9 @@
 #include <unistd.h>
 #endif
 #include <fcntl.h>
+#ifdef _WIN32
 #include <process.h>
+#endif
 
 #ifdef _WIN32
 #include <windows.h>

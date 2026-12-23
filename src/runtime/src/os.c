@@ -199,13 +199,13 @@ char* vyxrt_fs_list_dir(const char* path) {
     size_t count = 0;
     int ok = 1;
     if (ok) {
-        size_t needed = 1;
+        size_t needed = 2;
         if (builder.capacity < needed) {
             builder.capacity = needed;
             builder.data = (char*)malloc(builder.capacity);
             if (!builder.data) ok = 0;
         }
-        if (ok) { builder.data[0] = '['; builder.length = 1; builder.data[1] = '\0'; }
+        if (ok) { builder.data[0] = '['; builder.data[1] = '\0'; builder.length = 1; }
     }
 
     if (ok && path) ok = collectDirectoryEntries(path, &names, &count);
