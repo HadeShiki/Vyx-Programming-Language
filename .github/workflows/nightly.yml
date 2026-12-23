@@ -7,7 +7,11 @@ on:
 
 jobs:
   nightly-build:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
@@ -23,9 +27,26 @@ jobs:
       - name: Test
         run: ctest --test-dir build/release --output-on-failure
 
-      - name: Upload artifacts
+      - name: Upload artifacts (Windows)
+        if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: vyx-nightly
+          name: vyx-nightly-windows
           path: build/release/vyx.exe
+          retention-days: 7
+
+      - name: Upload artifacts (Linux)
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: vyx-nightly-linux
+          path: build/release/vyx
+          retention-days: 7
+
+      - name: Upload artifacts (macOS)
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: vyx-nightly-macos
+          path: build/release/vyx
           retention-days: 7

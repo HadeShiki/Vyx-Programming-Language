@@ -8,15 +8,24 @@ on:
 
 jobs:
   build-and-test:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Setup Ninja
         uses: seanmiddleditch/gha-setup-ninja@v6
 
-      - name: Configure
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
         run: cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Configure (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DVYX_BACKEND_LLVM=OFF
 
       - name: Build
         run: cmake --build build/release

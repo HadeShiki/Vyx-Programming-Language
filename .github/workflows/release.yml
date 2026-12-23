@@ -7,7 +7,11 @@ on:
 
 jobs:
   build-and-release:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: write
     steps:
@@ -25,8 +29,20 @@ jobs:
       - name: Test
         run: ctest --test-dir build/release --output-on-failure
 
-      - name: Create Release
+      - name: Upload release asset (Windows)
+        if: runner.os == 'Windows'
         uses: softprops/action-gh-release@v2
         with:
           files: build/release/vyx.exe
-          generate_release_notes: true
+
+      - name: Upload release asset (Linux)
+        if: runner.os == 'Linux'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/release/vyx
+
+      - name: Upload release asset (macOS)
+        if: runner.os == 'macOS'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/release/vyx
