@@ -1,6 +1,10 @@
 #pragma once
 
 #include <setjmp.h>
+#include <stdint.h>
+
+#define VYX_NIL_INT (-9223372036854775807LL - 1LL)
+#define VYX_NIL_DOUBLE_BITS 0x7FF8D1A7D1A7D1A7ULL
 
 #ifdef __cplusplus
 extern "C" {
@@ -11,6 +15,8 @@ extern "C" {
 void vyxrt_print_int(long long value);
 void vyxrt_print_double(double value);
 void vyxrt_print_str(const char* text);
+void vyxrt_print_cell_int(long long value);
+void vyxrt_print_cell_double(double value);
 
 char* vyxrt_read_line(void);
 long long vyxrt_read_int(void);
