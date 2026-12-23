@@ -53,6 +53,7 @@ struct CallExpr : BaseExpr {
     int auxIndexSlot = -1;
     int auxAccSlot = -1;
     std::string resolvedElemType;
+    std::string resolvedName;
 };
 
 struct ArrayLiteralExpr : BaseExpr {
@@ -241,6 +242,8 @@ struct FunctionDecl {
     int index = -1;
     int maxSlots = 0;
     std::vector<ast::Capture> upvalues; /* upvalues captured by this function expression */
+    std::vector<std::string> typeParameters;
+    std::vector<std::pair<std::string, Type>> typeBindings;
 };
 
 struct Module {
