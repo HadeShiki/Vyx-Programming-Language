@@ -16,7 +16,7 @@ void* vyxrt_new_array(int64_t size) {
     if (!raw) vyxrt_raise("out of memory");
     int64_t* p = (int64_t*)raw;
     p[0] = size;
-    for (int64_t i = 0; i < size; ++i) p[1 + i] = 0;
+    for (int64_t i = 0; i < size; ++i) p[1 + i] = VYX_NIL_INT;
     return p + 1;
 }
 
@@ -100,6 +100,7 @@ static void buffer_append_int(TextBuffer* buffer, int64_t value) {
 }
 
 const char* vyxrt_array_format(void* arr) {
+    if (!arr) return "nil";
     static _Thread_local TextBuffer buffer;
     buffer.length = 0;
     if (!buffer.data) {
@@ -109,13 +110,12 @@ const char* vyxrt_array_format(void* arr) {
     }
     buffer.data[0] = '\0';
     buffer_append_char(&buffer, '[');
-    if (arr) {
-        int64_t* elems = (int64_t*)arr;
-        int64_t len = elems[-1];
-        for (int64_t i = 0; i < len; ++i) {
-            if (i) buffer_append(&buffer, ", ");
-            buffer_append_int(&buffer, elems[i]);
-        }
+    int64_t* elems = (int64_t*)arr;
+    int64_t len = elems[-1];
+    for (int64_t i = 0; i < len; ++i) {
+        if (i) buffer_append(&buffer, ", ");
+        if (elems[i] == VYX_NIL_INT) buffer_append(&buffer, "nil");
+        else buffer_append_int(&buffer, elems[i]);
     }
     buffer_append_char(&buffer, ']');
     return buffer.data;
@@ -199,9 +199,9 @@ void* vyxrt_dict_new(void) {
 
 int64_t vyxrt_dict_get(void* dict, int64_t tag, int64_t key) {
     int64_t* header = (int64_t*)dict;
-    if (!header) return 0;
+    if (!header) return VYX_NIL_INT;
     int64_t* entry = dict_find_entry(dict_entries(header), header[0], tag, key);
-    return entry ? entry[3] : 0;
+    return entry ? entry[3] : VYX_NIL_INT;
 }
 
 int32_t vyxrt_dict_has(void* dict, int64_t tag, int64_t key) {
@@ -265,6 +265,10 @@ static void append_cell(TextBuffer* buffer, int64_t tag, int64_t cell) {
         const char* text = (const char*)(intptr_t)cell;
         buffer_append(buffer, text ? text : "nil");
     } else if (tag == 1) {
+        if ((uint64_t)cell == VYX_NIL_DOUBLE_BITS) {
+            buffer_append(buffer, "nil");
+            return;
+        }
         double value = 0.0;
         memcpy(&value, &cell, sizeof(value));
         char digits[64];
@@ -272,12 +276,15 @@ static void append_cell(TextBuffer* buffer, int64_t tag, int64_t cell) {
         if (length > 0) buffer_append_n(buffer, digits, (size_t)length);
     } else if (tag == 2) {
         buffer_append(buffer, cell ? "true" : "false");
+    } else if (cell == VYX_NIL_INT) {
+        buffer_append(buffer, "nil");
     } else {
         buffer_append_int(buffer, cell);
     }
 }
 
 const char* vyxrt_dict_format(void* dict) {
+    if (!dict) return "nil";
     static _Thread_local TextBuffer buffer;
     buffer.length = 0;
     if (!buffer.data) {
