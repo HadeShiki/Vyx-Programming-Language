@@ -1,0 +1,29 @@
+print(nil);
+
+let x: int? = nil;
+print(x);
+x = 5;
+print(x);
+x = nil;
+print(x);
+
+let d: f64? = 1.5;
+print(d);
+d = nil;
+print(d);
+
+let s: string? = "hi";
+print(s);
+s = nil;
+print(s);
+
+fn maybe(flag: bool): int? {
+    if (flag) { return 7; }
+    return nil;
+}
+print(maybe(true));
+print(maybe(false));
+
+struct Point { x: i32, y: i32 };
+let p: Point? = nil;
+print(p);
