@@ -1,0 +1,31 @@
+// Comprehensive compile benchmark: imports every stdlib module and exercises it.
+import "core.vyx";
+import "math.vyx";
+import "fs.vyx";
+import "string.vyx";
+import "collections.vyx";
+import "io.vyx";
+import "random.vyx";
+import "time.vyx";
+
+fn main() {
+    let a = math_sqrt(144.0);
+    let b = math_floor(3.7);
+    let c = strLen("hello");
+    let d = abs(-42);
+    let seed = random_seed();
+    let now = time_now();
+    let r = random_int(100);
+    let arr = newArray(10);
+    let dct = dict();
+    dct["key"] = 42;
+    print(a);
+    print(b);
+    print(c);
+    print(d);
+    print(seed);
+    print(now);
+    print(r);
+    print(arr);
+    print(dct);
+}

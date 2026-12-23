@@ -213,6 +213,13 @@ bool saveBundle(const BytecodeModule& module, const std::string& path, std::stri
         writeI32(out, proto.paramCount);
         writeI32(out, proto.localCount);
         writeI32(out, proto.regCount);
+        writeU32(out, static_cast<std::uint32_t>(proto.upvalues.size()));
+        for (const ir::Upvalue& uv : proto.upvalues) {
+            writeI32(out, uv.index);
+            writeU8(out, uv.isLocal ? 1 : 0);
+            writeI32(out, uv.regOrSlot);
+            writeI32(out, uv.typeKind);
+        }
         writeU32(out, static_cast<std::uint32_t>(proto.constants.size()));
         for (const ir::Constant& value : proto.constants) writeConstant(out, value);
         writeU32(out, static_cast<std::uint32_t>(proto.code.size()));
@@ -258,6 +265,21 @@ bool loadBundle(const std::string& path, BytecodeModule& module, std::string& er
         if (!readString(in, proto.name) || !readI32(in, proto.paramCount) || !readI32(in, proto.localCount) || !readI32(in, proto.regCount)) {
             error = "truncated function in '" + path + "'";
             return false;
+        }
+        std::uint32_t uvCount = 0;
+        if (!readU32(in, uvCount) || uvCount > 16u * 1024u * 1024u) {
+            error = "truncated upvalues in '" + path + "'";
+            return false;
+        }
+        for (std::uint32_t i = 0; i < uvCount; ++i) {
+            ir::Upvalue uv;
+            if (!readI32(in, uv.index)) { error = "truncated upvalue in '" + path + "'"; return false; }
+            std::uint8_t isLocal = 0;
+            if (!readU8(in, isLocal)) { error = "truncated upvalue in '" + path + "'"; return false; }
+            uv.isLocal = isLocal != 0;
+            if (!readI32(in, uv.regOrSlot)) { error = "truncated upvalue in '" + path + "'"; return false; }
+            if (!readI32(in, uv.typeKind)) { error = "truncated upvalue in '" + path + "'"; return false; }
+            proto.upvalues.push_back(std::move(uv));
         }
         std::uint32_t constCount = 0;
         if (!readU32(in, constCount)) { error = "truncated constants in '" + path + "'"; return false; }

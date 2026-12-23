@@ -367,6 +367,9 @@ MigrationBackup/
 FodyWeavers.xsd
 build/
 *.vxx
+*.vxxcache
+*.vxxmerged
+.vyx-cache/
 out.txt
 
 # OCaml build artifacts (codegen table generator)
