@@ -137,7 +137,15 @@ void testDoublesUseBitPatterns() {
     /* 3.5 is 0x400C000000000000 in IEEE-754. LLVM IR spells doubles as the raw
        bit pattern, not as a C99 hex float. */
     assert(contains(llvm, "0x400C000000000000"));
-    assert(contains(llvm, "call void @vyxrt_print_double(double"));
+    assert(contains(llvm, "call void @vyxrt_print_cell_double(double"));
+    assertSingleDefinitionPerFunction(llvm);
+}
+
+void testDirectNilPrintUsesNilAwareRuntime() {
+    const std::string llvm = compileToLlvm("print(nil);\n");
+    assert(contains(llvm, "declare void @vyxrt_print_cell_int(i64)"));
+    assert(contains(llvm, "call void @vyxrt_print_cell_int(i64"));
+    assert(contains(llvm, "-9223372036854775808"));
     assertSingleDefinitionPerFunction(llvm);
 }
 
@@ -173,6 +181,7 @@ void runLlvmTests() {
     testLiteralConcatenationFoldsAway();
     testRuntimeConcatUsesGlobals();
     testDoublesUseBitPatterns();
+    testDirectNilPrintUsesNilAwareRuntime();
     testRecursionResolves();
     testEveryFunctionIsEmitted();
 }
