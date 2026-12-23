@@ -22,6 +22,9 @@
 #include <io.h>
 #else
 #include <unistd.h>
+#define _getpid getpid
+#define _popen popen
+#define _pclose pclose
 #endif
 #include <fcntl.h>
 #ifdef _WIN32
@@ -54,6 +57,7 @@ bool writeFile(const fs::path& path, const std::string& text) {
 }
 
 std::string captureStdout(std::function<void()> thunk) {
+#ifdef _WIN32
     std::cout.flush();
     fflush(stdout);
     int pipefd[2] = {-1, -1};
@@ -77,6 +81,31 @@ std::string captureStdout(std::function<void()> thunk) {
     }
     _close(pipefd[0]);
     return output;
+#else
+    std::cout.flush();
+    fflush(stdout);
+    int pipefd[2] = {-1, -1};
+    if (pipe(pipefd) != 0) return "";
+    int savedStdout = dup(fileno(stdout));
+    if (savedStdout < 0) { close(pipefd[0]); close(pipefd[1]); return ""; }
+    dup2(pipefd[1], fileno(stdout));
+    fflush(stdout);
+    thunk();
+    fflush(stdout);
+    dup2(savedStdout, fileno(stdout));
+    close(savedStdout);
+    close(pipefd[1]);
+
+    std::string output;
+    char buffer[4096];
+    ssize_t bytes = 0;
+    while ((bytes = read(pipefd[0], buffer, sizeof(buffer) - 1)) > 0) {
+        buffer[bytes] = '\0';
+        output += buffer;
+    }
+    close(pipefd[0]);
+    return output;
+#endif
 }
 
 vyx::ModuleResolver makeResolver() {

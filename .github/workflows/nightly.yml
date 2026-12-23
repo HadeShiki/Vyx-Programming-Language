@@ -15,12 +15,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Clang (Windows)
-        if: runner.os == 'Windows'
-        run: |
-          choco install llvm -y --force
-          echo "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
-
       - name: Install Clang (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y clang
