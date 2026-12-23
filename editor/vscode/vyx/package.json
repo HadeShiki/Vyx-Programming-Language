@@ -4,6 +4,10 @@
   "description": "Language support for the Vyx programming language: diagnostics, snippet completion, auto-closing pairs, smart semicolons, hover, symbols, formatting, folding, go-to-definition, rename, signature help, code actions, and debug configuration.",
   "version": "0.2.2",
   "publisher": "vyx",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/HadeShiki/Vyx-Programming-Language"
+  },
   "engines": { "vscode": "^1.80.0" },
   "categories": ["Programming Languages", "Linters"],
   "activationEvents": ["onLanguage:vyx", "onCommand:vyx.runFile", "onCommand:vyx.checkFile", "onCommand:vyx.formatFile", "onCommand:vyx.declareSymbol"],
@@ -198,8 +202,8 @@
         "when": "editorLangId == vyx && false"
       }
     ],
+    "debuggers": [
       {
-        "type": "vyx",
         "label": "Vyx Debugger",
         "program": "./out/debug/vyxDebug.js",
         "runtime": "node",
