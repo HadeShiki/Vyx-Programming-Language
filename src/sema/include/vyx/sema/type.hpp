@@ -25,8 +25,9 @@ enum class TypeKind {
 struct Type {
     TypeKind kind = TypeKind::Unknown;
     std::string name;
+    bool optional = false;
 
-    bool operator==(const Type& other) const { return kind == other.kind && name == other.name; }
+    bool operator==(const Type& other) const { return kind == other.kind && name == other.name && optional == other.optional; }
     bool operator!=(const Type& other) const { return !(*this == other); }
 };
 
