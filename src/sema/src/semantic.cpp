@@ -1,5 +1,9 @@
 #include "vyx/sema/semantic.hpp"
 
+#include <algorithm>
+#include <cctype>
+#include <unordered_set>
+
 namespace vyx {
 
 SemanticAnalyzer::SemanticAnalyzer(DiagnosticEngine& diagnostics)
@@ -10,20 +14,40 @@ void SemanticAnalyzer::registerExternalFunction(const std::string& name, int ind
 }
 
 Type SemanticAnalyzer::declaredType(const std::optional<std::string>& annotation, SourceLocation location) {
+    return declaredTypeIn(annotation, activeTypeBindings_, location);
+}
+
+Type SemanticAnalyzer::declaredTypeIn(const std::optional<std::string>& annotation,
+                                      const std::unordered_map<std::string, Type>& bindings,
+                                      SourceLocation location) {
     if (!annotation) return Type{TypeKind::Unknown, "auto"};
-    auto structIt = structs_.find(*annotation);
+    std::string base = *annotation;
+    bool optional = false;
+    while (!base.empty() && base.back() == '?') {
+        optional = true;
+        base.pop_back();
+    }
+    auto binding = bindings.find(base);
+    if (binding != bindings.end()) {
+        Type type = binding->second;
+        if (optional) type.optional = true;
+        return type;
+    }
+    Type type;
+    auto structIt = structs_.find(base);
+    auto enumIt = enums_.find(base);
     if (structIt != structs_.end()) {
-        return Type{TypeKind::Struct, *annotation};
-    }
-    auto enumIt = enums_.find(*annotation);
-    if (enumIt != enums_.end()) {
-        return Type{TypeKind::Enum, *annotation};
-    }
-    if (!isKnownTypeName(*annotation)) {
+        type = Type{TypeKind::Struct, base};
+    } else if (enumIt != enums_.end()) {
+        type = Type{TypeKind::Enum, base};
+    } else if (!isKnownTypeName(base) || base.empty()) {
         diagnostics_.error(location, "unknown type '" + *annotation + "'");
         return Type{TypeKind::Unknown, *annotation};
+    } else {
+        type = typeFromName(base);
     }
-    return typeFromName(*annotation);
+    type.optional = optional;
+    return type;
 }
 
 void SemanticAnalyzer::checkAssignable(const Type& from, const Type& to, SourceLocation location, const std::string& what) {
@@ -61,6 +85,255 @@ std::pair<std::string, std::string> dictTypeParts(const Type& dictType) {
     return {dictType.name.substr(0, colon), dictType.name.substr(colon + 1)};
 }
 
+std::unique_ptr<ast::BaseExpr> cloneExpr(const ast::BaseExpr& expr);
+std::unique_ptr<ast::BaseStmt> cloneStmt(const ast::BaseStmt& stmt);
+std::unique_ptr<ast::BlockStmt> cloneBlock(const ast::BlockStmt& block);
+
+std::unique_ptr<ast::BlockStmt> cloneBlock(const ast::BlockStmt& block) {
+    auto copy = std::make_unique<ast::BlockStmt>();
+    copy->location = block.location;
+    for (const auto& stmt : block.statements) copy->statements.push_back(cloneStmt(*stmt));
+    return copy;
+}
+
+std::unique_ptr<ast::BaseExpr> cloneExpr(const ast::BaseExpr& expr) {
+    if (auto* e = dynamic_cast<const ast::LiteralExpr*>(&expr)) {
+        auto copy = std::make_unique<ast::LiteralExpr>();
+        copy->location = e->location;
+        copy->value = e->value;
+        return copy;
+    }
+    if (auto* e = dynamic_cast<const ast::IdentifierExpr*>(&expr)) {
+        auto copy = std::make_unique<ast::IdentifierExpr>();
+        copy->location = e->location;
+        copy->name = e->name;
+        copy->resolvedSlot = e->resolvedSlot;
+        copy->resolvedUpvalueIndex = e->resolvedUpvalueIndex;
+        return copy;
+    }
+    if (auto* e = dynamic_cast<const ast::UnaryExpr*>(&expr)) {
+        auto copy = std::make_unique<ast::UnaryExpr>();
+        copy->location = e->location;
+        copy->op = e->op;
+        copy->operand = cloneExpr(*e->operand);
+        return copy;
+    }
+    if (auto* e = dynamic_cast<const ast::BinaryExpr*>(&expr)) {
+        auto copy = std::make_unique<ast::BinaryExpr>();
+        copy->location = e->location;
+        copy->op = e->op;
+        copy->left = cloneExpr(*e->left);
+        copy->right = cloneExpr(*e->right);
+        return copy;
+    }
+    if (auto* e = dynamic_cast<const ast::ConditionalExpr*>(&expr)) {
+        auto copy = std::make_unique<ast::ConditionalExpr>();
+        copy->location = e->location;
+        copy->condition = cloneExpr(*e->condition);
+        copy->thenExpr = cloneExpr(*e->thenExpr);
+        copy->elseExpr = cloneExpr(*e->elseExpr);
+        return copy;
+    }
+    if (auto* e = dynamic_cast<const ast::CallExpr*>(&expr)) {
+        auto copy = std::make_unique<ast::CallExpr>();
+        copy->location = e->location;
+        copy->callee = e->callee;
+        for (const auto& arg : e->arguments) copy->arguments.push_back(cloneExpr(*arg));
+        copy->resolvedFunction = e->resolvedFunction;
+        copy->calleeSlot = e->calleeSlot;
+        copy->auxIndexSlot = e->auxIndexSlot;
+        copy->auxAccSlot = e->auxAccSlot;
+        copy->resolvedElemType = e->resolvedElemType;
+        copy->resolvedName = e->resolvedName;
+        return copy;
+    }
+    if (auto* e = dynamic_cast<const ast::ArrayLiteralExpr*>(&expr)) {
+        auto copy = std::make_unique<ast::ArrayLiteralExpr>();
+        copy->location = e->location;
+        for (const auto& element : e->elements) copy->elements.push_back(cloneExpr(*element));
+        return copy;
+    }
+    if (auto* e = dynamic_cast<const ast::DictLiteralExpr*>(&expr)) {
+        auto copy = std::make_unique<ast::DictLiteralExpr>();
+        copy->location = e->location;
+        for (const auto& entry : e->entries)
+            copy->entries.emplace_back(cloneExpr(*entry.first), cloneExpr(*entry.second));
+        return copy;
+    }
+    if (auto* e = dynamic_cast<const ast::ArrayIndexExpr*>(&expr)) {
+        auto copy = std::make_unique<ast::ArrayIndexExpr>();
+        copy->location = e->location;
+        copy->object = cloneExpr(*e->object);
+        copy->index = cloneExpr(*e->index);
+        copy->isDict = e->isDict;
+        copy->isStringIndex = e->isStringIndex;
+        copy->resolvedElemType = e->resolvedElemType;
+        return copy;
+    }
+    if (auto* e = dynamic_cast<const ast::FieldAccessExpr*>(&expr)) {
+        auto copy = std::make_unique<ast::FieldAccessExpr>();
+        copy->location = e->location;
+        copy->object = cloneExpr(*e->object);
+        copy->field = e->field;
+        copy->fieldLocation = e->fieldLocation;
+        copy->resolvedFieldIndex = e->resolvedFieldIndex;
+        copy->isEnumAccess = e->isEnumAccess;
+        copy->resolvedElemType = e->resolvedElemType;
+        return copy;
+    }
+    if (auto* e = dynamic_cast<const ast::FnExpr*>(&expr)) {
+        auto copy = std::make_unique<ast::FnExpr>();
+        copy->location = e->location;
+        copy->parameters = e->parameters;
+        copy->returnAnnotation = e->returnAnnotation;
+        copy->body = e->body ? cloneBlock(*e->body) : nullptr;
+        copy->upvalues = e->upvalues;
+        copy->resolvedFunction = e->resolvedFunction;
+        return copy;
+    }
+    return nullptr;
+}
+
+std::unique_ptr<ast::BaseStmt> cloneStmt(const ast::BaseStmt& stmt) {
+    if (auto* s = dynamic_cast<const ast::LetStmt*>(&stmt)) {
+        auto copy = std::make_unique<ast::LetStmt>();
+        copy->location = s->location;
+        copy->name = s->name;
+        copy->nameLocation = s->nameLocation;
+        copy->annotation = s->annotation;
+        copy->initializer = s->initializer ? cloneExpr(*s->initializer) : nullptr;
+        copy->slot = s->slot;
+        copy->isConst = s->isConst;
+        return copy;
+    }
+    if (auto* s = dynamic_cast<const ast::AssignStmt*>(&stmt)) {
+        auto copy = std::make_unique<ast::AssignStmt>();
+        copy->location = s->location;
+        copy->name = s->name;
+        copy->nameLocation = s->nameLocation;
+        copy->value = cloneExpr(*s->value);
+        copy->resolvedSlot = s->resolvedSlot;
+        copy->resolvedUpvalueIndex = s->resolvedUpvalueIndex;
+        return copy;
+    }
+    if (auto* s = dynamic_cast<const ast::ExprStmt*>(&stmt)) {
+        auto copy = std::make_unique<ast::ExprStmt>();
+        copy->location = s->location;
+        copy->expression = cloneExpr(*s->expression);
+        return copy;
+    }
+    if (auto* s = dynamic_cast<const ast::ReturnStmt*>(&stmt)) {
+        auto copy = std::make_unique<ast::ReturnStmt>();
+        copy->location = s->location;
+        copy->value = s->value ? cloneExpr(*s->value) : nullptr;
+        return copy;
+    }
+    if (auto* s = dynamic_cast<const ast::IfStmt*>(&stmt)) {
+        auto copy = std::make_unique<ast::IfStmt>();
+        copy->location = s->location;
+        copy->condition = cloneExpr(*s->condition);
+        copy->thenBranch = s->thenBranch ? cloneBlock(*s->thenBranch) : nullptr;
+        copy->elseBranch = s->elseBranch ? cloneBlock(*s->elseBranch) : nullptr;
+        return copy;
+    }
+    if (auto* s = dynamic_cast<const ast::WhileStmt*>(&stmt)) {
+        auto copy = std::make_unique<ast::WhileStmt>();
+        copy->location = s->location;
+        copy->condition = cloneExpr(*s->condition);
+        copy->body = s->body ? cloneBlock(*s->body) : nullptr;
+        return copy;
+    }
+    if (auto* s = dynamic_cast<const ast::TryStmt*>(&stmt)) {
+        auto copy = std::make_unique<ast::TryStmt>();
+        copy->location = s->location;
+        copy->tryBody = s->tryBody ? cloneBlock(*s->tryBody) : nullptr;
+        copy->catchBody = s->catchBody ? cloneBlock(*s->catchBody) : nullptr;
+        copy->errorSlot = s->errorSlot;
+        return copy;
+    }
+    if (auto* s = dynamic_cast<const ast::DoWhileStmt*>(&stmt)) {
+        auto copy = std::make_unique<ast::DoWhileStmt>();
+        copy->location = s->location;
+        copy->body = s->body ? cloneBlock(*s->body) : nullptr;
+        copy->condition = cloneExpr(*s->condition);
+        return copy;
+    }
+    if (auto* s = dynamic_cast<const ast::ForStmt*>(&stmt)) {
+        auto copy = std::make_unique<ast::ForStmt>();
+        copy->location = s->location;
+        copy->init = s->init ? cloneStmt(*s->init) : nullptr;
+        copy->condition = s->condition ? cloneExpr(*s->condition) : nullptr;
+        copy->update = s->update ? cloneStmt(*s->update) : nullptr;
+        copy->body = s->body ? cloneBlock(*s->body) : nullptr;
+        return copy;
+    }
+    if (auto* s = dynamic_cast<const ast::ForInStmt*>(&stmt)) {
+        auto copy = std::make_unique<ast::ForInStmt>();
+        copy->location = s->location;
+        copy->varName = s->varName;
+        copy->varLocation = s->varLocation;
+        copy->iterable = cloneExpr(*s->iterable);
+        copy->body = s->body ? cloneBlock(*s->body) : nullptr;
+        copy->indexSlot = s->indexSlot;
+        copy->valueSlot = s->valueSlot;
+        copy->iterKind = s->iterKind;
+        copy->elemType = s->elemType;
+        return copy;
+    }
+    if (auto* s = dynamic_cast<const ast::BreakStmt*>(&stmt)) {
+        auto copy = std::make_unique<ast::BreakStmt>();
+        copy->location = s->location;
+        return copy;
+    }
+    if (auto* s = dynamic_cast<const ast::ContinueStmt*>(&stmt)) {
+        auto copy = std::make_unique<ast::ContinueStmt>();
+        copy->location = s->location;
+        return copy;
+    }
+    if (auto* s = dynamic_cast<const ast::StructDecl*>(&stmt)) {
+        auto copy = std::make_unique<ast::StructDecl>();
+        copy->location = s->location;
+        copy->name = s->name;
+        copy->fields = s->fields;
+        return copy;
+    }
+    if (auto* s = dynamic_cast<const ast::EnumDecl*>(&stmt)) {
+        auto copy = std::make_unique<ast::EnumDecl>();
+        copy->location = s->location;
+        copy->name = s->name;
+        copy->variants = s->variants;
+        return copy;
+    }
+    if (auto* s = dynamic_cast<const ast::FieldAssignStmt*>(&stmt)) {
+        auto copy = std::make_unique<ast::FieldAssignStmt>();
+        copy->location = s->location;
+        copy->object = cloneExpr(*s->object);
+        copy->field = s->field;
+        copy->fieldLocation = s->fieldLocation;
+        copy->value = cloneExpr(*s->value);
+        copy->resolvedFieldIndex = s->resolvedFieldIndex;
+        return copy;
+    }
+    if (auto* s = dynamic_cast<const ast::ArrayAssignStmt*>(&stmt)) {
+        auto copy = std::make_unique<ast::ArrayAssignStmt>();
+        copy->location = s->location;
+        copy->object = cloneExpr(*s->object);
+        copy->index = cloneExpr(*s->index);
+        copy->value = cloneExpr(*s->value);
+        copy->isDict = s->isDict;
+        return copy;
+    }
+    if (auto* s = dynamic_cast<const ast::ImportStmt*>(&stmt)) {
+        auto copy = std::make_unique<ast::ImportStmt>();
+        copy->location = s->location;
+        copy->path = s->path;
+        copy->pathLocation = s->pathLocation;
+        return copy;
+    }
+    if (auto* s = dynamic_cast<const ast::BlockStmt*>(&stmt)) return cloneBlock(*s);
+    return nullptr;
+}
+
 }  // namespace
 
 int SemanticAnalyzer::resolveFieldIndex(const std::string& structName, const std::string& fieldName, SourceLocation location) {
@@ -91,6 +364,7 @@ int SemanticAnalyzer::resolveVariantIndex(const std::string& enumName, const std
 
 bool SemanticAnalyzer::analyze(ast::Module& module) {
     currentModule_ = &module;
+    activeTypeBindings_.clear();
 
     // Pass 0: collect struct declarations.
     for (auto& stmt : module.statements) {
@@ -127,32 +401,204 @@ bool SemanticAnalyzer::analyze(ast::Module& module) {
     for (std::size_t i = 0; i < module.functions.size(); ++i) {
         ast::FunctionDecl& fn = module.functions[i];
         fn.index = static_cast<int>(i);
-        if (functions_.find(fn.name) != functions_.end()) {
+        if (functions_.find(fn.name) != functions_.end() ||
+            genericFunctions_.find(fn.name) != genericFunctions_.end()) {
             diagnostics_.error(fn.location, "duplicate function '" + fn.name + "'");
         }
-        functions_[fn.name] = static_cast<int>(i);
+        if (fn.typeParameters.empty()) {
+            functions_[fn.name] = static_cast<int>(i);
+            continue;
+        }
+        std::unordered_set<std::string> seenParams;
+        for (const std::string& param : fn.typeParameters) {
+            if (!seenParams.insert(param).second) {
+                diagnostics_.error(fn.location, "duplicate type parameter '" + param + "'");
+            }
+        }
+        auto validateAnnotation = [&](const std::string& annotation, SourceLocation location) {
+            std::string base = annotation;
+            while (!base.empty() && base.back() == '?') base.pop_back();
+            if (seenParams.find(base) != seenParams.end()) return;
+            if (structs_.find(base) != structs_.end()) return;
+            if (enums_.find(base) != enums_.end()) return;
+            if (isKnownTypeName(base) && !base.empty()) return;
+            diagnostics_.error(location, "unknown type '" + annotation + "'");
+        };
+        for (const ast::Parameter& parameter : fn.parameters) {
+            if (parameter.annotation) validateAnnotation(*parameter.annotation, parameter.location);
+        }
+        if (!fn.returnAnnotation.empty()) validateAnnotation(fn.returnAnnotation, fn.location);
+        genericFunctions_[fn.name] = static_cast<int>(i);
     }
 
-    for (ast::FunctionDecl& fn : module.functions) {
-        currentReturnType_ = fn.returnAnnotation;
-        SymbolTable table;
-        table.pushScope();
-        for (ast::Parameter& parameter : fn.parameters) {
-            Type paramType = declaredType(parameter.annotation, parameter.location);
-            parameter.annotation = typeName(paramType) == "auto" ? std::nullopt : std::optional<std::string>(typeName(paramType));
-            table.declare(parameter.name, paramType, parameter.location, false);
+    std::unordered_set<std::size_t> analyzed;
+    auto drainFunctions = [&]() {
+        for (std::size_t i = 0; i < module.functions.size(); ++i) {
+            if (analyzed.find(i) != analyzed.end()) continue;
+            analyzed.insert(i);
+            const std::string& name = module.functions[i].name;
+            if (name.rfind("$closure_", 0) == 0) continue;
+            if (!module.functions[i].typeParameters.empty()) continue;
+            analyzeFunctionAt(i);
         }
-        if (fn.body) analyzeBlock(*fn.body, table, true, false);
-        fn.maxSlots = table.maxSlots();
-        currentReturnType_.clear();
-    }
+    };
+    drainFunctions();
 
     currentReturnType_.clear();
+    activeTypeBindings_.clear();
     SymbolTable table;
     table.pushScope();
     for (auto& stmt : module.statements) analyzeStmt(*stmt, table, false, false);
     module.maxSlots = table.maxSlots();
+    drainFunctions();
     return !diagnostics_.hasErrors();
+}
+
+void SemanticAnalyzer::analyzeFunctionAt(std::size_t index) {
+    activeTypeBindings_.clear();
+    for (const auto& binding : currentModule_->functions[index].typeBindings) {
+        activeTypeBindings_[binding.first] = binding.second;
+    }
+    currentReturnType_ = currentModule_->functions[index].returnAnnotation;
+    SymbolTable table;
+    table.pushScope();
+    const std::size_t paramCount = currentModule_->functions[index].parameters.size();
+    for (std::size_t p = 0; p < paramCount; ++p) {
+        const std::optional<std::string> annotation =
+            currentModule_->functions[index].parameters[p].annotation;
+        const SourceLocation location = currentModule_->functions[index].parameters[p].location;
+        Type paramType = declaredType(annotation, location);
+        currentModule_->functions[index].parameters[p].annotation =
+            typeName(paramType) == "auto" ? std::nullopt : std::optional<std::string>(typeName(paramType));
+        table.declare(currentModule_->functions[index].parameters[p].name, paramType, location,
+                      false);
+    }
+    ast::BlockStmt* body = currentModule_->functions[index].body.get();
+    if (body) analyzeBlock(*body, table, true, false);
+    currentModule_->functions[index].maxSlots = table.maxSlots();
+    activeTypeBindings_.clear();
+    currentReturnType_.clear();
+}
+
+Type SemanticAnalyzer::instantiateGenericCall(ast::CallExpr& call, int templateIndex,
+                                              SymbolTable& table) {
+    if (templateIndex < 0 || templateIndex >= static_cast<int>(currentModule_->functions.size())) {
+        return Type{TypeKind::Unknown, "auto"};
+    }
+    const std::vector<std::string> typeParams =
+        currentModule_->functions[static_cast<std::size_t>(templateIndex)].typeParameters;
+    std::vector<std::optional<std::string>> paramAnnotations;
+    for (const ast::Parameter& parameter :
+         currentModule_->functions[static_cast<std::size_t>(templateIndex)].parameters) {
+        paramAnnotations.push_back(parameter.annotation);
+    }
+    const std::string returnAnnotation =
+        currentModule_->functions[static_cast<std::size_t>(templateIndex)].returnAnnotation;
+    const std::string templateName = call.callee;
+    const SourceLocation templateLocation =
+        currentModule_->functions[static_cast<std::size_t>(templateIndex)].location;
+
+    std::vector<Type> argTypes;
+    argTypes.reserve(call.arguments.size());
+    for (auto& arg : call.arguments) argTypes.push_back(typeOf(*arg, table));
+
+    if (argTypes.size() != paramAnnotations.size()) {
+        diagnostics_.error(call.location, "function '" + templateName + "' expects " +
+                                              std::to_string(paramAnnotations.size()) +
+                                              " arguments, got " + std::to_string(argTypes.size()));
+        call.resolvedFunction = -1;
+        return Type{TypeKind::Unknown, "auto"};
+    }
+
+    auto isTypeParam = [&](const std::string& base) {
+        return std::find(typeParams.begin(), typeParams.end(), base) != typeParams.end();
+    };
+    auto splitAnnotation = [](const std::string& annotation, std::string& base, bool& optional) {
+        base = annotation;
+        optional = false;
+        while (!base.empty() && base.back() == '?') {
+            optional = true;
+            base.pop_back();
+        }
+    };
+
+    std::unordered_map<std::string, Type> bindings;
+    for (std::size_t i = 0; i < paramAnnotations.size(); ++i) {
+        if (!paramAnnotations[i]) continue;
+        std::string base;
+        bool optional = false;
+        splitAnnotation(*paramAnnotations[i], base, optional);
+        if (!isTypeParam(base)) continue;
+        if (bindings.find(base) != bindings.end()) continue;
+        Type stored = argTypes[i];
+        if (optional) stored.optional = false;
+        bindings[base] = stored;
+    }
+
+    bool missingBinding = false;
+    for (const std::string& name : typeParams) {
+        if (bindings.find(name) == bindings.end()) {
+            diagnostics_.error(call.location, "cannot infer type parameter '" + name +
+                                                  "' in call to '" + templateName + "'");
+            missingBinding = true;
+        }
+    }
+    if (missingBinding) {
+        call.resolvedFunction = -1;
+        return Type{TypeKind::Unknown, "auto"};
+    }
+
+    for (std::size_t i = 0; i < paramAnnotations.size(); ++i) {
+        if (!paramAnnotations[i]) continue;
+        Type paramType = declaredTypeIn(paramAnnotations[i], bindings, call.arguments[i]->location);
+        if (!isAssignableTo(argTypes[i], paramType)) {
+            diagnostics_.error(call.arguments[i]->location,
+                               "argument " + std::to_string(i + 1) + " to '" + templateName +
+                                   "' cannot be " + typeName(argTypes[i]) + " as " +
+                                   typeName(paramType));
+        }
+    }
+
+    std::string key = std::to_string(templateIndex);
+    for (const std::string& name : typeParams) key += "|" + typeName(bindings[name]);
+    auto existing = genericSpecializations_.find(key);
+    int specIndex = -1;
+    if (existing != genericSpecializations_.end()) {
+        specIndex = existing->second;
+    } else {
+        std::string mangle;
+        for (const std::string& name : typeParams) {
+            mangle += '_';
+            const std::string text = typeName(bindings[name]);
+            for (const char ch : text) {
+                const unsigned char c = static_cast<unsigned char>(ch);
+                if (std::isalnum(c)) mangle += static_cast<char>(c);
+                else if (ch == '?') mangle += "_opt";
+                else mangle += '_';
+            }
+        }
+        if (mangle.empty()) mangle = "_spec";
+        const ast::FunctionDecl& tmpl =
+            currentModule_->functions[static_cast<std::size_t>(templateIndex)];
+        ast::FunctionDecl clone;
+        clone.name = templateName + "$" + mangle;
+        clone.location = templateLocation;
+        clone.returnAnnotation = returnAnnotation;
+        clone.parameters = tmpl.parameters;
+        if (tmpl.body) clone.body = cloneBlock(*tmpl.body);
+        for (const std::string& name : typeParams) {
+            clone.typeBindings.emplace_back(name, bindings[name]);
+        }
+        clone.index = static_cast<int>(currentModule_->functions.size());
+        specIndex = clone.index;
+        currentModule_->functions.push_back(std::move(clone));
+        genericSpecializations_[key] = specIndex;
+    }
+    call.resolvedFunction = specIndex;
+    call.calleeSlot = -1;
+    call.resolvedName = currentModule_->functions[static_cast<std::size_t>(specIndex)].name;
+    if (returnAnnotation.empty()) return Type{TypeKind::Unknown, "auto"};
+    return declaredTypeIn(returnAnnotation, bindings, call.location);
 }
 
 void SemanticAnalyzer::analyzeBlock(ast::BlockStmt& block, SymbolTable& table, bool inFunction, bool inLoop) {
@@ -523,10 +969,19 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
         Type elseType = typeOf(*condExpr->elseExpr, table);
         if (thenType.kind == TypeKind::Unknown) return elseType;
         if (elseType.kind == TypeKind::Unknown) return thenType;
-        if (thenType == elseType) return thenType;
-        if (isNumeric(thenType.kind) && isNumeric(elseType.kind))
-            return Type{TypeKind::Float, "f64"};
-        return Type{TypeKind::Unknown, "auto"};
+        const bool optional = thenType.optional || elseType.optional;
+        thenType.optional = false;
+        elseType.optional = false;
+        Type result;
+        if (thenType == elseType) {
+            result = thenType;
+        } else if (isNumeric(thenType.kind) && isNumeric(elseType.kind)) {
+            result = Type{TypeKind::Float, "f64"};
+        } else {
+            return Type{TypeKind::Unknown, "auto"};
+        }
+        result.optional = optional;
+        return result;
     }
     if (auto* binary = dynamic_cast<ast::BinaryExpr*>(&expr)) {
         Type left = typeOf(*binary->left, table);
@@ -723,6 +1178,10 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
                 if (!keyPart.empty()) return Type{TypeKind::Array, keyPart};
             }
             return Type{TypeKind::Array, "array"};
+        }
+        auto genericFound = genericFunctions_.find(call->callee);
+        if (genericFound != genericFunctions_.end()) {
+            return instantiateGenericCall(*call, genericFound->second, table);
         }
         auto found = functions_.find(call->callee);
         if (found == functions_.end()) {
