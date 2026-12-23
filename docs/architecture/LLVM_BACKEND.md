@@ -161,6 +161,10 @@ uppercase hex digits.
    semantics exactly.
 5. **No `-fno-exceptions`** hardening on the emitted object; `clang-cl` emits standard MSVC
    exception tables.
+6. **Nil uses sentinel values in the native backend.** Integers use `INT64_MIN`, doubles use a
+   quiet NaN bit pattern, and pointers use `null`. `print`, equality, and type conversions treat
+   these sentinels as `nil`, so `print(nil)` matches the VM. A real integer equal to
+   `INT64_MIN` is indistinguishable from `nil` in the native backend.
 
 ---
 
