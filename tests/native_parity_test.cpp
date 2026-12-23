@@ -273,7 +273,10 @@ bool buildAndRunNative(const std::string& ir, const std::string& compiler,
         (runtimeDir / "src" / "os.c").string(),
         (runtimeDir / "src" / "runtime.c").string(),
         (runtimeDir / "src" / "llvm_helpers.c").string(),
-        "-static", "-o", exe.string()};
+#ifdef _WIN32
+        "-static",
+#endif
+        "-o", exe.string()};
     if (runProcessNoShell(compiler, linkArgs, buildLog.string()) != 0) {
         std::string buildOutput = readFile(buildLog);
         std::cerr << "native build failed (exit != 0)\n"
@@ -294,7 +297,11 @@ bool buildAndRunNative(const std::string& ir, const std::string& compiler,
                       (runtimeDir / "src" / "os.c").string() + "\" \"" +
                       (runtimeDir / "src" / "runtime.c").string() + "\" \"" +
                       (runtimeDir / "src" / "llvm_helpers.c").string() +
+#ifdef __APPLE__
+                      "\" -o \"" + exe.string() + "\" 2> \"" + buildLog.string() + "\"";
+#else
                       "\" -static -o \"" + exe.string() + "\" 2> \"" + buildLog.string() + "\"";
+#endif
     if (std::system(cmd.c_str()) != 0) {
         std::string buildOutput = readFile(buildLog);
         std::cerr << "native build failed (exit != 0)\n"

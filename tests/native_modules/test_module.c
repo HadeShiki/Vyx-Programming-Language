@@ -38,7 +38,7 @@ static const VyxNativeModuleTable kTable = {
 #define VYX_EXPORT
 #endif
 
-const VyxNativeModuleTable* VYX_EXPORT vyx_native_module_get_table(uint32_t vm_abi_version) {
+VYX_EXPORT const VyxNativeModuleTable* vyx_native_module_get_table(uint32_t vm_abi_version) {
     if (vm_abi_version != VYX_NATIVE_ABI_VERSION) return NULL;
     return &kTable;
 }
