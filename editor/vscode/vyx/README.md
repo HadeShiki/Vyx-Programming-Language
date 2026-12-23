@@ -8,6 +8,7 @@
 - Auto-trims spaces before `;` and collapses duplicate `;;` while typing
 - Snippet completion for `fn`, `let`, `const`, `if`, `else`, `while`, `for`, `do`, `try`, `struct`, `enum`, `import`, `return`, `print`, and `exit`
 - Colorized bracket pairs, bracket matching, and code folding for function bodies, structs, enums, and control-flow blocks
+- Go to Definition (F12) for `fn`, `struct`, `enum`, `let`, and `const` declarations
 - Commands: **Vyx: Run Current File**, **Vyx: Check Current File**, **Vyx: Format Current File**
 - Hover documentation for keywords and builtins
 - Diagnostics on save and document symbols for functions
@@ -30,6 +31,7 @@ None.
 ### Unreleased
 
 - Code folding for function bodies, structs, enums, and control-flow blocks (if/else, while, for, do, try/catch, loop, switch/match)
+- Go to Definition (F12) for `fn`, `struct`, `enum`, `let`, and `const` declarations
 
 ### 0.2.1
 
