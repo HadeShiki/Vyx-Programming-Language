@@ -26,12 +26,12 @@
 | Struct | `struct Name { field: T, ... }` | Named record with fields | Implemented (surface syntax + sema + IR/VM GetField/SetField) |
 | Enum | `enum Name { V1, V2, ... }` | Named integer constants; variants accessed as `Name.Variant` | Implemented (surface syntax + sema + IR Constant lowering) |
 | Function | `(T1, T2) -> R` | First-class, closures capture enclosing scope by reference | Implemented (surface syntax + sema + IR/VM Closure/CallClosure) |
-| Optional | `T?` | `T` or `nil` | Not implemented |
+| Optional | `T?` | `T` or `nil`; assigning `T?` to `T` requires a nil check or branch | Implemented (surface syntax + sema; runtime nil checks on use) |
 
 ### 1.3 Type compatibility
 
 - No implicit narrowing conversions (`int` → `float` allowed where lossless, explicit otherwise).
-- `nil` is assignable only to `nil`-typed or optional-typed locations.
+- `nil` and `T` are assignable to `T?`; `T?` is not implicitly assignable to `T`.
 - Array element access is bounds-checked at runtime; out-of-bounds is a runtime error.
 - Struct field access is type-checked at compile time; field access `obj.field` and assignment `obj.field = v` are supported.
 
@@ -40,6 +40,15 @@
 - `let x = 42;` infers `int`; `let x = "hi";` infers `string`; `let x = nil;` infers `nil`.
 - Function parameter and return types require annotations where inference is ambiguous.
 - Gradual: annotations optional where inference is sound, required where the implementation cannot verify safety.
+
+### 1.5 Generic functions
+
+- Generic functions use `fn name<T, U>(param: T, ...): U { ... }`.
+- Type parameters can appear in parameter annotations, return annotations, and local annotations inside the function body.
+- Calls do not pass explicit type arguments. The analyzer infers each type parameter from the argument types at the call site.
+- Each distinct set of inferred types creates one specialized function before bytecode and LLVM lowering. VM and LLVM/native run the same specialized code.
+- A call is a compile error when a type parameter cannot be inferred, arguments for the same type parameter have incompatible types, or the specialized body does not match its substituted types.
+- Generic structs, generic enums, union types, explicit type arguments, and trait bounds are not implemented.
 
 ---
 
@@ -83,9 +92,11 @@
 
 ```
 fn name(param: T, ...): R { body }
+fn name<T, U>(param: T, ...): U { body }
 ```
 
 - Parameters are typed; return type annotation required where inference is ambiguous.
+- Generic functions infer type parameters from call arguments and are specialized per concrete type set.
 - Functions are module-scoped and callable from anywhere in the module.
 - Imported functions are resolved across modules by the module resolver.
 
@@ -229,7 +240,9 @@ fn name(param: T, ...): R { body }
 | Primitive types (nil/bool/int/float/string) | Implemented |
 | Arrays | Implemented (surface syntax `[a, b, c]` + IR/VM opcodes) |
 | Structs/enums | Implemented |
-| Generics/unions/optionals | Not implemented |
+| Generic functions (`fn id<T>(x: T): T`) | Implemented (sema inference, monomorphization, VM and LLVM/native) |
+| Generic structs/enums, unions | Not implemented |
+| Optionals (`T?`) | Implemented (parser, sema, VM and LLVM backends) |
 | Type inference | Partially (let initializers) |
 | Scope rules / symbol table | Implemented |
 | Module system / `.vxx` cache | Implemented |
@@ -239,6 +252,6 @@ fn name(param: T, ...): R { body }
 | Closures | Implemented (surface syntax + sema + IR/VM opcodes) |
 | Loops (while/do-while/for/break/continue) | Implemented |
 | Bytecode validation | Implemented |
-| Bytecode versioning | Not implemented |
+| Bytecode versioning | Implemented (`.vxx` header version 2; mismatched versions rejected) |
 | Formatter | Implemented (`vyx fmt`) |
 | REPL | Implemented (`vyx repl`) |
