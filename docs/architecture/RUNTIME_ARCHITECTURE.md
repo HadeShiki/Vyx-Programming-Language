@@ -7,7 +7,7 @@
 
 ## 1. Runtime Responsibilities
 
-The Vyx runtime (`runtime/`, C11, C-compatible ABI) provides services used by the VM and by
+The Vyx runtime (`src/runtime/`, C17, C-compatible ABI) provides services used by the VM and by
 native code emitted by the LLVM backend:
 
 | Service | Function | Header | State |
@@ -42,8 +42,8 @@ and the LLVM backend produce byte-identical output for the same program.
 
 ## 2. Garbage Collector
 
-The VM heap is managed by a compact mark-and-sweep collector implemented in `vm/src/gc.cpp`
-against the C ABI in `runtime/include/vyx/gc.h`. The collector is fully independent of
+The VM heap is managed by a compact mark-and-sweep collector implemented in `src/runtime/src/gc.c`
+against the C ABI in `src/runtime/include/vyx/gc.h`. The collector is fully independent of
 `ir::Constant`; it moves opaque bytes and defers interpretation to type tags and finalizers.
 
 ### 2.1 Handles
@@ -201,10 +201,11 @@ binary-compatibility guarantees are documented yet.
 ## 6. Gaps
 
 1. **No string interning** — duplicate literals allocate independently.
-2. **No table/hash-map runtime** — only arrays and structs exist.
-3. **No allocation hooks** — the host can read counters but cannot observe individual
+2. **No allocation hooks** — the host can read counters but cannot observe individual
    allocations.
-4. **No incremental or generational collection** — each cycle is a full stop-the-world sweep.
-5. **`alloc.c` is legacy** — the bump pool is unused by the VM and kept only for embedding
+3. **No incremental or generational collection** — each cycle is a full stop-the-world sweep.
+4. **`alloc.c` is legacy** — the bump pool is unused by the VM and kept only for embedding
    experiments.
-6. **Large payloads use `malloc`** — sizes above 4 KiB bypass the free lists.
+5. **Large payloads use `malloc`** — sizes above 4 KiB bypass the free lists.
+6. **GC can be disabled** — `gc_unlock` switches to manual mode with `gc_alloc_raw` /
+   `gc_free_raw`; `gc_lock` re-enables automatic collection.
