@@ -486,7 +486,7 @@ struct FunctionLowerer {
             ir::Inst inst;
             inst.dst = dst;
             inst.src2 = static_cast<int>(args.size());
-            inst.name = call->callee;
+            inst.name = call->resolvedName.empty() ? call->callee : call->resolvedName;
             inst.args = args;
 
             if (nativeFunctions && nativeFunctions->contains(call->callee)) {
@@ -1011,6 +1011,19 @@ ir::Module lowerToIr(const ast::Module& module,
         lowerer.fn.name = decl.name;
         lowerer.fn.paramCount = static_cast<int>(decl.parameters.size());
         lowerer.fn.localCount = decl.maxSlots > 0 ? decl.maxSlots : lowerer.fn.paramCount;
+        if (!decl.typeParameters.empty()) {
+            int nilReg = lowerer.fresh();
+            ir::Inst nilInst;
+            nilInst.opcode = ir::Opcode::Constant;
+            nilInst.dst = nilReg;
+            lowerer.emit(nilInst);
+            ir::Inst ret;
+            ret.opcode = ir::Opcode::Return;
+            ret.src1 = nilReg;
+            lowerer.emit(ret);
+            irModule.functions.push_back(std::move(lowerer.fn));
+            continue;
+        }
         if (decl.body) {
             int lastValue = lowerer.lowerBlock(*decl.body);
             lowerer.fn.localCount = std::max(lowerer.fn.localCount, lowerer.nextRegister);
