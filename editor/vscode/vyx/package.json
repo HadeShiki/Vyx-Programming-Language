@@ -1,12 +1,12 @@
 {
   "name": "vyx",
   "displayName": "Vyx",
-  "description": "Language support for the Vyx programming language: diagnostics, snippet completion, auto-closing pairs, smart semicolons, hover, symbols, formatting, and run/build tasks.",
-  "version": "0.2.1",
+  "description": "Language support for the Vyx programming language: diagnostics, snippet completion, auto-closing pairs, smart semicolons, hover, symbols, formatting, folding, go-to-definition, rename, signature help, code actions, and debug configuration.",
+  "version": "0.2.2",
   "publisher": "vyx",
   "engines": { "vscode": "^1.80.0" },
   "categories": ["Programming Languages", "Linters"],
-  "activationEvents": ["onLanguage:vyx", "onCommand:vyx.runFile", "onCommand:vyx.checkFile", "onCommand:vyx.formatFile"],
+  "activationEvents": ["onLanguage:vyx", "onCommand:vyx.runFile", "onCommand:vyx.checkFile", "onCommand:vyx.formatFile", "onCommand:vyx.declareSymbol"],
   "main": "./out/extension.js",
   "contributes": {
     "configurationDefaults": {
@@ -75,6 +75,11 @@
         "title": "Vyx: Format Current File",
         "icon": "$(format)",
         "enablement": "editorLangId == vyx"
+      },
+      {
+        "command": "vyx.declareSymbol",
+        "title": "Vyx: Declare Symbol",
+        "enablement": "editorLangId == vyx"
       }
     ],
     "menus": {
@@ -125,6 +130,37 @@
         "command": "vyx",
         "args": ["fmt", "${file}"],
         "problemMatcher": ["$vyx"]
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "vyx",
+        "label": "Vyx Debugger",
+        "program": "./out/debug/vyxDebug.js",
+        "runtime": "node",
+        "initializationOptions": {},
+        "configurationAttributes": {
+          "launch": {
+            "required": ["program"],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "Path to the .vyx file to debug/run",
+                "default": "${file}"
+              },
+              "binary": {
+                "type": "string",
+                "description": "Path or name of the vyx CLI binary",
+                "default": "vyx"
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Working directory",
+                "default": "${workspaceFolder}"
+              }
+            }
+          }
+        }
       }
     ]
   },

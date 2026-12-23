@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { VYX_KEYWORDS, VYX_TYPES } from "./types";
+import { VYX_KEYWORDS, VYX_TYPES } from "../types";
 
 const BUILTIN_DOCS: Record<string, string> = {
     print: "Print a value to stdout, followed by a newline.",

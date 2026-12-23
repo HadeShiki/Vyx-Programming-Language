@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { VYX_KEYWORDS, VYX_TYPES, VyxBuiltin } from "./types";
+import { VYX_KEYWORDS, VYX_TYPES, VyxBuiltin } from "../types";
 
 const BUILTINS: readonly VyxBuiltin[] = [
     "print",

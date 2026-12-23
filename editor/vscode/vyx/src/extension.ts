@@ -1,19 +1,25 @@
 import * as vscode from "vscode";
 import { VyxClient } from "./client";
 import { VyxDiagnostics } from "./diagnostic";
-import { VyxCompletionProvider } from "./completion";
-import { VyxHoverProvider } from "./hover";
-import { VyxDocumentSymbolProvider } from "./symbols";
-import { VyxDocumentFormatProvider } from "./format";
-import { VyxEditingProvider } from "./editing";
-import { VyxFoldingRangeProvider } from "./folding";
-import { VyxDefinitionProvider } from "./definition";
+import {
+    VyxCompletionProvider,
+    VyxHoverProvider,
+    VyxDocumentSymbolProvider,
+    VyxDocumentFormatProvider,
+    VyxEditingProvider,
+    VyxFoldingRangeProvider,
+    VyxDefinitionProvider,
+} from "./providers/index";
+import { VyxRenameProvider } from "./providers/rename";
+import { VyxSignatureHelpProvider } from "./providers/signature";
+import { VyxCodeActionProvider } from "./providers/codeActions";
 
 export function activate(context: vscode.ExtensionContext): void {
     const bin = vscode.workspace.getConfiguration("vyx").get<string>("bin", "vyx");
     const client = new VyxClient(bin);
     const diagnostics = new VyxDiagnostics(client);
 
+    /* ---------- Language feature providers ---------- */
     const completion = vscode.languages.registerCompletionItemProvider(
         { language: "vyx", scheme: "file" },
         new VyxCompletionProvider(),
@@ -44,7 +50,22 @@ export function activate(context: vscode.ExtensionContext): void {
         { language: "vyx", scheme: "file" },
         new VyxDefinitionProvider()
     );
+    const rename = vscode.languages.registerRenameProvider(
+        { language: "vyx", scheme: "file" },
+        new VyxRenameProvider()
+    );
+    const signature = vscode.languages.registerSignatureHelpProvider(
+        { language: "vyx", scheme: "file" },
+        new VyxSignatureHelpProvider(),
+        "(", ","
+    );
+    const codeActions = vscode.languages.registerCodeActionsProvider(
+        { language: "vyx", scheme: "file" },
+        new VyxCodeActionProvider(client),
+        { providedCodeActionKinds: VyxCodeActionProvider.providedCodeActionKinds }
+    );
 
+    /* ---------- Commands ---------- */
     const runFile = vscode.commands.registerCommand("vyx.runFile", async () => {
         const editor = vscode.window.activeTextEditor;
         if (!editor || editor.document.languageId !== "vyx") {
@@ -80,6 +101,20 @@ export function activate(context: vscode.ExtensionContext): void {
         await vscode.commands.executeCommand("editor.action.documentFormat");
     });
 
+    const declareSymbol = vscode.commands.registerCommand(
+        "vyx.declareSymbol",
+        async (uri: vscode.Uri, pos: vscode.Position, sym: string) => {
+            const doc = await vscode.workspace.openTextDocument(uri);
+            const editor = await vscode.window.showTextDocument(doc);
+            const line = doc.lineAt(pos.line);
+            const indent = /^(\s*)/.exec(line.text)?.[1] ?? "";
+            const insertion = `\n${indent}let ${sym} = nil;`;
+            await editor.edit((editBuilder) => {
+                editBuilder.insert(pos, insertion);
+            });
+        }
+    );
+
     context.subscriptions.push(
         diagnostics,
         completion,
@@ -89,9 +124,13 @@ export function activate(context: vscode.ExtensionContext): void {
         editing,
         folding,
         definition,
+        rename,
+        signature,
+        codeActions,
         runFile,
         checkFile,
-        fmtFile
+        fmtFile,
+        declareSymbol
     );
 
     diagnostics.checkEditor();
