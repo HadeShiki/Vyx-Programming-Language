@@ -15,7 +15,11 @@
 #include <string>
 #include <utility>
 #include <vector>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace vyx::lsp {
 namespace {
@@ -23,10 +27,17 @@ namespace {
 std::string readAllStdin() {
     std::string result;
     char buf[8192];
+#ifdef _WIN32
     DWORD read = 0;
     while (ReadFile(GetStdHandle(STD_INPUT_HANDLE), buf, sizeof(buf), &read, nullptr) && read > 0) {
         result.append(buf, read);
     }
+#else
+    ssize_t read = 0;
+    while ((read = ::read(STDIN_FILENO, buf, sizeof(buf))) > 0) {
+        result.append(buf, static_cast<std::size_t>(read));
+    }
+#endif
     return result;
 }
 

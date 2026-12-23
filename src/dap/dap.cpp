@@ -9,7 +9,12 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <unistd.h>
+#include <errno.h>
+#endif
 
 namespace vyx::dap {
 
@@ -17,6 +22,7 @@ namespace {
 
 bool readChunk(std::string& buffer, std::string& error) {
     char buf[8192];
+#ifdef _WIN32
     DWORD read = 0;
     if (!ReadFile(GetStdHandle(STD_INPUT_HANDLE), buf, sizeof(buf), &read, nullptr)) {
         const DWORD err = GetLastError();
@@ -27,6 +33,17 @@ bool readChunk(std::string& buffer, std::string& error) {
     }
     if (read == 0) return false;
     buffer.append(buf, read);
+#else
+    ssize_t read = ::read(STDIN_FILENO, buf, sizeof(buf));
+    if (read < 0) {
+        if (errno == EINTR) return true;
+        if (errno == EPIPE || errno == ECONNRESET) return false;
+        error = "failed to read stdin";
+        return false;
+    }
+    if (read == 0) return false;
+    buffer.append(buf, static_cast<std::size_t>(read));
+#endif
     return true;
 }
 
