@@ -1,0 +1,26 @@
+<idea-plugin>
+    <id>com.vyx.jetbrains</id>
+    <name>Vyx</name>
+    <vendor>Vyx</vendor>
+    <description>Vyx language support: syntax highlighting, LSP (diagnostics, completion, hover, goto-definition), and build/run commands.</description>
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.lang</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <fileType name="Vyx" implementationClass="com.vyx.jetbrains.VyxFileType" fieldName="INSTANCE" language="Vyx" extensions="vyx"/>
+        <fileType name="Vyx Bundle" implementationClass="com.vyx.jetbrains.VyxBundleFileType" fieldName="INSTANCE" extensions="vxx"/>
+        <platform.lsp.serverSupportProvider implementationClass="com.vyx.jetbrains.VyxLspServerSupportProvider"/>
+    </extensions>
+
+    <actions>
+        <action id="Vyx.RunFile" class="com.vyx.jetbrains.actions.RunFileAction" text="Run Vyx File" description="Run the current Vyx file">
+            <add-to-group group-id="RunMenu" anchor="last"/>
+        </action>
+        <action id="Vyx.BuildFile" class="com.vyx.jetbrains.actions.BuildFileAction" text="Build Vyx File" description="Build the current Vyx file">
+            <add-to-group group-id="BuildMenu" anchor="last"/>
+        </action>
+        <action id="Vyx.DisasmFile" class="com.vyx.jetbrains.actions.DisasmFileAction" text="Disassemble Vyx File" description="Disassemble the current Vyx file">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
+    </actions>
+</idea-plugin>
