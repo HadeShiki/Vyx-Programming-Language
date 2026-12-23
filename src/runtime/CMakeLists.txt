@@ -7,6 +7,7 @@ add_library(vyxrt STATIC
     src/gfx.c
 )
 target_include_directories(vyxrt PUBLIC include)
+target_compile_definitions(vyxrt PUBLIC VYX_GC=$<BOOL:${VYX_GC}>)
 if(NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
     target_sources(vyxrt PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../arch/x86_64/vyx_kernels.S)
     target_compile_definitions(vyxrt PRIVATE VYX_X86_64_ASM)

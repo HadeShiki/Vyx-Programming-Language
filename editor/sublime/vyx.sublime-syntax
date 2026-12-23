@@ -1,1 +1,66 @@
-%YAML 1.2`n---`nname: Vyx`nfile_extensions: [vyx]`nscope: source.vyx`ncontexts:`n  main:`n    - match: '`n      push: expressions
+%YAML 1.2
+---
+name: Vyx
+file_extensions: [vyx]
+scope: source.vyx
+
+contexts:
+  main:
+    - match: '//.*$'
+      scope: comment.line.double-slash.vyx
+    - match: '/\*'
+      scope: comment.block.vyx
+      push: block-comment
+    - match: '"'
+      scope: punctuation.definition.string.begin.vyx
+      push: double-quoted-string
+    - match: "'"
+      scope: punctuation.definition.string.begin.vyx
+      push: single-quoted-string
+    - match: '\b\d+\.\d+\b'
+      scope: constant.numeric.float.vyx
+    - match: '\b\d+\b'
+      scope: constant.numeric.integer.vyx
+    - match: '\b(let|fn|import|return|if|else|while|for|do|enum|struct|try|catch|break|continue|var|loop|switch|match|type|async|await|yield|throw|nil)\b'
+      scope: keyword.control.vyx
+    - match: '\b(true|false|null)\b'
+      scope: constant.language.vyx
+    - match: '\b(i32|i64|f32|f64|bool|string|array|dict|void|auto)\b'
+      scope: storage.type.vyx
+    - match: '\b(print|newArray|len|strCharAt|strSubstr|strContains|strIndexOf|strSplit)\b'
+      scope: support.function.vyx
+    - match: '\b(gc_collect|gc_lock|gc_unlock|gc_collect_force)\b'
+      scope: support.function.vyx
+    - match: '\b[a-zA-Z_][a-zA-Z0-9_]*\s*(?=\()'
+      scope: entity.name.function.vyx
+    - match: '!\?\['
+      scope: keyword.other.attribute.vyx
+    - match: '[{}()\[\],:;]'
+      scope: punctuation.vyx
+    - match: '===|==|!=|<=|>=|&&|\|\||\+=|-=|\*=|/=|%=|=|\+|-|\*|/|%|!|<|>'
+      scope: keyword.operator.vyx
+
+  block-comment:
+    - match: '\*/'
+      scope: comment.block.vyx
+      pop: true
+    - match: '.'
+      scope: comment.block.vyx
+
+  double-quoted-string:
+    - match: '\\.'
+      scope: constant.character.escape.vyx
+    - match: '"'
+      scope: punctuation.definition.string.end.vyx
+      pop: true
+    - match: '.'
+      scope: string.quoted.double.vyx
+
+  single-quoted-string:
+    - match: '\\.'
+      scope: constant.character.escape.vyx
+    - match: "'"
+      scope: punctuation.definition.string.end.vyx
+      pop: true
+    - match: '.'
+      scope: string.quoted.single.vyx

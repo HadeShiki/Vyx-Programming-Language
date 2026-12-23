@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(vyx VERSION 0.0.0 LANGUAGES CXX C)
+project(vyx VERSION 0.3.0 LANGUAGES CXX C)
 if(NOT MSVC)
     enable_language(ASM)
 endif()
@@ -7,6 +7,7 @@ endif()
 option(VYX_BACKEND_LLVM "Build LLVM IR emitter backend" OFF)
 option(VYX_BUILD_TESTS "Build tests" ON)
 option(VYX_BUILD_TOOLS "Build extra tools" OFF)
+option(VYX_GC "Enable mark-sweep GC (0=NoGC)" ON)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -60,6 +61,12 @@ target_include_directories(vyx-core PUBLIC
     src/dap
 )
 target_compile_features(vyx-core PUBLIC cxx_std_20)
+target_compile_definitions(vyx-core PUBLIC VYX_GC=$<BOOL:${VYX_GC}>)
+if(MSVC)
+  target_compile_options(vyx-core PRIVATE /O2 /GL)
+else()
+  target_compile_options(vyx-core PRIVATE -O3 -march=native -flto)
+endif()
 add_library(vyx::core ALIAS vyx-core)
 
 find_program(OCAMLOPT_EXECUTABLE ocamlopt)
