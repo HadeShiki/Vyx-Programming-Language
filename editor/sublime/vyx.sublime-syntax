@@ -1,0 +1,1 @@
+%YAML 1.2`n---`nname: Vyx`nfile_extensions: [vyx]`nscope: source.vyx`ncontexts:`n  main:`n    - match: '`n      push: expressions

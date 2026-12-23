@@ -1,0 +1,1 @@
+{`n  "cmd": ["vyx", "run", "$file"],`n  "file_regex": "error: (.*?):(\\d+):(\\d+): (.*)",`n  "selector": "source.vyx"`n}
