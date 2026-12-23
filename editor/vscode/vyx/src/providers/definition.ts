@@ -1,10 +1,9 @@
 import * as vscode from "vscode";
 
 /*
- * Go to Definition for Vyx: jumps the cursor to a `fn`, `struct`, `enum`,
- * `let`, or `const` declaration matching the word under the cursor.
- * Declarations earlier in the file are preferred; falls back to any
- * declaration in the document. No LSP or CLI change is required.
+ * Go to Definition (F12): กระโดดไปที่ `fn`, `struct`, `enum`, `let`, `const`
+ * ที่ตรงกับคำภายใต้ cursor โดยเลือกประกาศที่อยู่ใกล้บรรทัด cursor ที่สุด
+ * ไม่ต้องพึ่ง LSP server / symbol table.
  */
 export class VyxDefinitionProvider implements vscode.DefinitionProvider {
     provideDefinition(
@@ -21,26 +20,26 @@ export class VyxDefinitionProvider implements vscode.DefinitionProvider {
         const declarations: { line: number; col: number }[] = [];
 
         /* fn name( */
-        const fnRe = new RegExp(`\\bfn\\s+${word}\\s*\\(`, "g");
+        const fnRe = new RegExp(`\\bfn\\s+${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\(`, "g");
         let m: RegExpExecArray | null;
         while ((m = fnRe.exec(text)) !== null) {
             declarations.push(this.posAt(text, m.index));
         }
 
         /* struct Name { */
-        const structRe = new RegExp(`\\bstruct\\s+${word}\\s*\\{`, "g");
+        const structRe = new RegExp(`\\bstruct\\s+${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{`, "g");
         while ((m = structRe.exec(text)) !== null) {
             declarations.push(this.posAt(text, m.index));
         }
 
         /* enum Name { */
-        const enumRe = new RegExp(`\\benum\\s+${word}\\s*\\{`, "g");
+        const enumRe = new RegExp(`\\benum\\s+${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{`, "g");
         while ((m = enumRe.exec(text)) !== null) {
             declarations.push(this.posAt(text, m.index));
         }
 
         /* let name = / const name = */
-        const varRe = new RegExp(`\\b(let|const)\\s+${word}\\s*=`, "g");
+        const varRe = new RegExp(`\\b(let|const)\\s+${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=`, "g");
         while ((m = varRe.exec(text)) !== null) {
             declarations.push(this.posAt(text, m.index));
         }

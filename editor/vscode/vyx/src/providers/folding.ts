@@ -5,11 +5,10 @@ interface OpenBrace {
 }
 
 /*
- * Folds every braced block whose opening and closing braces are on
- * different lines: function bodies, structs, enums, and control-flow
- * blocks (if/else, while, for, do, try/catch, loop, switch/match, type).
- * Strings and comments are ignored so braces inside them never open a
- * fold.
+ * Folds braced blocks (fn, struct, enum, if/else, while, for, do, try/catch,
+ * loop, switch/match) whose opening/closing braces are on different lines.
+ * Double-quoted strings and line/block comments are skipped so that braces
+ * inside them never open a fold incorrectly.
  */
 export class VyxFoldingRangeProvider implements vscode.FoldingRangeProvider {
     provideFoldingRanges(

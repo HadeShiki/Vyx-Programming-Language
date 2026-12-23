@@ -9,18 +9,25 @@
 - Snippet completion for `fn`, `let`, `const`, `if`, `else`, `while`, `for`, `do`, `try`, `struct`, `enum`, `import`, `return`, `print`, and `exit`
 - Colorized bracket pairs, bracket matching, and code folding for function bodies, structs, enums, and control-flow blocks
 - Go to Definition (F12) for `fn`, `struct`, `enum`, `let`, and `const` declarations
-- Commands: **Vyx: Run Current File**, **Vyx: Check Current File**, **Vyx: Format Current File**
+- Rename Symbol (F2) for identifiers across all `.vyx` files in the workspace
+- Signature Help: parameter hints when typing `(` and `,` for builtins and local functions
+- Code Actions / Quick Fix: suggest fixes for common `vyx check` diagnostics (missing `;`, undefined symbols, type mismatches)
+- Debug configuration: `launch.json` configurations to run/debug `.vyx` files with F5
+- Commands: **Vyx: Run Current File**, **Vyx: Check Current File**, **Vyx: Format Current File**, **Vyx: Declare Symbol**
 - Hover documentation for keywords and builtins
 - Diagnostics on save and document symbols for functions
-- Code folding for function bodies, structs, enums, and control-flow blocks
 
 ## Requirements
 
-- The `vyx` CLI binary must be on your `PATH`.
+- The `vyx` CLI binary must be on your `PATH` (settable via `vyx.bin`).
 
 ## Extension Settings
 
 - `vyx.bin`: Path or name of the `vyx` CLI binary (default: `vyx`).
+
+## Debugging
+
+Open `.vscode/launch.json` and choose **Vyx: Run Current File**, then press F5 to run the active `.vyx` file through the built-in Vyx debug adapter.
 
 ## Known Issues
 
@@ -32,6 +39,10 @@ None.
 
 - Code folding for function bodies, structs, enums, and control-flow blocks (if/else, while, for, do, try/catch, loop, switch/match)
 - Go to Definition (F12) for `fn`, `struct`, `enum`, `let`, and `const` declarations
+- Rename Symbol (F2) across workspace `.vyx` files
+- Signature Help for builtins and locally declared functions
+- Code Actions / Quick Fix for common diagnostics
+- Debug configuration (`launch.json`) + built-in Vyx debug adapter
 
 ### 0.2.1
 
