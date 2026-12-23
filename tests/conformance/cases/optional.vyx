@@ -1,0 +1,15 @@
+let x: int? = nil;
+if (x == nil) { print("none"); }
+x = 5;
+print(x);
+
+fn maybe(flag: bool): int? {
+    if (flag) { return 7; }
+    return nil;
+}
+print(maybe(true));
+if (maybe(false) == nil) { print("none2"); }
+
+struct Point { x: i32, y: i32 };
+let p: Point? = nil;
+print(p == nil);
