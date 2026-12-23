@@ -24,6 +24,11 @@ private:
     void captureUpvalue(ast::FnExpr& fn, const std::string& name, int depth,
                         const Type& type, SourceLocation location, const Symbol* symbol);
     Type declaredType(const std::optional<std::string>& annotation, SourceLocation location);
+    Type declaredTypeIn(const std::optional<std::string>& annotation,
+                        const std::unordered_map<std::string, Type>& bindings,
+                        SourceLocation location);
+    void analyzeFunctionAt(std::size_t index);
+    Type instantiateGenericCall(ast::CallExpr& call, int templateIndex, SymbolTable& table);
     void checkAssignable(const Type& from, const Type& to, SourceLocation location, const std::string& what);
     int resolveFieldIndex(const std::string& structName, const std::string& fieldName, SourceLocation location);
     Type resolveNamedType(const std::string& name);
@@ -34,6 +39,9 @@ private:
     std::string currentReturnType_;
     std::unordered_map<std::string, int> functions_;
     std::unordered_map<std::string, int> externalFunctions_;
+    std::unordered_map<std::string, int> genericFunctions_;
+    std::unordered_map<std::string, int> genericSpecializations_;
+    std::unordered_map<std::string, Type> activeTypeBindings_;
     std::unordered_map<std::string, StructType> structs_;
     std::unordered_map<std::string, EnumType> enums_;
     /* Closures found while analyzing, in discovery order.  Each gets an
