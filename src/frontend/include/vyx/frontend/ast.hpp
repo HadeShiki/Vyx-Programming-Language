@@ -26,6 +26,8 @@ struct IdentifierExpr : BaseExpr {
     std::string name;
     int resolvedSlot = -1;
     int resolvedUpvalueIndex = -1;  /* >=0 when this identifier is an upvalue capture */
+    int resolvedFunction = -1;
+    std::string resolvedFunctionName;
 };
 
 struct UnaryExpr : BaseExpr {
