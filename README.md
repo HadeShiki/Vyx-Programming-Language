@@ -1,6 +1,6 @@
 # Vyx
 
-Vyx 0.3.0 — C++20 compiler + lightweight bytecode VM. Rewrite successor to Vix.
+Vyx 0.0.1 — C++20 compiler + lightweight bytecode VM. Rewrite successor to Vix.
 
 ## Build
 

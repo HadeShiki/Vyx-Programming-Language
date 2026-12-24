@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(vyx VERSION 0.3.0 LANGUAGES CXX C)
+project(vyx VERSION 0.0.1 LANGUAGES CXX C)
 if(NOT MSVC)
     enable_language(ASM)
 endif()
