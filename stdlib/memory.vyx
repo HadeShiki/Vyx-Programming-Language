@@ -1,1 +1,33 @@
 let version: string = "0.1.0";
+
+fn collect() {
+    gc_collect();
+}
+
+fn collectForce() {
+    gc_collect_force();
+}
+
+fn lock() {
+    return gc_lock();
+}
+
+fn unlock() {
+    return gc_unlock();
+}
+
+fn isUnlocked(): bool {
+    return gc_is_unlocked();
+}
+
+fn verify(): bool {
+    return gc_verify();
+}
+
+fn allocRaw(bytes: i32) {
+    return gc_alloc_raw(bytes);
+}
+
+fn freeRaw(handle) {
+    gc_free_raw(handle);
+}
