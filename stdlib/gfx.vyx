@@ -2,6 +2,26 @@ fn gfxCreate(width: i32, height: i32, title: string, backend: string): i32 {
     return gfx_create(width, height, title, backend);
 }
 
+fn gfxOpen(width: i32, height: i32, title: string): i32 {
+    return gfx_create(width, height, title, "auto");
+}
+
+fn gfxBackend(app: i32): string {
+    return gfx_backend(app);
+}
+
+fn gfxWidth(app: i32): i32 {
+    return gfx_width(app);
+}
+
+fn gfxHeight(app: i32): i32 {
+    return gfx_height(app);
+}
+
+fn gfxSaveBmp(app: i32, path: string): i32 {
+    return gfx_save_bmp(app, path);
+}
+
 fn gfxDestroy(app: i32) {
     gfx_destroy(app);
 }
@@ -82,6 +102,62 @@ fn gfxDraw(app: i32, cam: i32, mesh: i32, mat: i32, x: float, y: float, z: float
     gfx_draw(app, cam, mesh, mat, x, y, z);
 }
 
+fn gfxRect(app: i32, x: float, y: float, w: float, h: float, r: float, g: float, b: float) {
+    gfx_rect(app, x, y, w, h, r, g, b);
+}
+
+fn gfxLine(app: i32, x1: float, y1: float, x2: float, y2: float, r: float, g: float, b: float) {
+    gfx_line(app, x1, y1, x2, y2, r, g, b);
+}
+
+fn gfxTri(app: i32, x1: float, y1: float, x2: float, y2: float, x3: float, y3: float, r: float, g: float, b: float) {
+    gfx_tri(app, x1, y1, x2, y2, x3, y3, r, g, b);
+}
+
+fn gfxCube(app: i32, cam: i32, x: float, y: float, z: float, size: float, r: float, g: float, b: float) {
+    gfx_cube(app, cam, x, y, z, size, r, g, b);
+}
+
+fn gfxShape(app: i32, cam: i32, kind: i32, x: float, y: float, z: float, size: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, kind, x, y, z, size, r, g, b);
+}
+
+fn gfxShapeEx(app: i32, cam: i32, kind: i32, x: float, y: float, z: float, rx: float, ry: float, rz: float, size: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, kind, x, y, z, rx, ry, rz, size, r, g, b);
+}
+
+fn gfxShapeFull(app: i32, cam: i32, kind: i32, x: float, y: float, z: float, rx: float, ry: float, rz: float, sx: float, sy: float, sz: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, kind, x, y, z, rx, ry, rz, sx, sy, sz, r, g, b);
+}
+
+fn gfxPlane(app: i32, cam: i32, x: float, y: float, z: float, size: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, 0, x, y, z, size, r, g, b);
+}
+
+fn gfxSphere(app: i32, cam: i32, x: float, y: float, z: float, size: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, 2, x, y, z, size, r, g, b);
+}
+
+fn gfxCylinder(app: i32, cam: i32, x: float, y: float, z: float, size: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, 3, x, y, z, size, r, g, b);
+}
+
+fn gfxCone(app: i32, cam: i32, x: float, y: float, z: float, size: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, 4, x, y, z, size, r, g, b);
+}
+
+fn gfxTorus(app: i32, cam: i32, x: float, y: float, z: float, size: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, 5, x, y, z, size, r, g, b);
+}
+
+fn gfxCircle(app: i32, cx: float, cy: float, radius: float, r: float, g: float, b: float) {
+    gfx_circle(app, cx, cy, radius, r, g, b);
+}
+
+fn gfxRing(app: i32, cx: float, cy: float, inner: float, outer: float, r: float, g: float, b: float) {
+    gfx_ring(app, cx, cy, inner, outer, r, g, b);
+}
+
 fn gfxKeyDown(app: i32, key: string): bool {
     return gfx_key_down(app, key);
 }
@@ -109,3 +185,129 @@ fn gfxMouseDeltaY(app: i32): float {
 fn gfxLastError(): string {
     return gfx_last_error();
 }
+
+let gfxKindPlane: i32 = 0;
+let gfxKindCube: i32 = 1;
+let gfxKindSphere: i32 = 2;
+let gfxKindCylinder: i32 = 3;
+let gfxKindCone: i32 = 4;
+let gfxKindTorus: i32 = 5;
+
+fn gfxW(app: i32): i32 {
+    return gfx_width(app);
+}
+
+fn gfxH(app: i32): i32 {
+    return gfx_height(app);
+}
+
+fn gfxIsOpen(app: i32): bool {
+    return !gfxShouldClose(app);
+}
+
+fn gfxSave(app: i32, path: string): i32 {
+    return gfx_save_bmp(app, path);
+}
+
+fn gfxClearRgb(app: i32, red: float, green: float, blue: float) {
+    gfx_clear(app, red, green, blue, 1.0);
+}
+
+fn gfxStart(app: i32, red: float, green: float, blue: float) {
+    gfxBeginFrame(app);
+    gfxClearRgb(app, red, green, blue);
+}
+
+fn gfxFinish(app: i32) {
+    gfxEndFrame(app);
+}
+
+fn gfxCam(fovDegrees: float): i32 {
+    return gfx_camera(fovDegrees, 0.1, 100.0);
+}
+
+fn gfxCamLook(cam: i32, eyeX: float, eyeY: float, eyeZ: float) {
+    gfx_camera_look_at(cam, eyeX, eyeY, eyeZ, 0.0, 0.0, 0.0);
+}
+
+fn gfxLookAt(cam: i32, eyeX: float, eyeY: float, eyeZ: float, targetX: float, targetY: float, targetZ: float) {
+    gfx_camera_look_at(cam, eyeX, eyeY, eyeZ, targetX, targetY, targetZ);
+}
+
+fn gfxPlaneEx(app: i32, cam: i32, x: float, y: float, z: float, rx: float, ry: float, rz: float, size: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, 0, x, y, z, rx, ry, rz, size, r, g, b);
+}
+
+fn gfxCubeEx(app: i32, cam: i32, x: float, y: float, z: float, rx: float, ry: float, rz: float, size: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, 1, x, y, z, rx, ry, rz, size, r, g, b);
+}
+
+fn gfxSphereEx(app: i32, cam: i32, x: float, y: float, z: float, rx: float, ry: float, rz: float, size: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, 2, x, y, z, rx, ry, rz, size, r, g, b);
+}
+
+fn gfxCylinderEx(app: i32, cam: i32, x: float, y: float, z: float, rx: float, ry: float, rz: float, size: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, 3, x, y, z, rx, ry, rz, size, r, g, b);
+}
+
+fn gfxConeEx(app: i32, cam: i32, x: float, y: float, z: float, rx: float, ry: float, rz: float, size: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, 4, x, y, z, rx, ry, rz, size, r, g, b);
+}
+
+fn gfxTorusEx(app: i32, cam: i32, x: float, y: float, z: float, rx: float, ry: float, rz: float, size: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, 5, x, y, z, rx, ry, rz, size, r, g, b);
+}
+
+fn gfxBox(app: i32, cam: i32, x: float, y: float, z: float, size: float, r: float, g: float, b: float) {
+    gfx_cube(app, cam, x, y, z, size, r, g, b);
+}
+
+fn gfxBall(app: i32, cam: i32, x: float, y: float, z: float, size: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, 2, x, y, z, size, r, g, b);
+}
+
+fn gfxTube(app: i32, cam: i32, x: float, y: float, z: float, size: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, 3, x, y, z, size, r, g, b);
+}
+
+fn gfxPixel(app: i32, x: float, y: float, r: float, g: float, b: float) {
+    gfx_rect(app, x, y, 1.0, 1.0, r, g, b);
+}
+
+fn gfxSquare(app: i32, x: float, y: float, size: float, r: float, g: float, b: float) {
+    gfx_rect(app, x, y, size, size, r, g, b);
+}
+
+fn gfxHLine(app: i32, x: float, y: float, width: float, r: float, g: float, b: float) {
+    gfx_rect(app, x, y, width, 1.0, r, g, b);
+}
+
+fn gfxVLine(app: i32, x: float, y: float, height: float, r: float, g: float, b: float) {
+    gfx_rect(app, x, y, 1.0, height, r, g, b);
+}
+
+fn gfxOutline(app: i32, x: float, y: float, width: float, height: float, thickness: float, r: float, g: float, b: float) {
+    gfx_rect(app, x, y, width, thickness, r, g, b);
+    gfx_rect(app, x, y + height - thickness, width, thickness, r, g, b);
+    gfx_rect(app, x, y, thickness, height, r, g, b);
+    gfx_rect(app, x + width - thickness, y, thickness, height, r, g, b);
+}
+
+fn gfxDisk(app: i32, cx: float, cy: float, radius: float, r: float, g: float, b: float) {
+    gfx_circle(app, cx, cy, radius, r, g, b);
+}
+
+fn gfxRingLine(app: i32, cx: float, cy: float, radius: float, thickness: float, r: float, g: float, b: float) {
+    let inner = radius - thickness * 0.5;
+    if (inner < 0.0) { inner = 0.0; }
+    gfx_ring(app, cx, cy, inner, radius + thickness * 0.5, r, g, b);
+}
+
+fn gfxCircleLine(app: i32, cx: float, cy: float, radius: float, thickness: float, r: float, g: float, b: float) {
+    gfxRingLine(app, cx, cy, radius, thickness, r, g, b);
+}
+
+fn gfxMap(app: i32, cam: i32, x: float, y: float, z: float) {
+    return gfx_map(app, cam, x, y, z);
+}
+
