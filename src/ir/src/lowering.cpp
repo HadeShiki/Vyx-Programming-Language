@@ -46,7 +46,11 @@ struct FunctionLowerer {
             int dst = fresh();
             ir::Inst inst;
             inst.dst = dst;
-            if (ident->resolvedSlot >= 0) {
+            if (!ident->resolvedFunctionName.empty()) {
+                inst.opcode = ir::Opcode::Closure;
+                inst.imm = ident->resolvedFunction >= 0 ? ident->resolvedFunction : 0;
+                inst.name = ident->resolvedFunctionName;
+            } else if (ident->resolvedSlot >= 0) {
                 inst.opcode = ir::Opcode::Load;
                 inst.src1 = ident->resolvedSlot;
             } else if (ident->resolvedUpvalueIndex >= 0) {
