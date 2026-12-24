@@ -15,7 +15,7 @@ endif()
 if(WIN32)
     target_link_libraries(vyxrt PUBLIC kernel32 ws2_32 d3d11 dxgi d3dcompiler user32 gdi32 dxguid)
 else()
-    target_link_libraries(vyxrt PUBLIC m)
+    target_link_libraries(vyxrt PUBLIC m ${CMAKE_DL_LIBS})
 endif()
 set_target_properties(vyxrt PROPERTIES
     C_STANDARD 17
