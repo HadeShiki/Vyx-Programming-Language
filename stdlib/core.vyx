@@ -8,9 +8,21 @@ fn min(a: i32, b: i32): i32 {
     return b;
 }
 
+fn max3(a: i32, b: i32, c: i32): i32 {
+    return max(max(a, b), c);
+}
+
+fn min3(a: i32, b: i32, c: i32): i32 {
+    return min(min(a, b), c);
+}
+
 fn abs(x: i32): i32 {
     if (x < 0) { return -x; }
     return x;
+}
+
+fn absDiff(a: i32, b: i32): i32 {
+    return abs(a - b);
 }
 
 fn sign(x: i32): i32 {
@@ -23,6 +35,26 @@ fn clamp(x: i32, lo: i32, hi: i32): i32 {
     if (x < lo) { return lo; }
     if (x > hi) { return hi; }
     return x;
+}
+
+fn between(x: i32, lo: i32, hi: i32): bool {
+    return x >= lo && x <= hi;
+}
+
+fn inRange(x: i32, lo: i32, hi: i32): bool {
+    return between(x, lo, hi);
+}
+
+fn isPositive(x: i32): bool {
+    return x > 0;
+}
+
+fn isNegative(x: i32): bool {
+    return x < 0;
+}
+
+fn isZero(x: i32): bool {
+    return x == 0;
 }
 
 fn isEven(x: i32): bool {
@@ -51,6 +83,77 @@ fn lcm(a: i32, b: i32): i32 {
     let result = a / gcd(a, b) * b;
     if (result < 0) { return -result; }
     return result;
+}
+
+fn powInt(base: i32, exponent: i32): i32 {
+    if (exponent < 0) { return 0; }
+    let result = 1;
+    let i = 0;
+    while (i < exponent) {
+        result = result * base;
+        i += 1;
+    }
+    return result;
+}
+
+fn factorial(n: i32): i32 {
+    if (n < 0) { return 0; }
+    let result = 1;
+    let i = 2;
+    while (i <= n) {
+        result = result * i;
+        i += 1;
+    }
+    return result;
+}
+
+fn fib(n: i32): i32 {
+    if (n < 0) { return 0; }
+    if (n < 2) { return n; }
+    let a = 0;
+    let b = 1;
+    let i = 2;
+    while (i <= n) {
+        let next = a + b;
+        a = b;
+        b = next;
+        i += 1;
+    }
+    return b;
+}
+
+fn isPrime(n: i32): bool {
+    if (n < 2) { return false; }
+    let i = 2;
+    while (i * i <= n) {
+        if (n % i == 0) { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+fn digitCount(n: i32): i32 {
+    let value = n;
+    if (value < 0) { value = -value; }
+    if (value == 0) { return 1; }
+    let count = 0;
+    while (value >= 1) {
+        value = math_floor(value / 10);
+        count += 1;
+    }
+    return count;
+}
+
+fn mid(a: i32, b: i32): i32 {
+    return math_floor((a + b) / 2);
+}
+
+fn avg(a: i32, b: i32): i32 {
+    return mid(a, b);
+}
+
+fn isEmpty(value): bool {
+    return len(value) == 0;
 }
 
 fn sum(a) {
