@@ -31,8 +31,11 @@ const char* const kNativeNames[] = {
     "gfx_camera", "gfx_camera_look_at", "gfx_mesh_create", "gfx_mesh_cube",
     "gfx_mesh_quad", "gfx_mesh_destroy", "gfx_material_lit", "gfx_material_unlit",
     "gfx_material_destroy", "gfx_set_light_direction", "gfx_set_light_color", "gfx_draw",
+    "gfx_rect", "gfx_line", "gfx_tri", "gfx_cube",
+    "gfx_shape", "gfx_circle", "gfx_ring",
+    "gfx_backend", "gfx_width", "gfx_height", "gfx_save_bmp",
     "gfx_key_down", "gfx_key_pressed", "gfx_mouse_x", "gfx_mouse_y",
-    "gfx_mouse_delta_x", "gfx_mouse_delta_y", "gfx_last_error",
+    "gfx_mouse_delta_x", "gfx_mouse_delta_y", "gfx_map", "gfx_last_error",
 };
 
 std::string tmpDir() {
@@ -435,7 +438,12 @@ void testGfxModule() {
     ModuleResolver resolver({VYX_STDLIB_DIR});
     vm::BytecodeModule module;
     if (!loadModule(resolver, "gfx", module)) return;
-    for (const char* name : {"gfxCreate", "gfxBeginFrame", "gfxClear", "gfxEndFrame", "gfxLastError"}) {
+    for (const char* name : {"gfxCreate", "gfxBeginFrame", "gfxClear", "gfxEndFrame", "gfxLastError",
+                            "gfxRect", "gfxLine", "gfxTri", "gfxCube", "gfxOpen",
+                            "gfxShape", "gfxShapeEx", "gfxShapeFull", "gfxPlane",
+                            "gfxSphere", "gfxCylinder", "gfxCone", "gfxTorus",
+                            "gfxCircle", "gfxRing", "gfxMap",
+                            "gfxBackend", "gfxWidth", "gfxHeight", "gfxSaveBmp"}) {
         testutil::check(findFn(module, name) >= 0, std::string("gfx exports ") + name);
     }
     std::cout << "  gfx: ok\n";
