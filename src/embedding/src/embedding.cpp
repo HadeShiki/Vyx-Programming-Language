@@ -167,12 +167,24 @@ struct EmbState {
         resolver.registerNative("gfx_set_light_direction");
         resolver.registerNative("gfx_set_light_color");
         resolver.registerNative("gfx_draw");
+        resolver.registerNative("gfx_rect");
+        resolver.registerNative("gfx_line");
+        resolver.registerNative("gfx_tri");
+        resolver.registerNative("gfx_cube");
+        resolver.registerNative("gfx_shape");
+        resolver.registerNative("gfx_circle");
+        resolver.registerNative("gfx_ring");
+        resolver.registerNative("gfx_backend");
+        resolver.registerNative("gfx_width");
+        resolver.registerNative("gfx_height");
+        resolver.registerNative("gfx_save_bmp");
         resolver.registerNative("gfx_key_down");
         resolver.registerNative("gfx_key_pressed");
         resolver.registerNative("gfx_mouse_x");
         resolver.registerNative("gfx_mouse_y");
         resolver.registerNative("gfx_mouse_delta_x");
         resolver.registerNative("gfx_mouse_delta_y");
+        resolver.registerNative("gfx_map");
         resolver.registerNative("gfx_last_error");
     }
 };
