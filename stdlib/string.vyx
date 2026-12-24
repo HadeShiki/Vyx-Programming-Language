@@ -36,6 +36,10 @@ fn trim(s: string): string {
     return strSubstr(s, start, end - start);
 }
 
+fn strip(s: string): string {
+    return trim(s);
+}
+
 fn strTrimLeft(s: string): string {
     let start = 0;
     let n = len(s);
@@ -47,6 +51,14 @@ fn strTrimRight(s: string): string {
     let end = len(s);
     while (end > 0 && strIndexOf(" \t\r\n", strCharAt(s, end - 1)) != -1) { end -= 1; }
     return strSubstr(s, 0, end);
+}
+
+fn trimStart(s: string): string {
+    return strTrimLeft(s);
+}
+
+fn trimEnd(s: string): string {
+    return strTrimRight(s);
 }
 
 fn replace(s: string, from: string, to: string): string {
@@ -63,6 +75,33 @@ fn replace(s: string, from: string, to: string): string {
         }
     }
     return out;
+}
+
+fn strReplaceFirst(s: string, from: string, to: string): string {
+    if (len(from) == 0) { return s; }
+    let index = strIndexOf(s, from);
+    if (index < 0) { return s; }
+    return strSubstr(s, 0, index) + to + strSubstr(s, index + len(from), len(s) - index - len(from));
+}
+
+fn strRemove(s: string, from: string): string {
+    return replace(s, from, "");
+}
+
+fn strInsert(s: string, position: i32, text: string): string {
+    let positionValue = position;
+    if (positionValue < 0) { positionValue = 0; }
+    if (positionValue > len(s)) { positionValue = len(s); }
+    return strLeft(s, positionValue) + text + strDrop(s, positionValue);
+}
+
+fn strDelete(s: string, position: i32, count: i32): string {
+    let start = position;
+    if (start < 0) { start = 0; }
+    if (start > len(s)) { start = len(s); }
+    let amount = count;
+    if (amount < 0) { amount = 0; }
+    return strLeft(s, start) + strDrop(s, start + amount);
 }
 
 fn strStartsWith(s: string, prefix: string): bool {
@@ -85,6 +124,14 @@ fn strEndsWith(s: string, suffix: string): bool {
         i += 1;
     }
     return true;
+}
+
+fn startsWith(s: string, prefix: string): bool {
+    return strStartsWith(s, prefix);
+}
+
+fn endsWith(s: string, suffix: string): bool {
+    return strEndsWith(s, suffix);
 }
 
 fn strAppend(a, x) {
@@ -120,6 +167,76 @@ fn strSplit(s: string, sep: string) {
     }
     out = strAppend(out, strSubstr(s, start, len(s) - start));
     return out;
+}
+
+fn chars(s: string) {
+    let n = len(s);
+    let out = newArray(n);
+    let i = 0;
+    while (i < n) {
+        out[i] = strCharAt(s, i);
+        i += 1;
+    }
+    return out;
+}
+
+fn strAt(s: string, index: i32): string {
+    if (index < 0 || index >= len(s)) { return ""; }
+    return strCharAt(s, index);
+}
+
+fn strLeft(s: string, count: i32): string {
+    let amount = count;
+    if (amount <= 0) { return ""; }
+    if (amount > len(s)) { amount = len(s); }
+    return strSubstr(s, 0, amount);
+}
+
+fn strRight(s: string, count: i32): string {
+    let amount = count;
+    if (amount <= 0) { return ""; }
+    if (amount > len(s)) { amount = len(s); }
+    return strSubstr(s, len(s) - amount, amount);
+}
+
+fn strTake(s: string, count: i32): string {
+    return strLeft(s, count);
+}
+
+fn strDrop(s: string, count: i32): string {
+    let amount = count;
+    if (amount <= 0) { return s; }
+    if (amount >= len(s)) { return ""; }
+    return strSubstr(s, amount, len(s) - amount);
+}
+
+fn strSlice(s: string, start: i32, end: i32): string {
+    let n = len(s);
+    let first = start;
+    let last = end;
+    if (first < 0) { first = first + n; }
+    if (last < 0) { last = last + n; }
+    if (first < 0) { first = 0; }
+    if (last > n) { last = n; }
+    if (first >= last) { return ""; }
+    return strSubstr(s, first, last - first);
+}
+
+fn strBefore(s: string, sep: string): string {
+    let index = strIndexOf(s, sep);
+    if (index < 0) { return s; }
+    return strSubstr(s, 0, index);
+}
+
+fn strAfter(s: string, sep: string): string {
+    let index = strIndexOf(s, sep);
+    if (index < 0) { return ""; }
+    let start = index + len(sep);
+    return strSubstr(s, start, len(s) - start);
+}
+
+fn strBetween(s: string, startSep: string, endSep: string): string {
+    return strBefore(strAfter(s, startSep), endSep);
 }
 
 fn strIsEmpty(s: string): bool {
@@ -171,7 +288,141 @@ fn strPadRight(s: string, width: i32, pad: string): string {
     return out;
 }
 
+fn strPadCenter(s: string, width: i32, pad: string): string {
+    if (len(pad) == 0) { return s; }
+    let filler = strCharAt(pad, 0);
+    let out = s;
+    let left = true;
+    while (len(out) < width) {
+        if (left) {
+            out = filler + out;
+        } else {
+            out = out + filler;
+        }
+        left = !left;
+    }
+    return out;
+}
+
+fn strRepeatChar(c: string, count: i32): string {
+    if (len(c) == 0) { return ""; }
+    let unit = strCharAt(c, 0);
+    let out = "";
+    let i = 0;
+    while (i < count) {
+        out = out + unit;
+        i += 1;
+    }
+    return out;
+}
+
+fn strTruncate(s: string, width: i32): string {
+    if (width <= 0) { return ""; }
+    if (len(s) <= width) { return s; }
+    if (width <= 3) { return strLeft(s, width); }
+    return strLeft(s, width - 3) + "...";
+}
+
 fn strCapitalize(s: string): string {
     if (len(s) == 0) { return s; }
     return upper(strCharAt(s, 0)) + strSubstr(s, 1, len(s) - 1);
+}
+
+fn strTitle(s: string): string {
+    let out = "";
+    let newWord = true;
+    let i = 0;
+    while (i < len(s)) {
+        let c = strCharAt(s, i);
+        if (c == " " || c == "\t" || c == "\n" || c == "\r") {
+            out = out + c;
+            newWord = true;
+        } else if (newWord) {
+            out = out + upper(c);
+            newWord = false;
+        } else {
+            out = out + c;
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn strEqualsFold(a: string, b: string): bool {
+    return lower(a) == lower(b);
+}
+
+fn strIsUpper(s: string): bool {
+    if (len(s) == 0) { return false; }
+    return upper(s) == s;
+}
+
+fn strIsLower(s: string): bool {
+    if (len(s) == 0) { return false; }
+    return lower(s) == s;
+}
+
+fn strIsDigit(s: string): bool {
+    if (len(s) == 0) { return false; }
+    let i = 0;
+    while (i < len(s)) {
+        if (strIndexOf("0123456789", strCharAt(s, i)) == -1) { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+fn strIsAlpha(s: string): bool {
+    if (len(s) == 0) { return false; }
+    let i = 0;
+    while (i < len(s)) {
+        if (strIndexOf("abcdefghijklmnopqrstuvwxyz", lower(strCharAt(s, i))) == -1) { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+fn strIsSpace(s: string): bool {
+    if (len(s) == 0) { return false; }
+    let i = 0;
+    while (i < len(s)) {
+        if (strIndexOf(" \t\r\n", strCharAt(s, i)) == -1) { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+fn strWords(s: string) {
+    let out = newArray(0);
+    let current = "";
+    let i = 0;
+    while (i < len(s)) {
+        let c = strCharAt(s, i);
+        if (strIndexOf(" \t\r\n", c) != -1) {
+            if (len(current) > 0) {
+                out = strAppend(out, current);
+                current = "";
+            }
+        } else {
+            current = current + c;
+        }
+        i += 1;
+    }
+    if (len(current) > 0) { out = strAppend(out, current); }
+    return out;
+}
+
+fn strLines(s: string) {
+    let parts = strSplit(s, "\n");
+    let out = newArray(len(parts));
+    let i = 0;
+    while (i < len(parts)) {
+        let line = parts[i];
+        if (strEndsWith(line, "\r")) {
+            line = strLeft(line, len(line) - 1);
+        }
+        out[i] = line;
+        i += 1;
+    }
+    return out;
 }
