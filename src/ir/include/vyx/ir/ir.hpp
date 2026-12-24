@@ -159,6 +159,7 @@ struct Function {
     int localCount = 0;
     bool inlineHint = false;   /* #[inline] — suggest inlining at call sites */
     bool pure = false;         /* #[pure] — no side effects, safe for CSE/DCE */
+    bool exported = false;     /* #[export] — visible to importing modules */
     std::vector<ir::Constant> constants;
     std::vector<Upvalue> upvalues;  /* upvalues this function captures from enclosing scopes */
     std::vector<Inst> code;

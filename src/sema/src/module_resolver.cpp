@@ -133,9 +133,10 @@ bool saveModuleCache(const std::string& path, const ir::Module& module, std::uin
             std::int32_t pc = fn.paramCount, lc = fn.localCount;
             os.write(reinterpret_cast<const char*>(&pc), 4);
             os.write(reinterpret_cast<const char*>(&lc), 4);
-            unsigned char ih = fn.inlineHint ? 1 : 0, p = fn.pure ? 1 : 0;
+            unsigned char ih = fn.inlineHint ? 1 : 0, p = fn.pure ? 1 : 0, e = fn.exported ? 1 : 0;
             os.write(reinterpret_cast<const char*>(&ih), 1);
             os.write(reinterpret_cast<const char*>(&p), 1);
+            os.write(reinterpret_cast<const char*>(&e), 1);
             std::uint32_t nc = static_cast<std::uint32_t>(fn.constants.size());
             os.write(reinterpret_cast<const char*>(&nc), 4);
             for (const auto& c : fn.constants) if (!writeConstant(os, c)) return false;
@@ -236,9 +237,9 @@ bool loadModuleCache(const std::string& path, std::uint64_t hash, ir::Module& ou
             std::int32_t pc = 0, lc = 0;
             if (!readExact(is, &pc, 4) || !readExact(is, &lc, 4)) return false;
             if (pc < 0 || lc < 0 || lc > 10000000) return false;
-            unsigned char ih = 0, p = 0;
-            if (!readExact(is, &ih, 1) || !readExact(is, &p, 1)) return false;
-            fn.paramCount = pc; fn.localCount = lc; fn.inlineHint = ih != 0; fn.pure = p != 0;
+            unsigned char ih = 0, p = 0, e = 0;
+            if (!readExact(is, &ih, 1) || !readExact(is, &p, 1) || !readExact(is, &e, 1)) return false;
+            fn.paramCount = pc; fn.localCount = lc; fn.inlineHint = ih != 0; fn.pure = p != 0; fn.exported = e != 0;
             std::uint32_t nc = 0;
             if (!readExact(is, &nc, 4) || nc > 1000000) return false;
             fn.constants.resize(nc);
