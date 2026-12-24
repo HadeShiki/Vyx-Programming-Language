@@ -1,4 +1,5 @@
 #include "vyx/ir/passes.hpp"
+#include "vyx/ir/opcode_meta.generated.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -10,186 +11,30 @@
 
 namespace vyx::ir {
 namespace {
-bool isPure(Opcode op) {
-    switch (op) {
-    case Opcode::Constant:
-    case Opcode::Load:
-    case Opcode::Move:
-    case Opcode::LoadError:
-    case Opcode::ReadFile:
-    case Opcode::Add:
-    case Opcode::Sub:
-    case Opcode::Mul:
-    case Opcode::Div:
-    case Opcode::Mod:
-    case Opcode::Negate:
-    case Opcode::Not:
-    case Opcode::Equal:
-    case Opcode::NotEqual:
-    case Opcode::Less:
-    case Opcode::Greater:
-    case Opcode::LessEqual:
-    case Opcode::GreaterEqual:
-    case Opcode::And:
-    case Opcode::Or:
-    case Opcode::NewArray:
-    case Opcode::ArrayGet:
-    case Opcode::ArrayLen:
-    case Opcode::ArraySlice:
-    case Opcode::DictNew:
-    case Opcode::DictGet:
-    case Opcode::DictHas:
-    case Opcode::DictLen:
-    case Opcode::DictKeys:
-    case Opcode::GetField:
-    case Opcode::GetUpvalue:
-        return true;
-    default:
-        return false;
-    }
+constexpr generated::IrOpcodeMeta kUnknownMeta{};
+
+const generated::IrOpcodeMeta& metaOf(Opcode op) {
+    const auto index = static_cast<std::size_t>(op);
+    return index < generated::kIrOpcodeMetaCount ? generated::kIrOpcodeMeta[index]
+                                                 : kUnknownMeta;
 }
 
-bool writesDst(Opcode op) {
-    return isPure(op) || op == Opcode::Call || op == Opcode::CallClosure ||
-           op == Opcode::CallNative ||
-           op == Opcode::ReadLine || op == Opcode::ReadInt ||
-           op == Opcode::ReadDouble || op == Opcode::StrLen ||
-           op == Opcode::StrCharAt || op == Opcode::StrSubstr ||
-           op == Opcode::StrContains || op == Opcode::StrIndexOf ||
-           op == Opcode::StrSplit || op == Opcode::DictSet ||
-           op == Opcode::WriteFile || op == Opcode::Closure ||
-           op == Opcode::GetUpvalue;
-}
-
-bool isFoldable(Opcode op) {
-    switch (op) {
-    case Opcode::Add:
-    case Opcode::Sub:
-    case Opcode::Mul:
-    case Opcode::Div:
-    case Opcode::Mod:
-    case Opcode::Negate:
-    case Opcode::Not:
-    case Opcode::Equal:
-    case Opcode::NotEqual:
-    case Opcode::Less:
-    case Opcode::Greater:
-    case Opcode::LessEqual:
-    case Opcode::GreaterEqual:
-    case Opcode::And:
-    case Opcode::Or:
-        return true;
-    default:
-        return false;
-    }
+bool isPure(Opcode op) { return metaOf(op).pure; }
+bool writesDst(Opcode op) { return metaOf(op).writesDst; }
+bool isFoldable(Opcode op) { return metaOf(op).foldable; }
+bool hasJumpTarget(Opcode op) {
+    const generated::IrOpcodeMeta& meta = metaOf(op);
+    return meta.unconditionalJump || meta.conditionalBranch || meta.handler;
 }
 
 template <typename InstT, typename Fn>
 void forEachReadOperand(InstT& inst, Fn&& fn) {
-    switch (inst.opcode) {
-    case Opcode::Constant:
-    case Opcode::Jump:
-    case Opcode::DictNew:
-    case Opcode::PushHandler:
-    case Opcode::PopHandler:
-    case Opcode::LoadError:
-    case Opcode::ReadLine:
-    case Opcode::ReadInt:
-    case Opcode::ReadDouble:
-    case Opcode::Load: /* src1 is a slot */
-        break;
-
-    case Opcode::StrLen:
-        fn(inst.src1);
-        break;
-
-    case Opcode::StrCharAt:
-    case Opcode::StrContains:
-    case Opcode::StrIndexOf:
-    case Opcode::StrSplit:
-    case Opcode::WriteFile:
-        fn(inst.src1);
-        fn(inst.src2);
-        break;
-
-    case Opcode::StrSubstr:
-        for (auto& arg : inst.args) fn(arg);
-        break;
-
-    case Opcode::DictLen:
-    case Opcode::DictKeys:
-        fn(inst.src1);
-        break;
-
-    case Opcode::DictGet:
-    case Opcode::DictHas:
-        fn(inst.src1);
-        fn(inst.src2);
-        break;
-
-    case Opcode::Store: /* src2 is a slot */
-        fn(inst.src1);
-        break;
-
-    case Opcode::Add:
-    case Opcode::Sub:
-    case Opcode::Mul:
-    case Opcode::Div:
-    case Opcode::Mod:
-    case Opcode::Equal:
-    case Opcode::NotEqual:
-    case Opcode::Less:
-    case Opcode::Greater:
-    case Opcode::LessEqual:
-    case Opcode::GreaterEqual:
-    case Opcode::And:
-    case Opcode::Or:
-    case Opcode::ArrayGet:
-    case Opcode::ArrayLen:
-    case Opcode::ArraySlice:
-        fn(inst.src1);
-        fn(inst.src2);
-        break;
-
-    case Opcode::ReadFile:
-    case Opcode::Negate:
-    case Opcode::Not:
-    case Opcode::Move:
-    case Opcode::NewArray:
-    case Opcode::GetField:
-    case Opcode::JumpIfFalse:
-    case Opcode::JumpIfTrue:
-    case Opcode::Print:
-    case Opcode::Exit:
-    case Opcode::Return:
-        fn(inst.src1);
-        break;
-
-    case Opcode::ArraySet:
-    case Opcode::SetField:
-    case Opcode::DictSet:
-        fn(inst.src1);
-        fn(inst.src2);
-        fn(inst.dst);
-        break;
-
-    case Opcode::SetUpvalue:
-        fn(inst.src2);
-        break;
-
-    case Opcode::Call:
-        for (auto& arg : inst.args) fn(arg);
-        break;
-
-    case Opcode::CallClosure:
-        fn(inst.src1);
-        for (auto& arg : inst.args) fn(arg);
-        break;
-
-    case Opcode::CallNative:
-        for (auto& arg : inst.args) fn(arg);
-        break;
-    }
+    const generated::IrOpcodeMeta& meta = metaOf(inst.opcode);
+    if (meta.readsSrc1) fn(inst.src1);
+    if (meta.readsSrc2) fn(inst.src2);
+    if (meta.readsDst) fn(inst.dst);
+    if (!meta.readsArgs) return;
+    for (auto& arg : inst.args) fn(arg);
 }
 
 int maxRegisterIndex(const Function& fn) {
@@ -413,18 +258,7 @@ void rebuild(Function& fn, const std::vector<char>& keep) {
         return oldToNew[static_cast<std::size_t>(target)];
     };
     for (Inst& inst : code) {
-        switch (inst.opcode) {
-        case Opcode::Jump:
-        case Opcode::PushHandler:
-            inst.imm = remap(inst.imm);
-            break;
-        case Opcode::JumpIfFalse:
-        case Opcode::JumpIfTrue:
-            inst.imm = remap(inst.imm);
-            break;
-        default:
-            break;
-        }
+        if (hasJumpTarget(inst.opcode)) inst.imm = remap(inst.imm);
     }
     fn.code = std::move(code);
 }
@@ -503,13 +337,12 @@ bool propagateCopies(Function& fn, PassStats& stats) {
     std::vector<char> leader(n, 0);
     leader[0] = 1;
     for (std::size_t i = 0; i < n; ++i) {
-        const Opcode op = fn.code[i].opcode;
-        const int target = fn.code[i].imm;
-        if (op == Opcode::Jump || op == Opcode::JumpIfFalse || op == Opcode::JumpIfTrue ||
-            op == Opcode::PushHandler) {
+        const generated::IrOpcodeMeta& meta = metaOf(fn.code[i].opcode);
+        if (meta.unconditionalJump || meta.conditionalBranch || meta.handler) {
+            const int target = fn.code[i].imm;
             if (target >= 0 && target < static_cast<int>(n)) leader[static_cast<std::size_t>(target)] = 1;
             if (i + 1 < n) leader[i + 1] = 1;
-        } else if (op == Opcode::Return) {
+        } else if (meta.terminator) {
             if (i + 1 < n) leader[i + 1] = 1;
         }
     }
@@ -594,7 +427,7 @@ bool foldBranches(Function& fn, PassStats& stats) {
     bool changed = false;
     for (std::size_t i = 0; i < fn.code.size(); ++i) {
         Inst& inst = fn.code[i];
-        if (inst.opcode != Opcode::JumpIfFalse && inst.opcode != Opcode::JumpIfTrue) continue;
+        if (!metaOf(inst.opcode).conditionalBranch) continue;
         const int cond = inst.src1;
         if (cond < 0 || cond >= maxIndex) continue;
         const Known& entry = known[static_cast<std::size_t>(cond)];
@@ -622,9 +455,8 @@ bool threadJumps(Function& fn, PassStats& stats) {
 
     for (std::size_t i = 0; i < n; ++i) {
         Inst& inst = fn.code[i];
-        const bool isJump = inst.opcode == Opcode::Jump;
-        const bool isCond = inst.opcode == Opcode::JumpIfFalse || inst.opcode == Opcode::JumpIfTrue;
-        if (!isJump && !isCond) continue;
+        const generated::IrOpcodeMeta& meta = metaOf(inst.opcode);
+        if (!meta.unconditionalJump && !meta.conditionalBranch) continue;
 
         int target = inst.imm;
         int guard = 0;
@@ -720,24 +552,14 @@ bool removeUnreachable(Function& fn, PassStats& stats) {
         const int ip = work.back();
         work.pop_back();
         const Inst& inst = fn.code[static_cast<std::size_t>(ip)];
-        switch (inst.opcode) {
-        case Opcode::Jump:
+        const generated::IrOpcodeMeta& meta = metaOf(inst.opcode);
+        if (meta.unconditionalJump) {
             push(inst.imm);
-            break;
-        case Opcode::JumpIfFalse:
-        case Opcode::JumpIfTrue:
+        } else if (meta.conditionalBranch || meta.handler) {
             push(inst.imm);
             push(ip + 1);
-            break;
-        case Opcode::PushHandler:
-            push(inst.imm);
+        } else if (!meta.terminator) {
             push(ip + 1);
-            break;
-        case Opcode::Return:
-            break;
-        default:
-            push(ip + 1);
-            break;
         }
     }
 
@@ -829,8 +651,7 @@ bool verifyModule(const Module& module, std::string* error) {
             const Inst& inst = fn.code[i];
             const std::string where = "function '" + fn.name + "' at " + std::to_string(i) + ": ";
 
-            if (inst.opcode == Opcode::Jump || inst.opcode == Opcode::JumpIfFalse ||
-                inst.opcode == Opcode::JumpIfTrue || inst.opcode == Opcode::PushHandler) {
+            if (hasJumpTarget(inst.opcode)) {
                 if (inst.imm < 0 || inst.imm > static_cast<int>(n)) {
                     return fail(where + "jump target out of range");
                 }
