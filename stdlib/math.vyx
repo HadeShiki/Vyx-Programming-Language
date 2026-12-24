@@ -10,6 +10,10 @@ fn cos(x) {
     return math_cos(x);
 }
 
+fn tan(x) {
+    return math_sin(x) / math_cos(x);
+}
+
 fn pow(x, y) {
     return math_pow(x, y);
 }
@@ -41,14 +45,119 @@ fn fmax(a, b) {
     return b;
 }
 
+fn fmin3(a, b, c) {
+    return fmin(fmin(a, b), c);
+}
+
+fn fmax3(a, b, c) {
+    return fmax(fmax(a, b), c);
+}
+
+fn clampf(x, lo, hi) {
+    if (x < lo) { return lo; }
+    if (x > hi) { return hi; }
+    return x;
+}
+
+fn lerp(a, b, t) {
+    return a + (b - a) * t;
+}
+
+fn invLerp(a, b, value) {
+    if (a == b) { return 0.0; }
+    return (value - a) / (b - a);
+}
+
+fn hypot(a, b) {
+    return sqrt(a * a + b * b);
+}
+
+fn signf(x) {
+    if (x > 0) { return 1.0; }
+    if (x < 0) { return -1.0; }
+    return 0.0;
+}
+
 fn square(x) {
     return x * x;
+}
+
+fn cube(x) {
+    return x * x * x;
+}
+
+fn favg(a, b) {
+    return (a + b) / 2;
+}
+
+fn fmod(a, b) {
+    if (b == 0) { return 0.0; }
+    return a - floor(a / b) * b;
+}
+
+fn deg(radians) {
+    return radians * 180.0 / pi();
+}
+
+fn rad(degrees) {
+    return degrees * pi() / 180.0;
+}
+
+fn degrees(radians) {
+    return deg(radians);
+}
+
+fn radians(degreesValue) {
+    return rad(degreesValue);
+}
+
+fn distance2D(x1, y1, x2, y2) {
+    return hypot(x2 - x1, y2 - y1);
+}
+
+fn distance3D(x1, y1, z1, x2, y2, z2) {
+    let dx = x2 - x1;
+    let dy = y2 - y1;
+    let dz = z2 - z1;
+    return sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+fn circleArea(radius) {
+    return pi() * square(radius);
+}
+
+fn circleLength(radius) {
+    return 2.0 * pi() * radius;
+}
+
+fn sphereVolume(radius) {
+    return 4.0 / 3.0 * pi() * cube(radius);
+}
+
+fn rectArea(width, height) {
+    return width * height;
+}
+
+fn triangleArea(base, height) {
+    return base * height / 2.0;
 }
 
 fn pi(): float {
     return 3.141592653589793;
 }
 
+fn halfPi(): float {
+    return 1.5707963267948966;
+}
+
+fn tau(): float {
+    return 6.283185307179586;
+}
+
 fn euler(): float {
     return 2.718281828459045;
+}
+
+fn golden(): float {
+    return 1.618033988749895;
 }
