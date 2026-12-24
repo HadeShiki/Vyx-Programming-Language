@@ -101,12 +101,27 @@ add_library(vyx::core ALIAS vyx-core)
 
 find_program(OCAMLOPT_EXECUTABLE ocamlopt)
 if(OCAMLOPT_EXECUTABLE)
+    execute_process(
+        COMMAND ${OCAMLOPT_EXECUTABLE} -where
+        OUTPUT_VARIABLE OCAML_STDLIB
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET)
+    if(CMAKE_HOST_WIN32 AND OCAML_STDLIB MATCHES "^/([^/]+)(/.*)?$")
+        set(_ocaml_msys_prefix "/${CMAKE_MATCH_1}/")
+        string(FIND "${OCAMLOPT_EXECUTABLE}" "${_ocaml_msys_prefix}" _ocaml_prefix_pos)
+        if(_ocaml_prefix_pos GREATER -1)
+            string(SUBSTRING "${OCAMLOPT_EXECUTABLE}" 0 ${_ocaml_prefix_pos} _ocaml_root)
+            set(OCAML_STDLIB "${_ocaml_root}${OCAML_STDLIB}")
+        endif()
+    endif()
     add_custom_target(vyx-codegen
         COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/codegen
-        COMMAND ${OCAMLOPT_EXECUTABLE} -o ${CMAKE_BINARY_DIR}/codegen/gen_tables ${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_tables.ml
-        COMMAND ${CMAKE_BINARY_DIR}/codegen/gen_tables ${CMAKE_CURRENT_SOURCE_DIR}
+        COMMAND ${CMAKE_COMMAND} -E env "OCAMLLIB=${OCAML_STDLIB}" ${OCAMLOPT_EXECUTABLE} -o ${CMAKE_BINARY_DIR}/codegen/gen_tables ${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_tables.ml
+        COMMAND ${CMAKE_COMMAND} -E env "OCAMLLIB=${OCAML_STDLIB}" ${CMAKE_BINARY_DIR}/codegen/gen_tables ${CMAKE_CURRENT_SOURCE_DIR}
+        COMMAND ${CMAKE_COMMAND} -E env "OCAMLLIB=${OCAML_STDLIB}" ${OCAMLOPT_EXECUTABLE} -o ${CMAKE_BINARY_DIR}/codegen/gen_ir ${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_ir.ml
+        COMMAND ${CMAKE_COMMAND} -E env "OCAMLLIB=${OCAML_STDLIB}" ${CMAKE_BINARY_DIR}/codegen/gen_ir ${CMAKE_CURRENT_SOURCE_DIR}
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        COMMENT "Regenerating Vyx GC layout and opcode tables with OCaml"
+        COMMENT "Regenerating Vyx GC layout, opcode, and IR metadata tables with OCaml"
         VERBATIM)
 endif()
 
@@ -158,6 +173,7 @@ if(VYX_BUILD_TESTS)
     tests/parser_test.cpp
     tests/module_test.cpp
     tests/stdlib_test.cpp
+    tests/stdlib_api_test.cpp
     tests/sema_test.cpp
     tests/gc_test.cpp
     tests/passes_test.cpp
