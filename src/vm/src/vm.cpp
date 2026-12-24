@@ -642,6 +642,131 @@ Value nativeGfxDraw(int argc, const Value* argv) {
     return Value{std::monostate{}};
 }
 
+bool readGfxNumbers(int argc, const Value* argv, int count, double* out) {
+    if (argc != count) return false;
+    for (int i = 0; i < count; ++i) {
+        if (!numeric(argv[i], out[i])) return false;
+    }
+    return true;
+}
+
+Value nativeGfxRect(int argc, const Value* argv) {
+    double values[8];
+    if (!readGfxNumbers(argc, argv, 8, values)) return Value{std::monostate{}};
+    vyx::gfx::rect(static_cast<int>(values[0]), values[1], values[2], values[3], values[4],
+                   values[5], values[6], values[7]);
+    return Value{std::monostate{}};
+}
+
+Value nativeGfxLine(int argc, const Value* argv) {
+    double values[8];
+    if (!readGfxNumbers(argc, argv, 8, values)) return Value{std::monostate{}};
+    vyx::gfx::line(static_cast<int>(values[0]), values[1], values[2], values[3], values[4],
+                   values[5], values[6], values[7]);
+    return Value{std::monostate{}};
+}
+
+Value nativeGfxTri(int argc, const Value* argv) {
+    double values[10];
+    if (!readGfxNumbers(argc, argv, 10, values)) return Value{std::monostate{}};
+    vyx::gfx::tri(static_cast<int>(values[0]), values[1], values[2], values[3], values[4],
+                  values[5], values[6], values[7], values[8], values[9]);
+    return Value{std::monostate{}};
+}
+
+Value nativeGfxCube(int argc, const Value* argv) {
+    double values[9];
+    if (!readGfxNumbers(argc, argv, 9, values)) return Value{std::monostate{}};
+    vyx::gfx::cube(static_cast<int>(values[0]), static_cast<int>(values[1]), values[2], values[3],
+                   values[4], values[5], values[6], values[7], values[8]);
+    return Value{std::monostate{}};
+}
+
+Value nativeGfxShape(int argc, const Value* argv) {
+    if (argc != 10 && argc != 13 && argc != 15) return Value{std::monostate{}};
+    double values[15];
+    if (!readGfxNumbers(argc, argv, argc, values)) return Value{std::monostate{}};
+    VyxGfxShape shape;
+    memset(&shape, 0, sizeof(shape));
+    shape.x = values[3];
+    shape.y = values[4];
+    shape.z = values[5];
+    int color_index = 7;
+    if (argc == 10) {
+        shape.sx = values[6];
+        shape.sy = values[6];
+        shape.sz = values[6];
+        color_index = 7;
+    } else if (argc == 13) {
+        shape.rx = values[6];
+        shape.ry = values[7];
+        shape.rz = values[8];
+        shape.sx = values[9];
+        shape.sy = values[9];
+        shape.sz = values[9];
+        color_index = 10;
+    } else {
+        shape.rx = values[6];
+        shape.ry = values[7];
+        shape.rz = values[8];
+        shape.sx = values[9];
+        shape.sy = values[10];
+        shape.sz = values[11];
+        color_index = 12;
+    }
+    shape.red = values[color_index];
+    shape.green = values[color_index + 1];
+    shape.blue = values[color_index + 2];
+    vyx::gfx::shape(static_cast<int>(values[0]), static_cast<int>(values[1]),
+                    static_cast<int>(values[2]), shape);
+    return Value{std::monostate{}};
+}
+
+Value nativeGfxCircle(int argc, const Value* argv) {
+    double values[7];
+    if (!readGfxNumbers(argc, argv, 7, values)) return Value{std::monostate{}};
+    vyx::gfx::circle(static_cast<int>(values[0]), values[1], values[2], values[3], values[4],
+                     values[5], values[6]);
+    return Value{std::monostate{}};
+}
+
+Value nativeGfxRing(int argc, const Value* argv) {
+    double values[8];
+    if (!readGfxNumbers(argc, argv, 8, values)) return Value{std::monostate{}};
+    vyx::gfx::ring(static_cast<int>(values[0]), values[1], values[2], values[3], values[4],
+                   values[5], values[6], values[7]);
+    return Value{std::monostate{}};
+}
+
+Value nativeGfxBackend(int argc, const Value* argv) {
+    double app = 0;
+    if (argc != 1 || !numeric(argv[0], app)) return Value(std::string());
+    return Value(std::string(vyx::gfx::backend(static_cast<int>(app))));
+}
+
+Value nativeGfxWidth(int argc, const Value* argv) {
+    double app = 0;
+    if (argc != 1 || !numeric(argv[0], app)) return Value(static_cast<std::int64_t>(0));
+    return Value(static_cast<std::int64_t>(vyx::gfx::width(static_cast<int>(app))));
+}
+
+Value nativeGfxHeight(int argc, const Value* argv) {
+    double app = 0;
+    if (argc != 1 || !numeric(argv[0], app)) return Value(static_cast<std::int64_t>(0));
+    return Value(static_cast<std::int64_t>(vyx::gfx::height(static_cast<int>(app))));
+}
+
+Value nativeGfxSaveBmp(int argc, const Value* argv) {
+    double app = 0;
+    if (argc != 2 || !numeric(argv[0], app) ||
+        !std::holds_alternative<std::string>(argv[1])) {
+        return Value(static_cast<std::int64_t>(0));
+    }
+    const bool ok = vyx::gfx::saveBmp(static_cast<int>(app),
+                                      std::get<std::string>(argv[1]).c_str());
+    return Value(static_cast<std::int64_t>(ok ? 1 : 0));
+}
+
 Value nativeGfxShouldClose(int argc, const Value* argv) {
     double app = 0;
     if (argc != 1 || !numeric(argv[0], app)) return Value(false);
@@ -652,6 +777,135 @@ Value nativeGfxDestroy(int argc, const Value* argv) {
     double app = 0;
     if (argc == 1 && numeric(argv[0], app)) vyx::gfx::destroy(static_cast<int>(app));
     return Value{std::monostate{}};
+}
+
+Value nativeGfxPoll(int argc, const Value* argv) {
+    double app = 0;
+    if (argc == 1 && numeric(argv[0], app)) vyx::gfx::poll(static_cast<int>(app));
+    return Value{std::monostate{}};
+}
+
+Value nativeGfxElapsed(int argc, const Value* argv) {
+    double app = 0;
+    if (argc != 1 || !numeric(argv[0], app)) return Value(0.0);
+    return Value(vyx::gfx::elapsed(static_cast<int>(app)));
+}
+
+Value nativeGfxDeltaTime(int argc, const Value* argv) {
+    double app = 0;
+    if (argc != 1 || !numeric(argv[0], app)) return Value(0.0);
+    return Value(vyx::gfx::deltaTime(static_cast<int>(app)));
+}
+
+Value nativeGfxMeshQuad(int argc, const Value* argv) {
+    double width = 0;
+    double height = 0;
+    if (argc != 2 || !numeric(argv[0], width) || !numeric(argv[1], height)) {
+        return Value(static_cast<std::int64_t>(0));
+    }
+    return Value(static_cast<std::int64_t>(vyx::gfx::createQuadMesh(width, height)));
+}
+
+Value nativeGfxMeshDestroy(int argc, const Value* argv) {
+    double mesh = 0;
+    if (argc == 1 && numeric(argv[0], mesh)) vyx::gfx::destroyMesh(static_cast<int>(mesh));
+    return Value{std::monostate{}};
+}
+
+Value nativeGfxMaterialUnlit(int argc, const Value* argv) {
+    double red = 0;
+    double green = 0;
+    double blue = 0;
+    if (argc != 3 || !numeric(argv[0], red) || !numeric(argv[1], green) ||
+        !numeric(argv[2], blue)) {
+        return Value(static_cast<std::int64_t>(0));
+    }
+    return Value(static_cast<std::int64_t>(vyx::gfx::createUnlitMaterial(red, green, blue)));
+}
+
+Value nativeGfxMaterialDestroy(int argc, const Value* argv) {
+    double material = 0;
+    if (argc == 1 && numeric(argv[0], material)) {
+        vyx::gfx::destroyMaterial(static_cast<int>(material));
+    }
+    return Value{std::monostate{}};
+}
+
+Value nativeGfxSetLightDirection(int argc, const Value* argv) {
+    double values[4];
+    if (!readGfxNumbers(argc, argv, 4, values)) return Value{std::monostate{}};
+    vyx::gfx::setLightDirection(static_cast<int>(values[0]), values[1], values[2], values[3]);
+    return Value{std::monostate{}};
+}
+
+Value nativeGfxSetLightColor(int argc, const Value* argv) {
+    double values[4];
+    if (!readGfxNumbers(argc, argv, 4, values)) return Value{std::monostate{}};
+    vyx::gfx::setLightColor(static_cast<int>(values[0]), values[1], values[2], values[3]);
+    return Value{std::monostate{}};
+}
+
+Value nativeGfxKeyDown(int argc, const Value* argv) {
+    double app = 0;
+    if (argc != 2 || !numeric(argv[0], app) ||
+        !std::holds_alternative<std::string>(argv[1])) {
+        return Value(false);
+    }
+    return Value(vyx::gfx::keyDown(static_cast<int>(app), std::get<std::string>(argv[1]).c_str()));
+}
+
+Value nativeGfxKeyPressed(int argc, const Value* argv) {
+    double app = 0;
+    if (argc != 2 || !numeric(argv[0], app) ||
+        !std::holds_alternative<std::string>(argv[1])) {
+        return Value(false);
+    }
+    return Value(vyx::gfx::keyPressed(static_cast<int>(app), std::get<std::string>(argv[1]).c_str()));
+}
+
+Value nativeGfxMouseX(int argc, const Value* argv) {
+    double app = 0;
+    if (argc != 1 || !numeric(argv[0], app)) return Value(0.0);
+    return Value(vyx::gfx::mouseX(static_cast<int>(app)));
+}
+
+Value nativeGfxMouseY(int argc, const Value* argv) {
+    double app = 0;
+    if (argc != 1 || !numeric(argv[0], app)) return Value(0.0);
+    return Value(vyx::gfx::mouseY(static_cast<int>(app)));
+}
+
+Value nativeGfxMouseDeltaX(int argc, const Value* argv) {
+    double app = 0;
+    if (argc != 1 || !numeric(argv[0], app)) return Value(0.0);
+    return Value(vyx::gfx::mouseDeltaX(static_cast<int>(app)));
+}
+
+Value nativeGfxMouseDeltaY(int argc, const Value* argv) {
+    double app = 0;
+    if (argc != 1 || !numeric(argv[0], app)) return Value(0.0);
+    return Value(vyx::gfx::mouseDeltaY(static_cast<int>(app)));
+}
+
+Value nativeGfxMap(VyxGC* gc, int argc, const Value* argv) {
+    double values[5];
+    if (!readGfxNumbers(argc, argv, 5, values)) return Value{std::monostate{}};
+    double screenX = 0;
+    double screenY = 0;
+    double depth = 0;
+    if (!vyx::gfx::mapPoint(static_cast<int>(values[0]), static_cast<int>(values[1]), values[2],
+                            values[3], values[4], &screenX, &screenY, &depth)) {
+        return Value{std::monostate{}};
+    }
+    ir::ArrayValue result;
+    const double numbers[3] = {screenX, screenY, depth};
+    for (int i = 0; i < 3; ++i) {
+        VyxGCHandle handle = vyx_gc_alloc(gc, VYX_GC_TYPE_CONSTANT, sizeof(ir::Constant));
+        if (handle == VYX_GC_HANDLE_NULL) return Value{std::monostate{}};
+        new (vyx_gc_payload(gc, handle)) Value(numbers[i]);
+        result.elements.push_back(static_cast<ir::GCHandle>(handle));
+    }
+    return Value(result);
 }
 
 }  // namespace
@@ -730,9 +984,38 @@ Vm::Vm(VyxGCMode mode) : gcMode_(mode) {
         return nativeGfxMeshCreate(gc_, argc, argv);
     });
     registerNative("gfx_mesh_cube", nativeGfxMeshCube);
+    registerNative("gfx_mesh_quad", nativeGfxMeshQuad);
+    registerNative("gfx_mesh_destroy", nativeGfxMeshDestroy);
     registerNative("gfx_material_lit", nativeGfxMaterialLit);
+    registerNative("gfx_material_unlit", nativeGfxMaterialUnlit);
+    registerNative("gfx_material_destroy", nativeGfxMaterialDestroy);
+    registerNative("gfx_set_light_direction", nativeGfxSetLightDirection);
+    registerNative("gfx_set_light_color", nativeGfxSetLightColor);
     registerNative("gfx_draw", nativeGfxDraw);
+    registerNative("gfx_rect", nativeGfxRect);
+    registerNative("gfx_line", nativeGfxLine);
+    registerNative("gfx_tri", nativeGfxTri);
+    registerNative("gfx_cube", nativeGfxCube);
+    registerNative("gfx_shape", nativeGfxShape);
+    registerNative("gfx_circle", nativeGfxCircle);
+    registerNative("gfx_ring", nativeGfxRing);
+    registerNative("gfx_backend", nativeGfxBackend);
+    registerNative("gfx_width", nativeGfxWidth);
+    registerNative("gfx_height", nativeGfxHeight);
+    registerNative("gfx_save_bmp", nativeGfxSaveBmp);
     registerNative("gfx_should_close", nativeGfxShouldClose);
+    registerNative("gfx_poll", nativeGfxPoll);
+    registerNative("gfx_elapsed", nativeGfxElapsed);
+    registerNative("gfx_delta_time", nativeGfxDeltaTime);
+    registerNative("gfx_key_down", nativeGfxKeyDown);
+    registerNative("gfx_key_pressed", nativeGfxKeyPressed);
+    registerNative("gfx_mouse_x", nativeGfxMouseX);
+    registerNative("gfx_mouse_y", nativeGfxMouseY);
+    registerNative("gfx_mouse_delta_x", nativeGfxMouseDeltaX);
+    registerNative("gfx_mouse_delta_y", nativeGfxMouseDeltaY);
+    registerNative("gfx_map", [this](int argc, const Value* argv) {
+        return nativeGfxMap(gc_, argc, argv);
+    });
     registerNative("gfx_destroy", nativeGfxDestroy);
 }
 
