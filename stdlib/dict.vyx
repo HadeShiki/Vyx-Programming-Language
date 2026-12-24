@@ -3,6 +3,28 @@ fn dictGetOr(d, key, fallback) {
     return fallback;
 }
 
+fn dictGet(d, key) {
+    if (dictHas(d, key)) { return d[key]; }
+    return nil;
+}
+
+fn dictSet(d, key, value) {
+    let out = dictMerge(d, dict());
+    out[key] = value;
+    return out;
+}
+
+fn dictDelete(d, key) {
+    let out = dict();
+    let keys = dictKeys(d);
+    let i = 0;
+    while (i < len(keys)) {
+        if (keys[i] != key) { out[keys[i]] = d[keys[i]]; }
+        i += 1;
+    }
+    return out;
+}
+
 fn dictIsEmpty(d): bool {
     return dictLen(d) == 0;
 }
@@ -13,6 +35,30 @@ fn dictValues(d) {
     let i = 0;
     while (i < len(keys)) {
         out[i] = d[keys[i]];
+        i += 1;
+    }
+    return out;
+}
+
+fn dictEntries(d) {
+    let keys = dictKeys(d);
+    let out = newArray(len(keys));
+    let i = 0;
+    while (i < len(keys)) {
+        let pair = newArray(2);
+        pair[0] = keys[i];
+        pair[1] = d[keys[i]];
+        out[i] = pair;
+        i += 1;
+    }
+    return out;
+}
+
+fn dictFromKeys(keys, fallback) {
+    let out = dict();
+    let i = 0;
+    while (i < len(keys)) {
+        out[keys[i]] = fallback;
         i += 1;
     }
     return out;
@@ -33,4 +79,146 @@ fn dictMerge(a, b) {
         j += 1;
     }
     return out;
+}
+
+fn dictUpdate(a, b) {
+    return dictMerge(a, b);
+}
+
+fn dictClone(d) {
+    return dictMerge(d, dict());
+}
+
+fn dictMap(d, f) {
+    let keys = dictKeys(d);
+    let out = dict();
+    let i = 0;
+    while (i < len(keys)) {
+        out[keys[i]] = f(keys[i], d[keys[i]]);
+        i += 1;
+    }
+    return out;
+}
+
+fn dictFilter(d, pred) {
+    let keys = dictKeys(d);
+    let out = dict();
+    let i = 0;
+    while (i < len(keys)) {
+        if (pred(keys[i], d[keys[i]])) { out[keys[i]] = d[keys[i]]; }
+        i += 1;
+    }
+    return out;
+}
+
+fn dictEach(d, f) {
+    let keys = dictKeys(d);
+    let i = 0;
+    while (i < len(keys)) {
+        f(keys[i], d[keys[i]]);
+        i += 1;
+    }
+}
+
+fn dictInvert(d) {
+    let keys = dictKeys(d);
+    let out = dict();
+    let i = 0;
+    while (i < len(keys)) {
+        out[d[keys[i]]] = keys[i];
+        i += 1;
+    }
+    return out;
+}
+
+fn dictEquals(a, b): bool {
+    if (dictLen(a) != dictLen(b)) { return false; }
+    let keys = dictKeys(a);
+    let i = 0;
+    while (i < len(keys)) {
+        if (!dictHas(b, keys[i])) { return false; }
+        if (a[keys[i]] != b[keys[i]]) { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+fn dNew() {
+    return dict();
+}
+
+fn dGet(d, key, fallback) {
+    return dictGetOr(d, key, fallback);
+}
+
+fn dGetRaw(d, key) {
+    return dictGet(d, key);
+}
+
+fn dHas(d, key): bool {
+    return dictHas(d, key);
+}
+
+fn dSet(d, key, value) {
+    return dictSet(d, key, value);
+}
+
+fn dDel(d, key) {
+    return dictDelete(d, key);
+}
+
+fn dKeys(d) {
+    return dictKeys(d);
+}
+
+fn dVals(d) {
+    return dictValues(d);
+}
+
+fn dSize(d): i32 {
+    return dictLen(d);
+}
+
+fn dEmpty(d): bool {
+    return dictIsEmpty(d);
+}
+
+fn dMerge(a, b) {
+    return dictMerge(a, b);
+}
+
+fn dUpdate(a, b) {
+    return dictMerge(a, b);
+}
+
+fn dEntries(d) {
+    return dictEntries(d);
+}
+
+fn dFromKeys(keys, fallback) {
+    return dictFromKeys(keys, fallback);
+}
+
+fn dClone(d) {
+    return dictClone(d);
+}
+
+fn dMap(d, f) {
+    return dictMap(d, f);
+}
+
+fn dFilter(d, pred) {
+    return dictFilter(d, pred);
+}
+
+fn dEach(d, f) {
+    dictEach(d, f);
+}
+
+fn dInvert(d) {
+    return dictInvert(d);
+}
+
+fn dEquals(a, b): bool {
+    return dictEquals(a, b);
 }
