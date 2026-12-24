@@ -43,7 +43,7 @@ vyx repl
 - `src/runtime/` C17 runtime with public headers in `include/` and sources in `src/` (GC, D3D11 gfx, print, sleep, fs/math/time/random natives), `src/arch/` x86-64 assembly kernels
 - `src/driver/` CLI logic, `src/support/` SourceBuffer/DiagnosticEngine
 - `src/lsp/`, `src/dap/`, `src/embedding/` language server, debug adapter, host API
-- `stdlib/` Vyx standard library sources, `tests/` test suite, `examples/` sample programs, `benchmarks/` VM/GC benchmarks, `tools/` OCaml code generator
+- `stdlib/` Vyx standard library sources, `tests/` test suite, `examples/` sample programs, `benchmarks/` VM/GC benchmarks, `tools/` OCaml code generators (GC layout, opcode names, IR metadata)
 - `compiler/` Rust compiler, `editor/` editor support, `docs/` design documents
 
 ## Features
@@ -63,4 +63,5 @@ vyx repl
 - **Formatter:** `vyx fmt` pretty-prints source
 - **REPL:** `vyx repl` interactive evaluation
 - **Tooling:** `vyx lsp` language server, `vyx debug` DAP debugger, `vyx check`, `vyx disasm`, `vyx stats`
-- **Graphics:** D3D11 renderer behind the `gfx` stdlib (`gfxCreate`, mesh, material, camera, draw)
+- **Standard Library:** compact modules under `stdlib/` with concise aliases and helpers: `core` (`max3`, `between`, `absDiff`, `powInt`, `factorial`, `fib`, `isPrime`, `digitCount`), `math` (`tan`, `deg`, `rad`, `lerp`, `invLerp`, `clampf`, `hypot`, `distance2D`/`3D`, shape areas), `string` (`strip`, `startsWith`, `strLeft`/`strRight`/`strSlice`, `strBefore`/`strAfter`/`strBetween`, `strWords`, `strTitle`, `chars`, `strPadCenter`, `strTruncate`), `collections` (`head`, `tail`, `init`, `at`, `atOr`, `insert`, `removeAt`, `chunk`, `zip`, `flatten`, `scan`, `sumBy`, `minOf`/`maxOf`/`avgOf`, `partition`, `rotateLeft`/`Right`), `dict` (`dictSet`, `dictDelete`, `dictEntries`, `dictFromKeys`, `dictInvert`, `dictEquals` and short `dNew`/`dGet`/`dSet`/`dDel`/`dVals`/`dSize` aliases), `fs` (`fExists`, `fRead`, `fWrite`, `appendFile`, `copyFile`, `moveFile`, `readOr`), `random` (`rand`, `randInt`, `randFloat`, `randBool`, `chance`, `choose`, `sample`), `time` (`millis`, `seconds`, `sleep`, `elapsed`), `memory` (`collect`, `verify`, `allocRaw`/`freeRaw`), and `io` (`say`, `sayLn`, `blank`, `divider`, `banner`, `kv`, `printList`)
+- **Graphics:** C renderer behind the `gfx` stdlib with a D3D11 window backend on Windows and a portable software backend everywhere (`gfxOpen`, batched 2D `gfxRect`/`gfxLine`/`gfxTri`/`gfxCircle`/`gfxRing`, 3D `gfxCube` plus instanced shape creation `gfxPlane`/`gfxSphere`/`gfxCylinder`/`gfxCone`/`gfxTorus` with rotation and per-axis scale attributes via `gfxShape`/`gfxShapeEx`/`gfxShapeFull`, mesh/material/camera/draw, offscreen `gfxSaveBmp`/`gfxPixels`; software backend presents through SDL2 loaded at runtime when available, or runs headless with `VYX_GFX_HEADLESS=1`)
