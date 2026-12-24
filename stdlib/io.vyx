@@ -1,3 +1,35 @@
 fn println(text: string) {
     print(text);
 }
+
+fn say(text: string) {
+    println(text);
+}
+
+fn sayLn(text: string) {
+    println(text);
+}
+
+fn blank() {
+    println("");
+}
+
+fn divider() {
+    println("--------------------");
+}
+
+fn banner(text: string) {
+    println("=== " + text + " ===");
+}
+
+fn kv(key: string, value: string) {
+    print(key + ": " + value);
+}
+
+fn printList(items) {
+    let i = 0;
+    while (i < len(items)) {
+        println(items[i]);
+        i += 1;
+    }
+}
