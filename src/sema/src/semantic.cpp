@@ -109,6 +109,8 @@ std::unique_ptr<ast::BaseExpr> cloneExpr(const ast::BaseExpr& expr) {
         copy->name = e->name;
         copy->resolvedSlot = e->resolvedSlot;
         copy->resolvedUpvalueIndex = e->resolvedUpvalueIndex;
+        copy->resolvedFunction = e->resolvedFunction;
+        copy->resolvedFunctionName = e->resolvedFunctionName;
         return copy;
     }
     if (auto* e = dynamic_cast<const ast::UnaryExpr*>(&expr)) {
@@ -994,6 +996,20 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
     if (auto* ident = dynamic_cast<ast::IdentifierExpr*>(&expr)) {
         auto symbol = table.lookup(ident->name);
         if (!symbol) {
+            auto localFunction = functions_.find(ident->name);
+            if (localFunction != functions_.end()) {
+                ident->resolvedSlot = -1;
+                ident->resolvedFunction = localFunction->second;
+                ident->resolvedFunctionName = ident->name;
+                return Type{TypeKind::Function, ident->name};
+            }
+            auto externalFunction = externalFunctions_.find(ident->name);
+            if (externalFunction != externalFunctions_.end()) {
+                ident->resolvedSlot = -1;
+                ident->resolvedFunction = externalFunction->second;
+                ident->resolvedFunctionName = ident->name;
+                return Type{TypeKind::Function, ident->name};
+            }
             diagnostics_.error(ident->location, "undefined variable '" + ident->name + "'");
             ident->resolvedSlot = -1;
             return Type{TypeKind::Unknown, "auto"};
