@@ -17,3 +17,49 @@ fn write_file(path, text) {
 fn remove(path) {
     return fs_remove(path);
 }
+
+fn fExists(path): bool {
+    return fs_exists(path);
+}
+
+fn fList(path) {
+    return fs_list_dir(path);
+}
+
+fn fRead(path) {
+    return fs_read_file(path);
+}
+
+fn fWrite(path, text): bool {
+    return fs_write_file(path, text);
+}
+
+fn fRemove(path): bool {
+    return fs_remove(path);
+}
+
+fn readOr(path: string, fallback: string): string {
+    if (!fs_exists(path)) { return fallback; }
+    return fs_read_file(path);
+}
+
+fn appendFile(path: string, text: string): bool {
+    let current = "";
+    if (fs_exists(path)) { current = fs_read_file(path); }
+    return fs_write_file(path, current + text);
+}
+
+fn copyFile(from: string, to: string): bool {
+    if (!fs_exists(from)) { return false; }
+    return fs_write_file(to, fs_read_file(from));
+}
+
+fn moveFile(from: string, to: string): bool {
+    if (!copyFile(from, to)) { return false; }
+    return fs_remove(from);
+}
+
+fn isEmptyFile(path: string): bool {
+    if (!fs_exists(path)) { return true; }
+    return fs_read_file(path) == "";
+}
