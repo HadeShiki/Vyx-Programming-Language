@@ -264,61 +264,7 @@ bool loadBundle(const std::string& path, BytecodeModule& module, std::string& er
         error = "compressed bundle unsupported (no zstd)"; return false;
 #endif
     } else {
-        // uncompressed legacy: strip 4 magic + version then rest is raw serialized? Our raw serialization included magic+version originally; here raw file is legacy format. Just parse directly from file stream.
-        std::istringstream iss(std::string(file.data(), file.size()), std::ios::binary);
-        char magic[4]={0,0,0,0};
-        if (!iss.read(magic,4) || std::memcmp(magic,kMagic,4)!=0) { error="not a bundle"; return false; }
-        std::uint64_t version=0;
-        if (!readUleb128(iss, version) || version != kFormatVersion) { error="version mismatch"; return false; }
-        // parse rest like original but from iss
-        std::uint64_t fnCount=0;
-        if (!readUleb128(iss, fnCount)) { error="truncated"; return false; }
-        std::int64_t mainIdx=0;
-        if (!readSleb128(iss, mainIdx)) { error="truncated"; return false; }
-        module.mainIndex = static_cast<std::int32_t>(mainIdx);
-        module.functions.clear();
-        for (std::uint64_t f=0; f<fnCount; ++f) {
-            Proto proto;
-            std::uint64_t nameLen=0;
-            if (!readUleb128(iss, nameLen) || nameLen > 16u*1024u*1024u) { error="truncated"; return false; }
-            proto.name.assign(nameLen,'\0');
-            if (nameLen>0 && !iss.read(proto.name.data(), static_cast<std::streamsize>(nameLen))) { error="truncated"; return false; }
-            std::int64_t pc=0,lc=0,rc=0;
-            if (!readSleb128(iss,pc)||!readSleb128(iss,lc)||!readSleb128(iss,rc)){error="truncated";return false;}
-            proto.paramCount=static_cast<std::int32_t>(pc);
-            proto.localCount=static_cast<std::int32_t>(lc);
-            proto.regCount=static_cast<std::int32_t>(rc);
-            std::uint64_t uvCount=0;
-            if (!readUleb128(iss,uvCount)||uvCount>16u*1024u*1024u){error="truncated";return false;}
-            for(std::uint64_t i=0;i<uvCount;++i){
-                ir::Upvalue uv; std::int64_t idx=0,ror=0,tk=0;
-                if(!readSleb128(iss,idx)){error="truncated";return false;}
-                int isLocal=iss.get(); if(isLocal==EOF){error="truncated";return false;}
-                if(!readSleb128(iss,ror)||!readSleb128(iss,tk)){error="truncated";return false;}
-                uv.index=static_cast<int>(idx); uv.isLocal=isLocal!=0; uv.regOrSlot=static_cast<int>(ror); uv.typeKind=static_cast<int>(tk);
-                proto.upvalues.push_back(std::move(uv));
-            }
-            std::uint64_t constCount=0;
-            if (!readUleb128(iss,constCount)||constCount>16u*1024u*1024u){error="truncated";return false;}
-            for(std::uint64_t i=0;i<constCount;++i){
-                ir::Constant value;
-                if(!readConstant(iss,value)){error="truncated";return false;}
-                proto.constants.push_back(std::move(value));
-            }
-            std::uint64_t codeCount=0;
-            if(!readUleb128(iss,codeCount)||codeCount>16u*1024u*1024u){error="truncated";return false;}
-            for(std::uint64_t i=0;i<codeCount;++i){
-                int opByte=iss.get(); if(opByte==EOF){error="truncated";return false;}
-                Inst inst; inst.op=static_cast<Op>(static_cast<std::uint8_t>(opByte));
-                std::int64_t a=0,b=0,c=0;
-                if(!readSleb128(iss,a)||!readSleb128(iss,b)||!readSleb128(iss,c)){error="truncated";return false;}
-                inst.a=static_cast<std::int32_t>(a); inst.b=static_cast<std::int32_t>(b); inst.c=static_cast<std::int32_t>(c);
-                proto.code.push_back(inst);
-            }
-            module.functions.push_back(std::move(proto));
-        }
-        if(!validateBytecode(module,error)){ error="'"+path+"': "+error; module.functions.clear(); return false; }
-        return true;
+        raw.assign(file.data(), file.data() + file.size());
     }
     // compressed path: raw now contains uncompressed serialized bundle (with magic+version)
     std::istringstream iss(raw, std::ios::binary);
