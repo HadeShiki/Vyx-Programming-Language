@@ -14,10 +14,38 @@ fn rnd_bool(): bool {
     return random_double() < 0.5;
 }
 
+fn rand() {
+    return random_double();
+}
+
+fn randInt(min, max) {
+    return random_int(min, max);
+}
+
+fn randRange(min, max) {
+    return random_int(min, max);
+}
+
+fn randFloat() {
+    return random_double();
+}
+
+fn randBool(): bool {
+    return random_double() < 0.5;
+}
+
+fn chance(probability) {
+    return random_double() < probability;
+}
+
 fn pick(a) {
     let n = len(a);
     if (n == 0) { return nil; }
     return a[random_int(0, n - 1)];
+}
+
+fn choose(a) {
+    return pick(a);
 }
 
 fn shuffle(a) {
@@ -37,4 +65,22 @@ fn shuffle(a) {
         i -= 1;
     }
     return out;
+}
+
+fn sample(a, count) {
+    let copy = shuffle(a);
+    let n = count;
+    if (n <= 0) { return newArray(0); }
+    if (n > len(copy)) { n = len(copy); }
+    let out = newArray(n);
+    let i = 0;
+    while (i < n) {
+        out[i] = copy[i];
+        i += 1;
+    }
+    return out;
+}
+
+fn pickMany(a, count) {
+    return sample(a, count);
 }
