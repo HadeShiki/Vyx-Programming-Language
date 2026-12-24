@@ -107,6 +107,7 @@ void runLexerTests();
 void runParserTests();
 void runModuleTests();
 void runStdlibTests();
+void runStdlibApiTests();
 void runGcTests();
 void runPassTests();
 void runSemaTests();
@@ -126,6 +127,7 @@ int main() {
     runParserTests();
     runModuleTests();
     runStdlibTests();
+    runStdlibApiTests();
     runGcTests();
     runSemaTests();
     runPassTests();
