@@ -22,6 +22,10 @@ fn dropLast(a) {
     return slice(a, 0, n - 1);
 }
 
+fn init(a) {
+    return dropLast(a);
+}
+
 fn clone(a) {
     let n = len(a);
     let out = newArray(n);
@@ -37,6 +41,28 @@ fn find(a, x) {
     let i = 0;
     while (i < len(a)) {
         if (a[i] == x) { return i; }
+        i += 1;
+    }
+    return -1;
+}
+
+fn findLast(a, x): i32 {
+    let i = len(a) - 1;
+    while (i >= 0) {
+        if (a[i] == x) { return i; }
+        i -= 1;
+    }
+    return -1;
+}
+
+fn lastIndexOf(a, x): i32 {
+    return findLast(a, x);
+}
+
+fn findIndex(a, pred) {
+    let i = 0;
+    while (i < len(a)) {
+        if (pred(a[i])) { return i; }
         i += 1;
     }
     return -1;
@@ -101,10 +127,30 @@ fn first(a) {
     return a[0];
 }
 
+fn head(a) {
+    return first(a);
+}
+
 fn last(a) {
     let n = len(a);
     if (n == 0) { return nil; }
     return a[n - 1];
+}
+
+fn at(a, index) {
+    if (index < 0 || index >= len(a)) { return nil; }
+    return a[index];
+}
+
+fn atOr(a, index, fallback) {
+    if (index < 0 || index >= len(a)) { return fallback; }
+    return a[index];
+}
+
+fn tail(a) {
+    let n = len(a);
+    if (n <= 1) { return newArray(0); }
+    return slice(a, 1, n);
 }
 
 fn take(a, n) {
@@ -119,12 +165,49 @@ fn drop(a, n) {
     return slice(a, n, len(a));
 }
 
+fn takeWhile(a, pred) {
+    let out = newArray(0);
+    let i = 0;
+    while (i < len(a) && pred(a[i])) {
+        out = push(out, a[i]);
+        i += 1;
+    }
+    return out;
+}
+
+fn dropWhile(a, pred) {
+    let i = 0;
+    while (i < len(a) && pred(a[i])) { i += 1; }
+    return slice(a, i, len(a));
+}
+
 fn range(n) {
     if (n <= 0) { return newArray(0); }
     let out = newArray(n);
     let i = 0;
     while (i < n) {
         out[i] = i;
+        i += 1;
+    }
+    return out;
+}
+
+fn repeatItem(value, n) {
+    if (n <= 0) { return newArray(0); }
+    let out = newArray(n);
+    let i = 0;
+    while (i < n) {
+        out[i] = value;
+        i += 1;
+    }
+    return out;
+}
+
+fn repeatArray(a, n) {
+    let out = newArray(0);
+    let i = 0;
+    while (i < n) {
+        out = concat(out, a);
         i += 1;
     }
     return out;
@@ -161,6 +244,31 @@ fn reduce(a, f, init) {
     return acc;
 }
 
+fn scan(a, f, init) {
+    let acc = init;
+    let n = len(a);
+    let out = newArray(n);
+    let i = 0;
+    while (i < n) {
+        acc = f(acc, a[i]);
+        out[i] = acc;
+        i += 1;
+    }
+    return out;
+}
+
+fn each(a, f) {
+    let i = 0;
+    while (i < len(a)) {
+        f(a[i]);
+        i += 1;
+    }
+}
+
+fn forEach(a, f) {
+    each(a, f);
+}
+
 fn join(a, sep: string) {
     let out = "";
     let i = 0;
@@ -188,4 +296,207 @@ fn some(a, pred) {
         i += 1;
     }
     return false;
+}
+
+fn none(a, pred) {
+    let i = 0;
+    while (i < len(a)) {
+        if (pred(a[i])) { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+fn sumBy(a, f) {
+    let total = 0;
+    let i = 0;
+    while (i < len(a)) {
+        total += f(a[i]);
+        i += 1;
+    }
+    return total;
+}
+
+fn avgOf(a) {
+    let n = len(a);
+    if (n == 0) { return 0; }
+    let total = 0;
+    let i = 0;
+    while (i < n) {
+        total += a[i];
+        i += 1;
+    }
+    return total / n;
+}
+
+fn minOf(a) {
+    if (len(a) == 0) { return nil; }
+    let best = a[0];
+    let i = 1;
+    while (i < len(a)) {
+        if (a[i] < best) { best = a[i]; }
+        i += 1;
+    }
+    return best;
+}
+
+fn maxOf(a) {
+    if (len(a) == 0) { return nil; }
+    let best = a[0];
+    let i = 1;
+    while (i < len(a)) {
+        if (a[i] > best) { best = a[i]; }
+        i += 1;
+    }
+    return best;
+}
+
+fn insert(a, index, x) {
+    let n = len(a);
+    let pos = index;
+    if (pos < 0) { pos = 0; }
+    if (pos > n) { pos = n; }
+    let out = newArray(n + 1);
+    let i = 0;
+    while (i < n + 1) {
+        if (i < pos) {
+            out[i] = a[i];
+        } else if (i == pos) {
+            out[i] = x;
+        } else {
+            out[i] = a[i - 1];
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn insertAll(a, index, items) {
+    let n = len(a);
+    let pos = index;
+    if (pos < 0) { pos = 0; }
+    if (pos > n) { pos = n; }
+    return concat(concat(take(a, pos), items), drop(a, pos));
+}
+
+fn removeAt(a, index) {
+    if (index < 0 || index >= len(a)) { return clone(a); }
+    return concat(take(a, index), drop(a, index + 1));
+}
+
+fn removeItem(a, x) {
+    let index = find(a, x);
+    if (index < 0) { return clone(a); }
+    return removeAt(a, index);
+}
+
+fn compact(a) {
+    let out = newArray(0);
+    let i = 0;
+    while (i < len(a)) {
+        if (a[i] != nil) { out = push(out, a[i]); }
+        i += 1;
+    }
+    return out;
+}
+
+fn chunk(a, size) {
+    let out = newArray(0);
+    if (size <= 0) { return out; }
+    let i = 0;
+    while (i < len(a)) {
+        out = push(out, slice(a, i, i + size));
+        i += size;
+    }
+    return out;
+}
+
+fn zip(a, b) {
+    let n = len(a);
+    if (len(b) < n) { n = len(b); }
+    let out = newArray(n);
+    let i = 0;
+    while (i < n) {
+        let pair = newArray(2);
+        pair[0] = a[i];
+        pair[1] = b[i];
+        out[i] = pair;
+        i += 1;
+    }
+    return out;
+}
+
+fn flatten(a) {
+    let out = newArray(0);
+    let i = 0;
+    while (i < len(a)) {
+        let inner = a[i];
+        let j = 0;
+        while (j < len(inner)) {
+            out = push(out, inner[j]);
+            j += 1;
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn flatMap(a, f) {
+    let out = newArray(0);
+    let i = 0;
+    while (i < len(a)) {
+        let inner = f(a[i]);
+        let j = 0;
+        while (j < len(inner)) {
+            out = push(out, inner[j]);
+            j += 1;
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn partition(a, pred) {
+    let matching = newArray(0);
+    let rest = newArray(0);
+    let i = 0;
+    while (i < len(a)) {
+        if (pred(a[i])) {
+            matching = push(matching, a[i]);
+        } else {
+            rest = push(rest, a[i]);
+        }
+        i += 1;
+    }
+    let out = newArray(2);
+    out[0] = matching;
+    out[1] = rest;
+    return out;
+}
+
+fn rotateLeft(a, n) {
+    let count = len(a);
+    if (count == 0) { return clone(a); }
+    let shift = n % count;
+    if (shift < 0) { shift = shift + count; }
+    return concat(drop(a, shift), take(a, shift));
+}
+
+fn rotateRight(a, n) {
+    let count = len(a);
+    if (count == 0) { return clone(a); }
+    let shift = n % count;
+    if (shift < 0) { shift = shift + count; }
+    if (shift == 0) { return clone(a); }
+    return concat(drop(a, count - shift), take(a, count - shift));
+}
+
+fn swap(a, i, j) {
+    let out = clone(a);
+    if (i >= 0 && j >= 0 && i < len(out) && j < len(out)) {
+        let temp = out[i];
+        out[i] = out[j];
+        out[j] = temp;
+    }
+    return out;
 }
