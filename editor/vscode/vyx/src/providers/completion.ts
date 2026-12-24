@@ -46,6 +46,17 @@ const BUILTINS: readonly VyxBuiltin[] = [
     "gfx_mesh_cube",
     "gfx_material_lit",
     "gfx_draw",
+    "gfx_rect",
+    "gfx_line",
+    "gfx_tri",
+    "gfx_cube",
+    "gfx_shape",
+    "gfx_circle",
+    "gfx_ring",
+    "gfx_backend",
+    "gfx_width",
+    "gfx_height",
+    "gfx_save_bmp",
     "gfx_should_close",
     "gfx_destroy"
 ];
