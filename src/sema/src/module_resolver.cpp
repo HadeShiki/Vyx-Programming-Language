@@ -268,6 +268,15 @@ bool retargetCalls(ir::Module& module, const std::unordered_map<std::string, int
                    std::string& error) {
     for (ir::Function& fn : module.functions) {
         for (ir::Inst& inst : fn.code) {
+            if (inst.opcode == ir::Opcode::Closure && !inst.name.empty()) {
+                const auto found = indexByName.find(inst.name);
+                if (found == indexByName.end()) {
+                    error = "undefined function '" + inst.name + "' referenced from '" + fn.name + "'";
+                    return false;
+                }
+                inst.imm = found->second;
+                continue;
+            }
             if (inst.opcode != ir::Opcode::Call) continue;
             const auto found = indexByName.find(inst.name);
             if (found == indexByName.end()) {
