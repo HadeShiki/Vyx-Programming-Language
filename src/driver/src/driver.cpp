@@ -167,6 +167,10 @@ ModuleResolver makeResolver() {
     resolver.registerNative("fs_read_file");
     resolver.registerNative("fs_write_file");
     resolver.registerNative("fs_remove");
+    resolver.registerNative("str_chr");
+    resolver.registerNative("str_ord");
+    resolver.registerNative("arg_count");
+    resolver.registerNative("arg_at");
     resolver.registerNative("gfx_create");
     resolver.registerNative("gfx_destroy");
     resolver.registerNative("gfx_should_close");
@@ -219,7 +223,7 @@ ModuleResolver makeResolver() {
     return resolver;
 }
 
-int commandRun(const std::string& path) {
+int commandRun(const std::string& path, const std::vector<std::string>& programArgs) {
     ModuleResolver resolver = makeResolver();
     std::string error;
     vm::BytecodeModule bytecode = resolver.loadProgram(path, error);
@@ -228,6 +232,7 @@ int commandRun(const std::string& path) {
         return 1;
     }
     vm::Vm vm(bytecode.gcMode);
+    vm.setProgramArgs(programArgs);
     if (!vm.run(bytecode, error)) {
         reportError(error);
         return 1;
@@ -252,7 +257,7 @@ int commandBuild(const std::string& path, const std::optional<std::string>& outp
     return 0;
 }
 
-int commandRunBundle(const std::string& path) {
+int commandRunBundle(const std::string& path, const std::vector<std::string>& programArgs) {
     vm::BytecodeModule module;
     std::string error;
     if (!vm::loadBundle(path, module, error)) {
@@ -264,6 +269,7 @@ int commandRunBundle(const std::string& path) {
         return 1;
     }
     vm::Vm vm(module.gcMode);
+    vm.setProgramArgs(programArgs);
     if (!vm.run(module, error)) {
         reportError(error);
         return 1;
@@ -540,7 +546,7 @@ int commandRepl() {
         }
 
         int lastExprReg = -1;
-        ir::Module irModule = lowerToIr(lowerModule, {}, &lastExprReg);
+        ir::Module irModule = lowerToIr(lowerModule, {}, &lastExprReg, "<repl>");
         std::string verifyError;
         if (!ir::verifyModule(irModule, &verifyError)) {
             reportError("internal error: " + verifyError);
@@ -655,9 +661,15 @@ int runDriver(const std::vector<std::string>& args) {
         printUsage();
         return 0;
     }
-    if (command == "run" && args.size() >= 3) return commandRun(args[2]);
+    if (command == "run" && args.size() >= 3) {
+        std::vector<std::string> programArgs(args.begin() + 3, args.end());
+        return commandRun(args[2], programArgs);
+    }
     if (command == "build" && args.size() >= 3) return commandBuild(args[2], optionValue(args, "-o"));
-    if (command == "run-bundle" && args.size() >= 3) return commandRunBundle(args[2]);
+    if (command == "run-bundle" && args.size() >= 3) {
+        std::vector<std::string> programArgs(args.begin() + 3, args.end());
+        return commandRunBundle(args[2], programArgs);
+    }
     if (command == "check" && args.size() >= 3) return commandCheck(args[2]);
     if (command == "disasm" && args.size() >= 3) return commandDisasm(args[2]);
     if (command == "stats" && args.size() >= 3) return commandStats(args[2]);
