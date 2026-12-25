@@ -192,9 +192,26 @@ static Value nativeFsWriteFile(int argc, const Value* argv) {
         !std::holds_alternative<std::string>(argv[0]) ||
         !std::holds_alternative<std::string>(argv[1]))
         return Value{0};
-    int ok = vyxrt_write_file(std::get<std::string>(argv[0]).c_str(),
-                              std::get<std::string>(argv[1]).c_str());
+    const std::string& path = std::get<std::string>(argv[0]);
+    const std::string& data = std::get<std::string>(argv[1]);
+    int ok = vyxrt_write_file_n(path.c_str(), data.data(), data.size());
     return Value(ok ? 1 : 0);
+}
+
+static Value nativeStrChr(int argc, const Value* argv) {
+    if (argc != 1 || !std::holds_alternative<std::int64_t>(argv[0]))
+        return Value{std::monostate{}};
+    std::int64_t code = std::get<std::int64_t>(argv[0]);
+    if (code < 0 || code > 255) return Value(std::string());
+    return Value(std::string(1, static_cast<char>(code)));
+}
+
+static Value nativeStrOrd(int argc, const Value* argv) {
+    if (argc != 1 || !std::holds_alternative<std::string>(argv[0]))
+        return Value{std::monostate{}};
+    const std::string& text = std::get<std::string>(argv[0]);
+    if (text.empty()) return Value(static_cast<std::int64_t>(-1));
+    return Value(static_cast<std::int64_t>(static_cast<unsigned char>(text[0])));
 }
 
 static Value nativeFsRemove(int argc, const Value* argv) {
@@ -935,6 +952,58 @@ Vm::Vm(VyxGCMode mode) : gcMode_(mode) {
     registerNative("fs_read_file", nativeFsReadFile);
     registerNative("fs_write_file", nativeFsWriteFile);
     registerNative("fs_remove", nativeFsRemove);
+    registerNative("str_chr", nativeStrChr);
+    registerNative("str_ord", nativeStrOrd);
+    registerNative("arg_count", [this](int argc, const Value* argv) {
+        (void)argc; (void)argv;
+        return Value(static_cast<std::int64_t>(programArgs_.size()));
+    });
+    registerNative("arg_at", [this](int argc, const Value* argv) {
+        if (argc != 1 || !std::holds_alternative<std::int64_t>(argv[0]))
+            return Value{std::monostate{}};
+        const std::int64_t index = std::get<std::int64_t>(argv[0]);
+        if (index < 0 || index >= static_cast<std::int64_t>(programArgs_.size()))
+            return Value(std::string());
+        return Value(programArgs_[static_cast<std::size_t>(index)]);
+    });
+    registerNative("iter_len", [this](int argc, const Value* argv) {
+        (void)this;
+        if (argc != 1) return Value{std::monostate{}};
+        const Value& container = argv[0];
+        if (const auto* dict = std::get_if<ir::DictValue>(&container))
+            return Value(static_cast<std::int64_t>(dict->entries.size()));
+        if (const auto* array = std::get_if<ir::ArrayValue>(&container))
+            return Value(static_cast<std::int64_t>(array->elements.size()));
+        if (const auto* text = std::get_if<std::string>(&container))
+            return Value(utf8Count(*text));
+        return Value(static_cast<std::int64_t>(0));
+    });
+    registerNative("iter_at", [this](int argc, const Value* argv) {
+        if (argc != 2) return Value{std::monostate{}};
+        double raw = 0;
+        if (!numeric(argv[1], raw)) return Value{std::monostate{}};
+        const std::int64_t index = static_cast<std::int64_t>(raw);
+        const Value& container = argv[0];
+        if (const auto* dict = std::get_if<ir::DictValue>(&container)) {
+            if (index < 0 || index >= static_cast<std::int64_t>(dict->entries.size()))
+                return Value{std::monostate{}};
+            const ir::GCHandle handle = dict->entries[static_cast<std::size_t>(index)].first;
+            if (handle == ir::kNullHandle) return Value{std::monostate{}};
+            const Value* key = static_cast<const Value*>(vyx_gc_payload(gc_, handle));
+            return key ? *key : Value{std::monostate{}};
+        }
+        if (const auto* array = std::get_if<ir::ArrayValue>(&container)) {
+            if (index < 0 || index >= static_cast<std::int64_t>(array->elements.size()))
+                return Value{std::monostate{}};
+            const ir::GCHandle handle = array->elements[static_cast<std::size_t>(index)];
+            if (handle == ir::kNullHandle) return Value{std::monostate{}};
+            const Value* item = static_cast<const Value*>(vyx_gc_payload(gc_, handle));
+            return item ? *item : Value{std::monostate{}};
+        }
+        if (const auto* text = std::get_if<std::string>(&container))
+            return Value(utf8CharAt(*text, index));
+        return Value{std::monostate{}};
+    });
     registerNative("gc_unlock", [this](int argc, const Value* argv) {
         (void)argc; (void)argv;
         return Value(vyx_gc_unlock(gc_) ? 1 : 0);
@@ -1378,12 +1447,31 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
         try {
         auto runtimeError = [&](const char* msg) -> bool {
             VmError fault;
-            fault.message = "runtime error in '";
-            fault.message += proto.name;
-            fault.message += "' at ip=";
-            fault.message += std::to_string(static_cast<int>(currentIp));
-            fault.message += ": ";
-            fault.message += msg;
+            const LineEntry* line = findLineEntry(proto, static_cast<std::int32_t>(currentIp));
+            if (line && line->file >= 0 &&
+                line->file < static_cast<std::int32_t>(module.sourceFiles.size()) &&
+                line->line > 0 && line->column > 0) {
+                fault.message = "runtime error: ";
+                fault.message += module.sourceFiles[static_cast<std::size_t>(line->file)];
+                fault.message += ":";
+                fault.message += std::to_string(line->line);
+                fault.message += ":";
+                fault.message += std::to_string(line->column);
+                fault.message += ": ";
+                fault.message += msg;
+                fault.message += " (in '";
+                fault.message += proto.name;
+                fault.message += "' at ip=";
+                fault.message += std::to_string(static_cast<int>(currentIp));
+                fault.message += ")";
+            } else {
+                fault.message = "runtime error in '";
+                fault.message += proto.name;
+                fault.message += "' at ip=";
+                fault.message += std::to_string(static_cast<int>(currentIp));
+                fault.message += ": ";
+                fault.message += msg;
+            }
             throw fault;
         };
 
@@ -1544,8 +1632,28 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
             break;
         }
 
+        case Op::NewStruct: {
+            double size = 0;
+            if (!numeric(regAtUnchecked(frame, inst.b), size) || size < 0) {
+                return runtimeError("invalid struct size");
+            }
+            ir::ArrayValue instance;
+            instance.isStruct = true;
+            instance.elements.assign(static_cast<std::size_t>(size), ir::kNullHandle);
+            regAtUnchecked(frame, inst.a) = std::move(instance);
+            break;
+        }
+
         case Op::ArrayGet: {
             const Value& container = regAtUnchecked(frame, inst.b);
+            if (const auto* text = std::get_if<std::string>(&container)) {
+                double raw = 0;
+                if (!numeric(regAtUnchecked(frame, inst.c), raw))
+                    return runtimeError("string index must be numeric");
+                regAtUnchecked(frame, inst.a) =
+                    ir::Constant(utf8CharAt(*text, static_cast<std::int64_t>(raw)));
+                break;
+            }
             if (const auto* dict = std::get_if<ir::DictValue>(&container)) {
                 const Value& key = regAtUnchecked(frame, inst.c);
                 if (!dictKeyHashable(key)) return runtimeError("unhashable dictionary key");
@@ -1626,11 +1734,12 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
             }
             double d = 0;
             if (!numeric(regAtUnchecked(frame, inst.c), d)) return runtimeError("slice length must be numeric");
-            ir::ArrayValue sliced = std::get<ir::ArrayValue>(container);
+            const ir::ArrayValue& source = std::get<ir::ArrayValue>(container);
+            ir::ArrayValue sliced;
             std::int64_t keep = static_cast<std::int64_t>(d);
             if (keep < 0) keep = 0;
-            if (keep < static_cast<std::int64_t>(sliced.elements.size()))
-                sliced.elements.resize(static_cast<std::size_t>(keep));
+            const std::size_t limit = std::min(source.elements.size(), static_cast<std::size_t>(keep));
+            for (std::size_t i = 0; i < limit; ++i) sliced.elements.push_back(source.elements[i]);
             regAtUnchecked(frame, inst.a) = std::move(sliced);
             break;
         }
@@ -1785,8 +1894,10 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
             if (!std::holds_alternative<std::string>(path) ||
                 !std::holds_alternative<std::string>(text))
                 return runtimeError("writeFile arguments must be strings");
-            regAtUnchecked(frame, inst.a) = vyxrt_write_file(std::get<std::string>(path).c_str(),
-                                                     std::get<std::string>(text).c_str()) != 0;
+            const std::string& pathText = std::get<std::string>(path);
+            const std::string& data = std::get<std::string>(text);
+            regAtUnchecked(frame, inst.a) =
+                vyxrt_write_file_n(pathText.c_str(), data.data(), data.size()) != 0;
             break;
         }
 
