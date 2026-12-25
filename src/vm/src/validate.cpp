@@ -27,6 +27,7 @@ bool isRegisterOp(Op op) {
     case Op::And:
     case Op::Or:
     case Op::NewArray:
+    case Op::NewStruct:
     case Op::ArrayGet:
     case Op::ArraySet:
     case Op::ArrayLen:
@@ -137,6 +138,22 @@ struct Checker {
                 error = "invalid bytecode in '" + proto.name + "': negative frame size";
                 return false;
             }
+            std::int32_t previousLineIp = -1;
+            for (const LineEntry& entry : proto.lines) {
+                if (entry.ip < 0 || entry.ip >= static_cast<std::int32_t>(proto.code.size())) {
+                    return fail(proto, 0, "line table ip out of range");
+                }
+                if (entry.file < 0 || entry.file >= static_cast<std::int32_t>(module.sourceFiles.size())) {
+                    return fail(proto, 0, "line table file index out of range");
+                }
+                if (entry.line <= 0 || entry.column <= 0) {
+                    return fail(proto, 0, "invalid line table position");
+                }
+                if (entry.ip <= previousLineIp) {
+                    return fail(proto, 0, "line table not sorted");
+                }
+                previousLineIp = entry.ip;
+            }
             for (std::size_t ip = 0; ip < proto.code.size(); ++ip) {
                 const Inst& inst = proto.code[ip];
                 if (!isRegisterOp(inst.op)) return fail(proto, ip, "unknown opcode");
@@ -189,6 +206,7 @@ struct Checker {
                     break;
 
                 case Op::NewArray:
+                case Op::NewStruct:
                     if (!reg(proto, ip, inst.a, "destination")) return false;
                     if (!reg(proto, ip, inst.b, "size")) return false;
                     break;
