@@ -52,13 +52,55 @@ struct Upvalue {
     int typeKind = 0;       /* TypeKind of the captured value (0=Unknown, 1=Nil, 2=Bool, 3=Int, 4=Float, 5=String, ...) */
 };
 
+template <typename T>
+struct SharedVec {
+    std::shared_ptr<std::vector<T>> data = std::make_shared<std::vector<T>>();
+    SharedVec() = default;
+    SharedVec(const SharedVec&) = default;
+    SharedVec& operator=(const SharedVec&) = default;
+    std::vector<T>& get() { return *data; }
+    const std::vector<T>& get() const { return *data; }
+    std::size_t size() const { return data->size(); }
+    bool empty() const { return data->empty(); }
+    void assign(std::size_t count, const T& value) { data->assign(count, value); }
+    void push_back(const T& value) { data->push_back(value); }
+    void reserve(std::size_t count) { data->reserve(count); }
+    void clear() { data->clear(); }
+    T& operator[](std::size_t index) { return (*data)[index]; }
+    const T& operator[](std::size_t index) const { return (*data)[index]; }
+    typename std::vector<T>::iterator begin() { return data->begin(); }
+    typename std::vector<T>::iterator end() { return data->end(); }
+    typename std::vector<T>::const_iterator begin() const { return data->begin(); }
+    typename std::vector<T>::const_iterator end() const { return data->end(); }
+    bool operator==(const SharedVec& other) const { return *data == *other.data; }
+    SharedVec clone() const {
+        SharedVec copy;
+        copy.data = std::make_shared<std::vector<T>>(*data);
+        return copy;
+    }
+};
+
 struct ArrayValue {
-    std::vector<GCHandle> elements;  /* GC handles to element Constants */
+    SharedVec<GCHandle> elements;  /* GC handles to element Constants */
+    bool isStruct = false;
+    ArrayValue() = default;
+    ArrayValue(const ArrayValue& other) : elements(other.elements), isStruct(other.isStruct) {
+        if (isStruct) elements = other.elements.clone();
+    }
+    ArrayValue& operator=(const ArrayValue& other) {
+        if (this != &other) {
+            elements = other.isStruct ? other.elements.clone() : other.elements;
+            isStruct = other.isStruct;
+        }
+        return *this;
+    }
+    ArrayValue(ArrayValue&&) noexcept = default;
+    ArrayValue& operator=(ArrayValue&&) noexcept = default;
     bool operator==(const ArrayValue&) const = default;
 };
 
 struct DictValue {
-    std::vector<std::pair<GCHandle, GCHandle>> entries;  /* (key, value) GC handles */
+    SharedVec<std::pair<GCHandle, GCHandle>> entries;  /* (key, value) GC handles */
     bool operator==(const DictValue&) const = default;
 };
 
@@ -138,7 +180,8 @@ enum class Opcode {
     SetUpvalue,
     CloseUpvalue,
     CallClosure,
-    CallNative
+    CallNative,
+    NewStruct
 };
 
 struct Inst {
@@ -151,6 +194,9 @@ struct Inst {
     std::string name;
     std::string elemType;
     std::vector<int> args;
+    std::string sourceFile;
+    int line = 0;
+    int column = 0;
 };
 
 struct Function {
