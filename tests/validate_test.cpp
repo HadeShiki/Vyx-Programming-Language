@@ -160,6 +160,35 @@ void testRejectsBadArithmeticOperands() {
     assert(!validate(module));
 }
 
+void testLineTableValidation() {
+    vm::BytecodeModule module = validModule();
+    module.sourceFiles.push_back("main.vyx");
+    module.functions[0].lines.push_back(vm::LineEntry{0, 0, 1, 1});
+    module.functions[0].lines.push_back(vm::LineEntry{2, 0, 2, 5});
+    assert(validate(module));
+
+    module = validModule();
+    module.sourceFiles.push_back("main.vyx");
+    module.functions[0].lines.push_back(vm::LineEntry{0, 1, 1, 1});
+    assert(!validate(module));
+
+    module = validModule();
+    module.sourceFiles.push_back("main.vyx");
+    module.functions[0].lines.push_back(vm::LineEntry{0, 0, 0, 1});
+    assert(!validate(module));
+
+    module = validModule();
+    module.sourceFiles.push_back("main.vyx");
+    module.functions[0].lines.push_back(vm::LineEntry{99, 0, 1, 1});
+    assert(!validate(module));
+
+    module = validModule();
+    module.sourceFiles.push_back("main.vyx");
+    module.functions[0].lines.push_back(vm::LineEntry{2, 0, 1, 1});
+    module.functions[0].lines.push_back(vm::LineEntry{2, 0, 2, 1});
+    assert(!validate(module));
+}
+
 }  // namespace
 
 void runValidateTests() {
@@ -176,4 +205,5 @@ void runValidateTests() {
     testRejectsBadCallTarget();
     testRejectsNegativeFieldIndex();
     testRejectsBadArithmeticOperands();
+    testLineTableValidation();
 }
