@@ -2,7 +2,7 @@
   "name": "vyx",
   "displayName": "Vyx",
   "description": "Language support for the Vyx programming language: diagnostics, snippet completion, auto-closing pairs, smart semicolons, hover, symbols, formatting, folding, go-to-definition, rename, signature help, code actions, and debug configuration.",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "publisher": "vyx",
   "icon": "icon/vyx.png",
   "repository": {
