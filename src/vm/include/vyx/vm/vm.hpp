@@ -33,6 +33,8 @@ public:
     Vm(const Vm&) = delete;
     Vm& operator=(const Vm&) = delete;
 
+    void setProgramArgs(std::vector<std::string> args) { programArgs_ = std::move(args); }
+
     bool run(const BytecodeModule& module, std::string& error);
     bool runSession(const BytecodeModule& module,
                     const std::vector<ir::Constant>& initialLocals,
@@ -128,6 +130,7 @@ private:
     std::string currentError_;
     std::optional<int> exitCode_;
     std::unordered_map<std::string, NativeFn> natives_;
+    std::vector<std::string> programArgs_;
     /* Loaded native module handles, freed when the Vm is destroyed. */
     std::vector<void*> loadedModules_;
 
