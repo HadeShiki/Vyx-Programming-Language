@@ -65,7 +65,8 @@ let ir_opcodes =
     "strcharat"; "strsubstr"; "strcontains"; "strindexof"; "strsplit"; "dictnew";
     "dictget"; "dictset"; "dicthas"; "dictlen"; "dictkeys"; "pushhandler";
     "pophandler"; "loaderror"; "exit"; "readfile"; "writefile"; "move"; "ret";
-    "closure"; "getupvalue"; "setupvalue"; "closeupvalue"; "callclosure" ]
+    "closure"; "getupvalue"; "setupvalue"; "closeupvalue"; "callclosure";
+    "callnative"; "newstruct" ]
 
 let vm_opcodes =
   [ 1, "const"; 2, "push"; 3, "load"; 4, "store"; 5, "add"; 6, "sub"; 7, "mul";
@@ -80,14 +81,14 @@ let vm_opcodes =
     50, "pushhandler"; 51, "pophandler"; 52, "loaderror"; 53, "exit";
     54, "readfile"; 55, "writefile"; 60, "closure"; 61, "getupvalue";
     62, "setupvalue"; 63, "closeupvalue"; 64, "callclosure"; 65, "callnative";
-    74, "breakpoint" ]
+    74, "breakpoint"; 75, "newstruct" ]
 
 let opcode_names_header () =
   let quote name = Printf.sprintf "\"%s\"" name in
   let ir_lines =
     List.map (fun name -> "    " ^ quote name ^ ",") ir_opcodes |> String.concat "\n"
   in
-  let vm_count = 75 in
+  let vm_count = 76 in
   let vm_table = Array.make vm_count "?" in
   List.iter (fun (code, name) -> vm_table.(code) <- name) vm_opcodes;
   let vm_lines =
