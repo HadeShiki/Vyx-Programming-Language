@@ -1,0 +1,247 @@
+fn startFunction(ctx: dict, idx) {
+    setD(ctx, "curFn", idx);
+    setD(ctx, "cStart", dictGet(ctx, "nk"));
+    setD(ctx, "codeStart", dictGet(ctx, "nc"));
+    setD(ctx, "ns", 0);
+    setD(ctx, "ms", 0);
+    setD(ctx, "np", 0);
+    setD(ctx, "mr", 0);
+    setD(ctx, "brkN", 0);
+    setD(ctx, "contN", 0);
+    setD(ctx, "sb", 0);
+    return 0;
+}
+
+fn finishFunction(ctx: dict, idx, params, retSlot) {
+    let r = newReg(ctx);
+    if (retSlot >= 0) {
+        emitOp(ctx, 3, r, retSlot, 0);
+    }
+    else {
+        let nilIdx = addConstNil(ctx);
+        emitOp(ctx, 1, r, nilIdx, 0);
+    }
+    emitOp(ctx, 31, r, 0, 0);
+    emitOp(ctx, 32, 0, 0, 0);
+    let fParams = dictGet(ctx, "fParams");
+    fParams[idx] = params;
+    let fLocals = dictGet(ctx, "fLocals");
+    fLocals[idx] = dictGet(ctx, "ms");
+    let mr = dictGet(ctx, "mr");
+    if (mr < 1) { mr = 1; }
+    let fRegs = dictGet(ctx, "fRegs");
+    fRegs[idx] = mr;
+    let fCodeStart = dictGet(ctx, "fCodeStart");
+    fCodeStart[idx] = dictGet(ctx, "codeStart");
+    let fCodeLen = dictGet(ctx, "fCodeLen");
+    fCodeLen[idx] = dictGet(ctx, "nc") - dictGet(ctx, "codeStart");
+    let fConstStart = dictGet(ctx, "fConstStart");
+    fConstStart[idx] = dictGet(ctx, "cStart");
+    let fConstLen = dictGet(ctx, "fConstLen");
+    fConstLen[idx] = dictGet(ctx, "nk") - dictGet(ctx, "cStart");
+    return 0;
+}
+
+fn compileFunctionAt(ctx: dict, idx) {
+    let fnTok = dictGet(ctx, "fnTok");
+    setD(ctx, "pos", fnTok[idx]);
+    expect(ctx, "fn");
+    if (tkAt(ctx) == "id") { advance(ctx); }
+    if (tkAt(ctx) == "<") {
+        while (tkAt(ctx) != ">" && tkAt(ctx) != "eof") { advance(ctx); }
+        if (tkAt(ctx) == ">") { advance(ctx); }
+    }
+    startFunction(ctx, idx);
+    expect(ctx, "(");
+    let params = 0;
+    while (tkAt(ctx) != ")" && tkAt(ctx) != "eof") {
+        let pname = tsAt(ctx);
+        advance(ctx);
+        let ptype = "";
+        if (tkAt(ctx) == ":") {
+            advance(ctx);
+            ptype = parseTypeName(ctx);
+        }
+        let pslot = declareLocal(ctx, pname);
+        setLocalType(ctx, pslot, ptype);
+        params += 1;
+        if (tkAt(ctx) == ",") { advance(ctx); }
+    }
+    expect(ctx, ")");
+    let retAnn = "";
+    if (tkAt(ctx) == ":") {
+        advance(ctx);
+        retAnn = parseTypeName(ctx);
+        let fRet = dictGet(ctx, "fRet");
+        fRet[idx] = retAnn;
+    }
+    let retSlot = declareLocal(ctx, "$ret");
+    let base = dictGet(ctx, "np");
+    let zreg = newReg(ctx);
+    let zidx = addConstNil(ctx);
+    emitOp(ctx, 1, zreg, zidx, 0);
+    emitOp(ctx, 4, zreg, retSlot, 0);
+    regReset(ctx, base);
+    expect(ctx, "{");
+    let mark = dictGet(ctx, "ns");
+    let oldSb = dictGet(ctx, "sb");
+    setD(ctx, "sb", mark);
+    while (tkAt(ctx) != "}" && tkAt(ctx) != "eof") {
+        if (isExprStatement(ctx)) {
+            let ebase = dictGet(ctx, "np");
+            let r = compileExpr(ctx);
+            emitOp(ctx, 4, r, retSlot, 0);
+            if (tkAt(ctx) == ";") { advance(ctx); }
+            regReset(ctx, ebase);
+        }
+        else {
+            compileStatement(ctx);
+        }
+    }
+    expect(ctx, "}");
+    setD(ctx, "ns", mark);
+    setD(ctx, "sb", oldSb);
+    finishFunction(ctx, idx, params, retSlot);
+    return 0;
+}
+
+fn loadModuleInto(ctx: dict, path) {
+    let visited = dictGet(ctx, "visited");
+    if (dictHas(visited, path)) { return 0; }
+    setD(visited, path, 1);
+    if (!fs_exists(path)) { fail(ctx, "cannot read " + path); }
+    let prevNt = dictGet(ctx, "nt");
+    let start = prevNt;
+    let isRoot = 0;
+    if (prevNt == 0) { isRoot = 1; }
+    let src = fs_read_file(path);
+    let mn = dictGet(ctx, "mn");
+    let mName = dictGet(ctx, "mName");
+    let mSrc = dictGet(ctx, "mSrc");
+    mName[mn] = path;
+    mSrc[mn] = src;
+    setD(ctx, "curMod", mn);
+    setD(ctx, "mn", mn + 1);
+    setD(ctx, "src", src);
+    lex(ctx);
+    let end = dictGet(ctx, "nt") - 1;
+    fillTokenLines(ctx, start, end);
+    if (isRoot == 1) {
+        setD(ctx, "rootStart", start);
+        setD(ctx, "rootEnd", end);
+    }
+    let tk = dictGet(ctx, "tk");
+    let ts = dictGet(ctx, "ts");
+    let baseDir = dirOf(path);
+    let imports = newArray(256);
+    let importTok = newArray(256);
+    let inN = 0;
+    let i = start;
+    let depth = 0;
+    while (i < end) {
+        let k = tk[i];
+        if (k == "{") { depth += 1; }
+        else {
+            if (k == "}") { depth -= 1; }
+            else {
+                if (depth == 0 && k == "import") {
+                    if (i + 1 < end && tk[i + 1] == "str") {
+                        imports[inN] = ts[i + 1];
+                        importTok[inN] = i;
+                        inN += 1;
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    let j = 0;
+    while (j < inN) {
+        let rel = imports[j];
+        let full = baseDir + rel;
+        if (!fs_exists(full)) { full = rel; }
+        if (!fs_exists(full)) {
+            setD(ctx, "pos", importTok[j]);
+            fail(ctx, "cannot read module '" + rel + "'");
+        }
+        loadModuleInto(ctx, full);
+        j += 1;
+    }
+    return 0;
+}
+
+fn prepareModules(ctx: dict, rootPath) {
+    let visited = dict();
+    setD(ctx, "visited", visited);
+    setD(ctx, "rootStart", 0);
+    setD(ctx, "rootEnd", 0);
+    loadModuleInto(ctx, rootPath);
+    return 0;
+}
+
+fn compileProgram(ctx: dict) {
+    let origN = dictGet(ctx, "origN");
+    let hasMain = dictGet(ctx, "hasMain");
+    if (hasMain == 0) {
+        let idx = dictGet(ctx, "nf");
+        let fName = dictGet(ctx, "fName");
+        fName[idx] = "main";
+        let fUvLen = dictGet(ctx, "fUvLen");
+        let parFn = dictGet(ctx, "parFn");
+        let fRet = dictGet(ctx, "fRet");
+        fUvLen[idx] = 0;
+        parFn[idx] = -1;
+        fRet[idx] = "";
+        setD(ctx, "nf", idx + 1);
+        setD(ctx, "specStart", idx + 1);
+        setD(ctx, "mainIdx", idx);
+        startFunction(ctx, idx);
+        let rootStart = dictGet(ctx, "rootStart");
+        let rootEnd = dictGet(ctx, "rootEnd");
+        setD(ctx, "pos", rootStart);
+        let nextFn = 0;
+        let fnTok = dictGet(ctx, "fnTok");
+        while (dictGet(ctx, "pos") < rootEnd) {
+            if (nextFn < origN && dictGet(ctx, "pos") == fnTok[nextFn]) {
+                skipFunction(ctx);
+                nextFn += 1;
+            }
+            else {
+                if (tkAt(ctx) == "import") {
+                    advance(ctx);
+                    if (tkAt(ctx) == "str") { advance(ctx); }
+                    if (tkAt(ctx) == ";") { advance(ctx); }
+                }
+                else {
+                    if (tkAt(ctx) == "struct" || tkAt(ctx) == "enum") { skipDecl(ctx); }
+                    else { compileStatement(ctx); }
+                }
+            }
+        }
+        finishFunction(ctx, idx, 0, -1);
+    }
+    let fIsGeneric = dictGet(ctx, "fIsGeneric");
+    let i = 0;
+    while (i < origN) {
+        setD(ctx, "curBindStart", 0);
+        setD(ctx, "curBindLen", 0);
+        if (fIsGeneric[i] == 1) { compileGenericStub(ctx, i); }
+        else { compileFunctionAt(ctx, i); }
+        i += 1;
+    }
+    let ci = dictGet(ctx, "closureStart");
+    let ce = dictGet(ctx, "closureEnd");
+    while (ci < ce) {
+        setD(ctx, "curBindStart", 0);
+        setD(ctx, "curBindLen", 0);
+        compileFunctionAt(ctx, ci);
+        ci += 1;
+    }
+    let si = dictGet(ctx, "specStart");
+    while (si < dictGet(ctx, "nf")) {
+        let specTpl = dictGet(ctx, "specTpl");
+        if (specTpl[si] > 0) { compileSpecializationAt(ctx, si); }
+        si += 1;
+    }
+    return 0;
+}
