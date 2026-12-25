@@ -1,0 +1,334 @@
+fn withoutLast(s) {
+    let out = "";
+    let i = 0;
+    let n = len(s) - 1;
+    while (i < n) {
+        out += strCharAt(s, i);
+        i += 1;
+    }
+    return out;
+}
+
+fn isOptionalType(t) {
+    let n = len(t);
+    if (n > 0 && strCharAt(t, n - 1) == "?") { return true; }
+    return false;
+}
+
+fn stripOptional(t) {
+    let out = t;
+    while (isOptionalType(out)) { out = withoutLast(out); }
+    return out;
+}
+
+fn baseTypeOf(t) {
+    return stripOptional(t);
+}
+
+fn startsWith(s, p) {
+    let n = len(p);
+    if (len(s) < n) { return false; }
+    let i = 0;
+    while (i < n) {
+        if (strCharAt(s, i) != strCharAt(p, i)) { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+fn isKnownTypeName(ctx: dict, t) {
+    let b = baseTypeOf(t);
+    if (b == "i8" || b == "i16" || b == "i32" || b == "i64") { return true; }
+    if (b == "u8" || b == "u16" || b == "u32" || b == "u64") { return true; }
+    if (b == "int" || b == "isize" || b == "usize") { return true; }
+    if (b == "f32" || b == "f64" || b == "float" || b == "double") { return true; }
+    if (b == "bool" || b == "string" || b == "str") { return true; }
+    if (b == "void" || b == "dict" || b == "auto") { return true; }
+    if (isStructName(ctx, b) || isEnumName(ctx, b)) { return true; }
+    return false;
+}
+
+fn lookupTypeBinding(ctx: dict, t) {
+    let count = dictGet(ctx, "curBindLen");
+    if (count <= 0) { return ""; }
+    let start = dictGet(ctx, "curBindStart");
+    let bindName = dictGet(ctx, "bindName");
+    let bindType = dictGet(ctx, "bindType");
+    let base = baseTypeOf(t);
+    let i = 0;
+    while (i < count) {
+        if (bindName[start + i] == base) {
+            let v = bindType[start + i];
+            if (v == "") { v = "auto"; }
+            if (isOptionalType(t) && !isOptionalType(v)) { v = v + "?"; }
+            return v;
+        }
+        i += 1;
+    }
+    return "";
+}
+
+fn parseTypeName(ctx: dict) {
+    if (tkAt(ctx) != "id") { fail(ctx, "expected a type name"); }
+    let typePos = dictGet(ctx, "pos");
+    let raw = tsAt(ctx);
+    advance(ctx);
+    let optional = 0;
+    while (tkAt(ctx) == "?") { optional = 1; advance(ctx); }
+    let t = raw;
+    if (optional == 1) { t = t + "?"; }
+    let sub = lookupTypeBinding(ctx, t);
+    if (sub != "") { return sub; }
+    if (!isKnownTypeName(ctx, t)) {
+        setD(ctx, "pos", typePos);
+        fail(ctx, "unknown type '" + t + "'");
+    }
+    return t;
+}
+
+fn typeKindOf(ctx: dict, t) {
+    let b = baseTypeOf(t);
+    if (b == "i8" || b == "i16" || b == "i32" || b == "i64") { return "int"; }
+    if (b == "u8" || b == "u16" || b == "u32" || b == "u64") { return "int"; }
+    if (b == "int" || b == "isize" || b == "usize") { return "int"; }
+    if (b == "f32" || b == "f64" || b == "float" || b == "double") { return "float"; }
+    if (b == "bool") { return "bool"; }
+    if (b == "string" || b == "str") { return "string"; }
+    if (b == "void") { return "void"; }
+    if (b == "dict") { return "dict"; }
+    if (b == "nil") { return "nil"; }
+    if (b == "auto" || b == "") { return "auto"; }
+    if (len(b) >= 2 && strCharAt(b, 0) == "[" && strCharAt(b, 1) == "]") { return "array:" + strTail(b, 2); }
+    if (isStructName(ctx, b)) { return "struct:" + b; }
+    if (isEnumName(ctx, b)) { return "enum:" + b; }
+    return "auto";
+}
+
+fn isAssignableCompat(ctx: dict, from, to) {
+    if (from == "" || to == "") { return true; }
+    let fk = typeKindOf(ctx, from);
+    let tk = typeKindOf(ctx, to);
+    if (fk == "auto" || tk == "auto") { return true; }
+    if (isOptionalType(to)) {
+        if (fk == "nil") { return true; }
+        let fbase = baseTypeOf(from);
+        let tbase = baseTypeOf(to);
+        return isAssignableCompat(ctx, fbase, tbase);
+    }
+    if (isOptionalType(from)) { return false; }
+    if (fk == tk) { return true; }
+    if (fk == "int" && tk == "float") { return true; }
+    if (fk == "nil") {
+        if (startsWith(tk, "struct:")) { return true; }
+        if (startsWith(tk, "enum:")) { return true; }
+    }
+    return false;
+}
+
+fn checkAssignCompat(ctx: dict, name, targetType, valueType, posTok) {
+    if (targetType == "" || valueType == "") { return 0; }
+    if (!isAssignableCompat(ctx, valueType, targetType)) {
+        setD(ctx, "pos", posTok);
+        fail(ctx, "cannot assign " + valueType + " to variable '" + name + "' of type " + targetType);
+    }
+    return 0;
+}
+
+fn checkReturnCompat(ctx: dict, fnIdx, valueType, posTok) {
+    let fRet = dictGet(ctx, "fRet");
+    let retType = fRet[fnIdx];
+    if (retType == "" || retType == "void" || retType == "auto") { return 0; }
+    if (!isAssignableCompat(ctx, valueType, retType)) {
+        setD(ctx, "pos", posTok);
+        fail(ctx, "cannot return " + valueType + " as " + retType);
+    }
+    return 0;
+}
+
+fn skipDecl(ctx: dict) {
+    advance(ctx);
+    let depth = 0;
+    let done = 0;
+    while (tkAt(ctx) != "eof" && done == 0) {
+        let k = tkAt(ctx);
+        if (k == "{") { depth += 1; }
+        if (k == "}") { depth -= 1; }
+        advance(ctx);
+        if (k == ";" && depth == 0) { done = 1; }
+    }
+    return 0;
+}
+
+fn scanTypes(ctx: dict) {
+    let tk = dictGet(ctx, "tk");
+    let ts = dictGet(ctx, "ts");
+    let nt = dictGet(ctx, "nt");
+    let stMap = dictGet(ctx, "stMap");
+    let stTypes = dictGet(ctx, "stTypes");
+    let enMap = dictGet(ctx, "enMap");
+    let i = 0;
+    let depth = 0;
+    while (i < nt) {
+        let k = tk[i];
+        if (k == "{") {
+            depth += 1;
+            i += 1;
+        }
+        else {
+            if (k == "}") {
+                depth -= 1;
+                i += 1;
+            }
+            else {
+                if (depth == 0 && k == "struct") {
+                    let declPos = i;
+                    let name = "";
+                    if (i + 1 < nt && tk[i + 1] == "id") { name = ts[i + 1]; }
+                    if (name == "") {
+                        setD(ctx, "pos", declPos);
+                        fail(ctx, "expected struct name after 'struct'");
+                    }
+                    if (dictHas(stMap, name)) {
+                        setD(ctx, "pos", declPos);
+                        fail(ctx, "duplicate struct '" + name + "'");
+                    }
+                    let fields = newArray(64);
+                    let ftypes = newArray(64);
+                    let fc = 0;
+                    let j = i + 2;
+                    if (j < nt && tk[j] == "{") { j += 1; }
+                    while (j < nt && tk[j] != "}") {
+                        if (tk[j] == "id") {
+                            fields[fc] = ts[j];
+                            j += 1;
+                            if (j < nt && tk[j] == ":") {
+                                j += 1;
+                                if (j < nt && tk[j] == "id") {
+                                    ftypes[fc] = ts[j];
+                                    j += 1;
+                                    if (j < nt && tk[j] == "?") {
+                                        ftypes[fc] = ftypes[fc] + "?";
+                                        while (j < nt && tk[j] == "?") { j += 1; }
+                                    }
+                                }
+                                else { ftypes[fc] = ""; }
+                                while (j < nt && tk[j] != "," && tk[j] != "}") { j += 1; }
+                            }
+                            else { ftypes[fc] = ""; }
+                            fc += 1;
+                        }
+                        else { j += 1; }
+                        if (j < nt && tk[j] == ",") { j += 1; }
+                    }
+                    setD(stMap, name, fields);
+                    setD(stTypes, name, ftypes);
+                    i = j + 1;
+                    if (i < nt && tk[i] == ";") { i += 1; }
+                }
+                else {
+                    if (depth == 0 && k == "enum") {
+                        let declPos = i;
+                        let name = "";
+                        if (i + 1 < nt && tk[i + 1] == "id") { name = ts[i + 1]; }
+                        if (name == "") {
+                            setD(ctx, "pos", declPos);
+                            fail(ctx, "expected enum name after 'enum'");
+                        }
+                        if (dictHas(enMap, name)) {
+                            setD(ctx, "pos", declPos);
+                            fail(ctx, "duplicate enum '" + name + "'");
+                        }
+                        let variants = newArray(64);
+                        let vc = 0;
+                        let j = i + 2;
+                        if (j < nt && tk[j] == "{") { j += 1; }
+                        while (j < nt && tk[j] != "}") {
+                            if (tk[j] == "id") {
+                                variants[vc] = ts[j];
+                                vc += 1;
+                            }
+                            j += 1;
+                        }
+                        setD(enMap, name, variants);
+                        i = j + 1;
+                        if (i < nt && tk[i] == ";") { i += 1; }
+                    }
+                    else { i += 1; }
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+fn isStructName(ctx: dict, name) {
+    return dictHas(dictGet(ctx, "stMap"), baseTypeOf(name));
+}
+
+fn isEnumName(ctx: dict, name) {
+    return dictHas(dictGet(ctx, "enMap"), baseTypeOf(name));
+}
+
+fn structFieldIndex(ctx: dict, typeName, fieldName) {
+    let stMap = dictGet(ctx, "stMap");
+    let fields = dictGet(stMap, baseTypeOf(typeName));
+    let i = 0;
+    while (i < len(fields)) {
+        if (fields[i] == fieldName) { return i; }
+        i += 1;
+    }
+    return -1;
+}
+
+fn structFieldType(ctx: dict, typeName, fieldName) {
+    let stMap = dictGet(ctx, "stMap");
+    let base = baseTypeOf(typeName);
+    let fields = dictGet(stMap, base);
+    let stTypes = dictGet(ctx, "stTypes");
+    let types = dictGet(stTypes, base);
+    let i = 0;
+    while (i < len(fields)) {
+        if (fields[i] == fieldName) { return types[i]; }
+        i += 1;
+    }
+    return "";
+}
+
+fn enumVariantIndex(ctx: dict, enumName, variantName) {
+    let enMap = dictGet(ctx, "enMap");
+    let variants = dictGet(enMap, baseTypeOf(enumName));
+    let i = 0;
+    while (i < len(variants)) {
+        if (variants[i] == variantName) { return i; }
+        i += 1;
+    }
+    return -1;
+}
+
+fn localType(ctx: dict, slot) {
+    let lt = dictGet(ctx, "lt");
+    return lt[slot];
+}
+
+fn setLocalType(ctx: dict, slot, t) {
+    let lt = dictGet(ctx, "lt");
+    lt[slot] = t;
+    return 0;
+}
+
+fn strTail(s, start) {
+    let out = "";
+    let i = start;
+    while (i < len(s)) {
+        out += strCharAt(s, i);
+        i += 1;
+    }
+    return out;
+}
+
+fn elemTypeOf(t) {
+    if (len(t) >= 2 && strCharAt(t, 0) == "[" && strCharAt(t, 1) == "]") {
+        return strTail(t, 2);
+    }
+    return "";
+}
