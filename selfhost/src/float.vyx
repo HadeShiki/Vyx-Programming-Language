@@ -1,0 +1,101 @@
+fn pow10(n) {
+    let v = 1;
+    let i = 0;
+    while (i < n) {
+        v = v * 10;
+        i += 1;
+    }
+    return v;
+}
+
+fn pow2(n) {
+    let v = 1;
+    let i = 0;
+    while (i < n) {
+        v = v * 2;
+        i += 1;
+    }
+    return v;
+}
+
+fn floatBits(intPart, fracPart, fracCount) {
+    let bits = newArray(512);
+    let ib = newArray(128);
+    let x = intPart;
+    let L = 0;
+    while (x > 0) {
+        let b = x % 2;
+        ib[L] = b;
+        x = (x - b) / 2;
+        L += 1;
+    }
+    let k = 0;
+    while (k < L) {
+        bits[k] = ib[L - 1 - k];
+        k += 1;
+    }
+    let total = L;
+    let D = pow10(fracCount);
+    let r = fracPart;
+    while (total < 400 && r != 0) {
+        r = r * 2;
+        let b = 0;
+        if (r >= D) {
+            r = r - D;
+            b = 1;
+        }
+        bits[total] = b;
+        total += 1;
+    }
+    while (total < 400) {
+        bits[total] = 0;
+        total += 1;
+    }
+    let start = 0;
+    while (start < total && bits[start] == 0) { start += 1; }
+    if (start >= total) { return 0; }
+    let e = L - start - 1;
+    if (e < -1074) { return 0; }
+    let M = 0;
+    let j = 0;
+    while (j < 53) {
+        M = M * 2 + bits[start + j];
+        j += 1;
+    }
+    let roundBit = bits[start + 53];
+    let sticky = 0;
+    if (r != 0) { sticky = 1; }
+    let sj = start + 54;
+    while (sj < total) {
+        if (bits[sj] == 1) { sticky = 1; }
+        sj += 1;
+    }
+    if (roundBit == 1 && (sticky == 1 || M % 2 == 1)) { M = M + 1; }
+    if (M >= 9007199254740992) {
+        M = M / 2;
+        e = e + 1;
+    }
+    if (e > 1023) { return 9218868437227405312; }
+    if (e >= -1022) {
+        let biased = e + 1023;
+        let frac = M - 4503599627370496;
+        return biased * 4503599627370496 + frac;
+    }
+    let shift = -1022 - e;
+    if (shift > 52) { return 0; }
+    return M / pow2(shift);
+}
+
+fn doubleBytes(bitsVal) {
+    let out = "";
+    let x = bitsVal;
+    let i = 0;
+    while (i < 8) {
+        let rem = x % 256;
+        if (rem < 0) { rem += 256; }
+        out += str_chr(rem);
+        x = (x - rem) / 256;
+        i += 1;
+    }
+    return out;
+}
