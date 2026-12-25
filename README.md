@@ -31,6 +31,17 @@ vyx fmt <file.vyx> [-o <out.vyx>]
 vyx repl
 ```
 
+## Self-hosting compiler
+
+`selfhost/vyxc.vyx` is a Vyx compiler written in Vyx. It compiles `.vyx` source directly to a raw `VYXB` v4 bytecode bundle with a source line table:
+
+```
+vyx run-bundle selfhost/vyxc.vxx <input.vyx> <output.vxx>
+vyx run-bundle <output.vxx>
+```
+
+The compiler is split into modules under `selfhost/src/` (`util`, `lexer`, `token`, `types`, `emit`, `expr`, `stmt`, `program`, `bundle`). Imports in compiled programs are resolved relative to the importing file. `selfhost/vyxc.vxx` is the host-built bootstrap (`vyx build selfhost/vyxc.vyx -o selfhost/vyxc.vxx`). It compiles itself to a byte-identical fixpoint. Diagnostics show `file:line:column` with the source line and a caret. Semantic checks reject undefined functions, wrong argument counts, and duplicate declarations in the same scope. `vyx-tests.exe` also runs a parity report over every `.vyx` file in `examples/` and `tests/`, comparing the host and self-hosted compilers and listing known gaps. `examples/hello.vyx` compiles to a 170-byte `.vxx`. Runtime errors report `file:line:column` from the line table. Supported: functions, closures with captured variables, `try`/`catch`, `let`/`const`, `if`/`else`, `while`, `do-while`, `for`, `for-in` over arrays/strings/dicts, `break`/`continue`, ternary `?:`, arrays, dicts, strings, `struct`/`enum` (default construction, field access/assignment, enum variants), calls, `import`, and the core builtins/natives (`print`, `exit`, `len`, `str*`, `dict*`, `readFile`/`writeFile`, `fs_*`, `arg_count`/`arg_at`).
+
 ## vcpkg
 
 `vcpkg install --x-manifest-root .` installs llvm-core, lld, tomlplusplus, tl-expected, doctest, tsl-robin-map. The core build above works without them; LLVM native linking is optional (`-DVYX_BACKEND_LLVM=ON`).
