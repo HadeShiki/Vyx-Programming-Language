@@ -1,0 +1,189 @@
+fn countParamsAt(ctx: dict, fnStart) {
+    let tk = dictGet(ctx, "tk");
+    let nt = dictGet(ctx, "nt");
+    let i = fnStart + 1;
+    if (i < nt && tk[i] == "id") { i += 1; }
+    if (i < nt && tk[i] == "<") {
+        while (i < nt && tk[i] != ">") { i += 1; }
+        if (i < nt) { i += 1; }
+    }
+    if (i >= nt || tk[i] != "(") { return 0; }
+    let j = i + 1;
+    let depth = 1;
+    let count = 0;
+    let any = 0;
+    while (j < nt && depth > 0) {
+        let k = tk[j];
+        if (k == "(") { depth += 1; }
+        if (k == ")") { depth -= 1; }
+        if (depth == 1) {
+            if (k == ",") { count += 1; }
+            else { any = 1; }
+        }
+        j += 1;
+    }
+    if (any == 0) { return 0; }
+    return count + 1;
+}
+
+fn returnTypeAt(ctx: dict, fnStart) {
+    let tk = dictGet(ctx, "tk");
+    let ts = dictGet(ctx, "ts");
+    let nt = dictGet(ctx, "nt");
+    let i = fnStart + 1;
+    if (i < nt && tk[i] == "id") { i += 1; }
+    if (i < nt && tk[i] == "<") {
+        while (i < nt && tk[i] != ">") { i += 1; }
+        if (i < nt) { i += 1; }
+    }
+    if (i >= nt || tk[i] != "(") { return ""; }
+    let depth = 1;
+    i += 1;
+    while (i < nt && depth > 0) {
+        if (tk[i] == "(") { depth += 1; }
+        if (tk[i] == ")") { depth -= 1; }
+        i += 1;
+    }
+    if (i < nt && tk[i] == ":") {
+        i += 1;
+        if (i < nt && tk[i] == "id") {
+            let name = ts[i];
+            i += 1;
+            let optional = 0;
+            while (i < nt && tk[i] == "?") { optional = 1; i += 1; }
+            if (optional == 1) { return name + "?"; }
+            return name;
+        }
+    }
+    return "";
+}
+
+fn scanFunctions(ctx: dict) {
+    let tk = dictGet(ctx, "tk");
+    let ts = dictGet(ctx, "ts");
+    let nt = dictGet(ctx, "nt");
+    let fName = dictGet(ctx, "fName");
+    let fnTok = dictGet(ctx, "fnTok");
+    let fParams = dictGet(ctx, "fParams");
+    let fRet = dictGet(ctx, "fRet");
+    let fUvLen = dictGet(ctx, "fUvLen");
+    let parFn = dictGet(ctx, "parFn");
+    let i = 0;
+    let depth = 0;
+    let count = 0;
+    let hasMain = 0;
+    let mainIdx = 0;
+    while (i < nt) {
+        let k = tk[i];
+        if (k == "{") { depth += 1; }
+        else {
+            if (k == "}") { depth -= 1; }
+            else {
+                if (depth == 0 && k == "fn") {
+                    if (i + 1 < nt && tk[i + 1] == "id") {
+                        let name = ts[i + 1];
+                        fName[count] = name;
+                        fnTok[count] = i;
+                        fParams[count] = countParamsAt(ctx, i);
+                        fRet[count] = returnTypeAt(ctx, i);
+                        fUvLen[count] = 0;
+                        parFn[count] = -1;
+                        let fIsGeneric = dictGet(ctx, "fIsGeneric");
+                        let gcount = countTypeParamsAt(ctx, i);
+                        fIsGeneric[count] = 0;
+                        if (gcount > 0) { fIsGeneric[count] = 1; }
+                        if (name == "main") {
+                            hasMain = 1;
+                            mainIdx = count;
+                        }
+                        count += 1;
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    setD(ctx, "origN", count);
+    setD(ctx, "nf", count);
+    setD(ctx, "hasMain", hasMain);
+    if (hasMain == 1) { setD(ctx, "mainIdx", mainIdx); }
+    return 0;
+}
+
+fn tkAt(ctx: dict) {
+    let tk = dictGet(ctx, "tk");
+    let p = dictGet(ctx, "pos");
+    return tk[p];
+}
+
+fn tsAt(ctx: dict) {
+    let ts = dictGet(ctx, "ts");
+    let p = dictGet(ctx, "pos");
+    return ts[p];
+}
+
+fn tnAt(ctx: dict) {
+    let tn = dictGet(ctx, "tn");
+    let p = dictGet(ctx, "pos");
+    return tn[p];
+}
+
+fn nextKind(ctx: dict) {
+    let tk = dictGet(ctx, "tk");
+    let p = dictGet(ctx, "pos");
+    return tk[p + 1];
+}
+
+fn advance(ctx: dict) {
+    setD(ctx, "pos", dictGet(ctx, "pos") + 1);
+    return 0;
+}
+
+fn expect(ctx: dict, kind) {
+    if (tkAt(ctx) != kind) {
+        fail(ctx, "expected '" + kind + "' got '" + tkAt(ctx) + "'");
+    }
+    advance(ctx);
+    return 0;
+}
+
+fn skipType(ctx: dict) {
+    if (tkAt(ctx) == "id") { advance(ctx); }
+    if (tkAt(ctx) == "?") { advance(ctx); }
+    return 0;
+}
+
+fn skipFunction(ctx: dict) {
+    expect(ctx, "fn");
+    if (tkAt(ctx) == "id") { advance(ctx); }
+    if (tkAt(ctx) == "<") {
+        while (tkAt(ctx) != ">" && tkAt(ctx) != "eof") { advance(ctx); }
+        if (tkAt(ctx) == ">") { advance(ctx); }
+    }
+    if (tkAt(ctx) == "(") {
+        advance(ctx);
+        let pd = 1;
+        while (pd > 0 && tkAt(ctx) != "eof") {
+            let k = tkAt(ctx);
+            if (k == "(") { pd += 1; }
+            if (k == ")") { pd -= 1; }
+            advance(ctx);
+        }
+    }
+    if (tkAt(ctx) == ":") {
+        advance(ctx);
+        skipType(ctx);
+    }
+    if (tkAt(ctx) == "{") {
+        let depth = 0;
+        let done = 0;
+        while (done == 0 && tkAt(ctx) != "eof") {
+            let k = tkAt(ctx);
+            if (k == "{") { depth += 1; }
+            if (k == "}") { depth -= 1; }
+            advance(ctx);
+            if (depth == 0) { done = 1; }
+        }
+    }
+    return 0;
+}
