@@ -1,6 +1,7 @@
 #pragma once
 
 #include <setjmp.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define VYX_NIL_INT (-9223372036854775807LL - 1LL)
@@ -35,6 +36,7 @@ void vyxrt_exit(long long code);
 
 char* vyxrt_read_file(const char* path);
 int vyxrt_write_file(const char* path, const char* text);
+int vyxrt_write_file_n(const char* path, const char* data, size_t length);
 
 typedef struct VyxHandler {
     jmp_buf buf;
