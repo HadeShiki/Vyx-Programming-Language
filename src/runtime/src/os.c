@@ -52,14 +52,18 @@ char* vyxrt_read_file(const char* path) {
     return buffer;
 }
 
-int vyxrt_write_file(const char* path, const char* text) {
-    if (!path || !text) return 0;
+int vyxrt_write_file_n(const char* path, const char* data, size_t length) {
+    if (!path || !data) return 0;
     FILE* file = fopen(path, "wb");
     if (!file) return 0;
-    size_t length = strlen(text);
-    int ok = fwrite(text, 1, length, file) == length;
+    int ok = fwrite(data, 1, length, file) == length;
     if (fclose(file) != 0) ok = 0;
     return ok;
+}
+
+int vyxrt_write_file(const char* path, const char* text) {
+    if (!path || !text) return 0;
+    return vyxrt_write_file_n(path, text, strlen(text));
 }
 
 static VyxHandler* vyxrt_top_handler = NULL;
