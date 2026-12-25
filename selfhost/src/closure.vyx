@@ -1,0 +1,176 @@
+fn upvalueIndexIn(ctx: dict, fnIdx, name) {
+    let fUvStart = dictGet(ctx, "fUvStart");
+    let fUvLen = dictGet(ctx, "fUvLen");
+    let uvName = dictGet(ctx, "uvName");
+    let start = fUvStart[fnIdx];
+    let len = fUvLen[fnIdx];
+    let i = 0;
+    while (i < len) {
+        if (uvName[start + i] == name) { return i; }
+        i += 1;
+    }
+    return -1;
+}
+
+fn lookupUpvalue(ctx: dict, name) {
+    let fnIdx = dictGet(ctx, "curFn");
+    return upvalueIndexIn(ctx, fnIdx, name);
+}
+
+fn upvalueTypeAt(ctx: dict, fnIdx, idx) {
+    let fUvStart = dictGet(ctx, "fUvStart");
+    let uvType = dictGet(ctx, "uvType");
+    return uvType[fUvStart[fnIdx] + idx];
+}
+
+fn upvalueType(ctx: dict, idx) {
+    return upvalueTypeAt(ctx, dictGet(ctx, "curFn"), idx);
+}
+
+fn upvalueName(ctx: dict, idx) {
+    let fnIdx = dictGet(ctx, "curFn");
+    let fUvStart = dictGet(ctx, "fUvStart");
+    let uvName = dictGet(ctx, "uvName");
+    return uvName[fUvStart[fnIdx] + idx];
+}
+
+fn addUpvalue(ctx: dict, fnIdx, name, isLocal, regOrSlot, typeName) {
+    let existing = upvalueIndexIn(ctx, fnIdx, name);
+    if (existing >= 0) { return existing; }
+    let fUvStart = dictGet(ctx, "fUvStart");
+    let fUvLen = dictGet(ctx, "fUvLen");
+    let uvName = dictGet(ctx, "uvName");
+    let uvLocal = dictGet(ctx, "uvLocal");
+    let uvSlot = dictGet(ctx, "uvSlot");
+    let uvType = dictGet(ctx, "uvType");
+    let idx = fUvLen[fnIdx];
+    let pos = dictGet(ctx, "uvN");
+    if (idx == 0) { fUvStart[fnIdx] = pos; }
+    uvName[pos] = name;
+    if (isLocal == 1) { uvLocal[pos] = 1; }
+    else { uvLocal[pos] = 0; }
+    uvSlot[pos] = regOrSlot;
+    uvType[pos] = typeName;
+    setD(ctx, "uvN", pos + 1);
+    fUvLen[fnIdx] = idx + 1;
+    return idx;
+}
+
+fn recordClosure(ctx: dict, fnIdx) {
+    let parFn = dictGet(ctx, "parFn");
+    let cur = dictGet(ctx, "curFn");
+    parFn[fnIdx] = cur;
+    let pLocStart = dictGet(ctx, "pLocStart");
+    let pLocLen = dictGet(ctx, "pLocLen");
+    let pLocName = dictGet(ctx, "pLocName");
+    let pLocSlot = dictGet(ctx, "pLocSlot");
+    let pLocType = dictGet(ctx, "pLocType");
+    let start = dictGet(ctx, "pLocN");
+    let ns = dictGet(ctx, "ns");
+    let ln = dictGet(ctx, "ln");
+    let lt = dictGet(ctx, "lt");
+    let i = 0;
+    while (i < ns) {
+        pLocName[start + i] = ln[i];
+        pLocSlot[start + i] = i;
+        pLocType[start + i] = lt[i];
+        i += 1;
+    }
+    pLocStart[fnIdx] = start;
+    pLocLen[fnIdx] = ns;
+    setD(ctx, "pLocN", start + ns);
+    return 0;
+}
+
+fn ensureCapture(ctx: dict, fnIdx, name) {
+    let existing = upvalueIndexIn(ctx, fnIdx, name);
+    if (existing >= 0) {
+        setD(ctx, "capType", upvalueTypeAt(ctx, fnIdx, existing));
+        return existing;
+    }
+    let parFn = dictGet(ctx, "parFn");
+    let parent = parFn[fnIdx];
+    if (parent < 0) { return -1; }
+    let pLocStart = dictGet(ctx, "pLocStart");
+    let pLocLen = dictGet(ctx, "pLocLen");
+    let pLocName = dictGet(ctx, "pLocName");
+    let pLocSlot = dictGet(ctx, "pLocSlot");
+    let pLocType = dictGet(ctx, "pLocType");
+    let start = pLocStart[fnIdx];
+    let count = pLocLen[fnIdx];
+    let i = count - 1;
+    while (i >= 0) {
+        if (pLocName[start + i] == name) {
+            let t = pLocType[start + i];
+            let idx = addUpvalue(ctx, fnIdx, name, 1, pLocSlot[start + i], t);
+            setD(ctx, "capType", t);
+            return idx;
+        }
+        i -= 1;
+    }
+    let outerIdx = ensureCapture(ctx, parent, name);
+    if (outerIdx < 0) { return -1; }
+    let t = dictGet(ctx, "capType");
+    let idx2 = addUpvalue(ctx, fnIdx, name, 0, outerIdx, t);
+    setD(ctx, "capType", t);
+    return idx2;
+}
+
+fn captureVariable(ctx: dict, name) {
+    let fnIdx = dictGet(ctx, "curFn");
+    return ensureCapture(ctx, fnIdx, name);
+}
+
+fn fnExprAt(ctx: dict, tokPos) {
+    let exTok = dictGet(ctx, "exTok");
+    let exIdx = dictGet(ctx, "exIdx");
+    let count = dictGet(ctx, "exCount");
+    let i = 0;
+    while (i < count) {
+        if (exTok[i] == tokPos) { return exIdx[i]; }
+        i += 1;
+    }
+    return -1;
+}
+
+fn scanFunctionExprs(ctx: dict) {
+    let tk = dictGet(ctx, "tk");
+    let nt = dictGet(ctx, "nt");
+    let fName = dictGet(ctx, "fName");
+    let fnTok = dictGet(ctx, "fnTok");
+    let fParams = dictGet(ctx, "fParams");
+    let fRet = dictGet(ctx, "fRet");
+    let fUvLen = dictGet(ctx, "fUvLen");
+    let parFn = dictGet(ctx, "parFn");
+    let exTok = dictGet(ctx, "exTok");
+    let exIdx = dictGet(ctx, "exIdx");
+    let nf = dictGet(ctx, "nf");
+    let i = 0;
+    let exCount = 0;
+    while (i < nt) {
+        if (tk[i] == "fn" && i + 1 < nt && tk[i + 1] == "(") {
+            let idx = nf;
+            nf += 1;
+            fName[idx] = "$closure_" + intStr(idx);
+            fnTok[idx] = i;
+            fParams[idx] = countParamsAt(ctx, i);
+            fRet[idx] = returnTypeAt(ctx, i);
+            fUvLen[idx] = 0;
+            parFn[idx] = -1;
+            let fIsGeneric = dictGet(ctx, "fIsGeneric");
+            fIsGeneric[idx] = 0;
+            let specTpl = dictGet(ctx, "specTpl");
+            specTpl[idx] = 0;
+            exTok[exCount] = i;
+            exIdx[exCount] = idx;
+            exCount += 1;
+        }
+        i += 1;
+    }
+    setD(ctx, "nf", nf);
+    setD(ctx, "exCount", exCount);
+    setD(ctx, "closureStart", dictGet(ctx, "origN"));
+    setD(ctx, "closureEnd", nf);
+    setD(ctx, "specStart", nf);
+    return 0;
+}
