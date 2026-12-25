@@ -93,6 +93,7 @@ let opcodes =
     make "closeupvalue";
     make ~writes_dst:true ~src1:true ~args:true "callclosure";
     make ~writes_dst:true ~args:true "callnative";
+    make ~pure:true ~src1:true "newstruct";
   ]
 
 let bool_text value = if value then "true" else "false"
