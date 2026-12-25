@@ -1,0 +1,335 @@
+fn initCtx(): dict {
+    let ctx = dict();
+    setD(ctx, "src", "");
+    setD(ctx, "out", "");
+    setD(ctx, "tk", newArray(32768));
+    setD(ctx, "tn", newArray(32768));
+    setD(ctx, "ts", newArray(32768));
+    setD(ctx, "nt", 0);
+    setD(ctx, "pos", 0);
+    setD(ctx, "fName", newArray(1024));
+    setD(ctx, "fnTok", newArray(1024));
+    setD(ctx, "fParams", newArray(1024));
+    setD(ctx, "fLocals", newArray(1024));
+    setD(ctx, "fRegs", newArray(1024));
+    setD(ctx, "fCodeStart", newArray(1024));
+    setD(ctx, "fCodeLen", newArray(1024));
+    setD(ctx, "fConstStart", newArray(1024));
+    setD(ctx, "fConstLen", newArray(1024));
+    setD(ctx, "nf", 0);
+    setD(ctx, "origN", 0);
+    setD(ctx, "hasMain", 0);
+    setD(ctx, "mainIdx", 0);
+    setD(ctx, "co", newArray(65536));
+    setD(ctx, "ca", newArray(65536));
+    setD(ctx, "cb", newArray(65536));
+    setD(ctx, "cc", newArray(65536));
+    setD(ctx, "ifile", newArray(65536));
+    setD(ctx, "iline", newArray(65536));
+    setD(ctx, "icol", newArray(65536));
+    setD(ctx, "nc", 0);
+    setD(ctx, "ck", newArray(4096));
+    setD(ctx, "cn", newArray(4096));
+    setD(ctx, "cs", newArray(4096));
+    setD(ctx, "nk", 0);
+    setD(ctx, "ln", newArray(1024));
+    setD(ctx, "brk", newArray(256));
+    setD(ctx, "cont", newArray(256));
+    setD(ctx, "brkN", 0);
+    setD(ctx, "contN", 0);
+    setD(ctx, "tp", newArray(32768));
+    setD(ctx, "tf", newArray(32768));
+    setD(ctx, "tl", newArray(32768));
+    setD(ctx, "tc", newArray(32768));
+    setD(ctx, "stMap", dict());
+    setD(ctx, "stTypes", dict());
+    setD(ctx, "enMap", dict());
+    setD(ctx, "lt", newArray(1024));
+    setD(ctx, "et", "");
+    setD(ctx, "fRet", newArray(1024));
+    setD(ctx, "fIsGeneric", newArray(1024));
+    setD(ctx, "specTpl", newArray(1024));
+    setD(ctx, "bindStart", newArray(1024));
+    setD(ctx, "bindLen", newArray(1024));
+    setD(ctx, "bindName", newArray(8192));
+    setD(ctx, "bindType", newArray(8192));
+    setD(ctx, "bindN", 0);
+    setD(ctx, "curBindStart", 0);
+    setD(ctx, "curBindLen", 0);
+    setD(ctx, "specStart", 0);
+    setD(ctx, "fUvStart", newArray(1024));
+    setD(ctx, "fUvLen", newArray(1024));
+    setD(ctx, "parFn", newArray(1024));
+    setD(ctx, "pLocStart", newArray(1024));
+    setD(ctx, "pLocLen", newArray(1024));
+    setD(ctx, "pLocName", newArray(65536));
+    setD(ctx, "pLocSlot", newArray(65536));
+    setD(ctx, "pLocType", newArray(65536));
+    setD(ctx, "pLocN", 0);
+    setD(ctx, "uvName", newArray(8192));
+    setD(ctx, "uvLocal", newArray(8192));
+    setD(ctx, "uvSlot", newArray(8192));
+    setD(ctx, "uvType", newArray(8192));
+    setD(ctx, "uvN", 0);
+    setD(ctx, "exTok", newArray(1024));
+    setD(ctx, "exIdx", newArray(1024));
+    setD(ctx, "exCount", 0);
+    setD(ctx, "closureStart", 0);
+    setD(ctx, "closureEnd", 0);
+    setD(ctx, "capType", "");
+    setD(ctx, "mName", newArray(256));
+    setD(ctx, "mSrc", newArray(256));
+    setD(ctx, "mn", 0);
+    setD(ctx, "curMod", 0);
+    setD(ctx, "sb", 0);
+    return ctx;
+}
+
+fn declareLocal(ctx: dict, name) {
+    let ns = dictGet(ctx, "ns");
+    let ln = dictGet(ctx, "ln");
+    let lt = dictGet(ctx, "lt");
+    ln[ns] = name;
+    lt[ns] = "";
+    setD(ctx, "ns", ns + 1);
+    if (ns + 1 > dictGet(ctx, "ms")) { setD(ctx, "ms", ns + 1); }
+    return ns;
+}
+
+fn lookupLocal(ctx: dict, name) {
+    let ns = dictGet(ctx, "ns");
+    let ln = dictGet(ctx, "ln");
+    let i = ns - 1;
+    while (i >= 0) {
+        if (ln[i] == name) { return i; }
+        i -= 1;
+    }
+    return -1;
+}
+
+fn findLocalFrom(ctx: dict, name, from) {
+    let ln = dictGet(ctx, "ln");
+    let i = dictGet(ctx, "ns") - 1;
+    while (i >= from) {
+        if (ln[i] == name) { return i; }
+        i -= 1;
+    }
+    return -1;
+}
+
+fn findFn(ctx: dict, name) {
+    let nf = dictGet(ctx, "nf");
+    let fName = dictGet(ctx, "fName");
+    let i = 0;
+    while (i < nf) {
+        if (fName[i] == name) { return i; }
+        i += 1;
+    }
+    return -1;
+}
+
+fn emitOp(ctx: dict, op, a, b, c) {
+    let nc = dictGet(ctx, "nc");
+    let co = dictGet(ctx, "co");
+    let ca = dictGet(ctx, "ca");
+    let cb = dictGet(ctx, "cb");
+    let cc = dictGet(ctx, "cc");
+    let ifile = dictGet(ctx, "ifile");
+    let iline = dictGet(ctx, "iline");
+    let icol = dictGet(ctx, "icol");
+    let p = dictGet(ctx, "pos") - 1;
+    if (p < 0) { p = 0; }
+    let nt = dictGet(ctx, "nt");
+    if (p >= nt) { p = nt - 1; }
+    let tf = dictGet(ctx, "tf");
+    let tl = dictGet(ctx, "tl");
+    let tc = dictGet(ctx, "tc");
+    co[nc] = op;
+    ca[nc] = a;
+    cb[nc] = b;
+    cc[nc] = c;
+    ifile[nc] = tf[p];
+    iline[nc] = tl[p];
+    icol[nc] = tc[p];
+    setD(ctx, "nc", nc + 1);
+    return nc;
+}
+
+fn patchA(ctx: dict, idx, target) {
+    let ca = dictGet(ctx, "ca");
+    ca[idx] = target - dictGet(ctx, "codeStart");
+    return 0;
+}
+
+fn patchB(ctx: dict, idx, target) {
+    let cb = dictGet(ctx, "cb");
+    cb[idx] = target - dictGet(ctx, "codeStart");
+    return 0;
+}
+
+fn addConstInt(ctx: dict, v) {
+    let nk = dictGet(ctx, "nk");
+    let start = dictGet(ctx, "cStart");
+    let ck = dictGet(ctx, "ck");
+    let cn = dictGet(ctx, "cn");
+    let i = start;
+    while (i < nk) {
+        if (ck[i] == 2 && cn[i] == v) { return i - start; }
+        i += 1;
+    }
+    ck[nk] = 2;
+    cn[nk] = v;
+    setD(ctx, "nk", nk + 1);
+    return nk - start;
+}
+
+fn addConstFloat(ctx: dict, v) {
+    let nk = dictGet(ctx, "nk");
+    let start = dictGet(ctx, "cStart");
+    let ck = dictGet(ctx, "ck");
+    let cn = dictGet(ctx, "cn");
+    let i = start;
+    while (i < nk) {
+        if (ck[i] == 3 && cn[i] == v) { return i - start; }
+        i += 1;
+    }
+    ck[nk] = 3;
+    cn[nk] = v;
+    setD(ctx, "nk", nk + 1);
+    return nk - start;
+}
+
+fn addConstBool(ctx: dict, v) {
+    let nk = dictGet(ctx, "nk");
+    let start = dictGet(ctx, "cStart");
+    let ck = dictGet(ctx, "ck");
+    let cn = dictGet(ctx, "cn");
+    let i = start;
+    while (i < nk) {
+        if (ck[i] == 1 && cn[i] == v) { return i - start; }
+        i += 1;
+    }
+    ck[nk] = 1;
+    cn[nk] = v;
+    setD(ctx, "nk", nk + 1);
+    return nk - start;
+}
+
+fn addConstNil(ctx: dict) {
+    let nk = dictGet(ctx, "nk");
+    let start = dictGet(ctx, "cStart");
+    let ck = dictGet(ctx, "ck");
+    let i = start;
+    while (i < nk) {
+        if (ck[i] == 0) { return i - start; }
+        i += 1;
+    }
+    ck[nk] = 0;
+    setD(ctx, "nk", nk + 1);
+    return nk - start;
+}
+
+fn addConstStr(ctx: dict, v) {
+    let nk = dictGet(ctx, "nk");
+    let start = dictGet(ctx, "cStart");
+    let ck = dictGet(ctx, "ck");
+    let cs = dictGet(ctx, "cs");
+    let i = start;
+    while (i < nk) {
+        if (ck[i] == 4 && cs[i] == v) { return i - start; }
+        i += 1;
+    }
+    ck[nk] = 4;
+    cs[nk] = v;
+    setD(ctx, "nk", nk + 1);
+    return nk - start;
+}
+
+fn newReg(ctx: dict) {
+    let r = dictGet(ctx, "np");
+    setD(ctx, "np", r + 1);
+    if (r + 1 > dictGet(ctx, "mr")) { setD(ctx, "mr", r + 1); }
+    return r;
+}
+
+fn regReset(ctx: dict, r) {
+    setD(ctx, "np", r);
+    return 0;
+}
+
+fn isAssignOp(k) {
+    return k == "=" || k == "+=" || k == "-=" || k == "*=" || k == "/=" || k == "%=";
+}
+
+fn opCodeFor(op) {
+    if (op == "+=") { return 5; }
+    if (op == "-=") { return 6; }
+    if (op == "*=") { return 7; }
+    if (op == "/=") { return 8; }
+    return 9;
+}
+
+fn isIndexAssign(ctx: dict) {
+    let tk = dictGet(ctx, "tk");
+    let nt = dictGet(ctx, "nt");
+    let i = dictGet(ctx, "pos") + 1;
+    if (i >= nt || tk[i] != "[") { return false; }
+    let depth = 0;
+    while (i < nt) {
+        let k = tk[i];
+        if (k == "[") { depth += 1; }
+        else {
+            if (k == "]") {
+                depth -= 1;
+                if (depth == 0) {
+                    let j = i + 1;
+                    if (j < nt) {
+                        if (isAssignOp(tk[j])) { return true; }
+                        if (tk[j] != "[") { return false; }
+                    }
+                    else { return false; }
+                }
+            }
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn arrayElemCount(ctx: dict) {
+    let tk = dictGet(ctx, "tk");
+    let nt = dictGet(ctx, "nt");
+    let i = dictGet(ctx, "pos") + 1;
+    let depth = 0;
+    let count = 0;
+    let any = 0;
+    while (i < nt) {
+        let k = tk[i];
+        if (k == "]") {
+            if (depth == 0) { break; }
+            depth -= 1;
+        }
+        else {
+            if (k == ")" || k == "}") {
+                if (depth > 0) { depth -= 1; }
+            }
+            else {
+                if (k == "[" || k == "(" || k == "{") {
+                    if (depth == 0) { any = 1; }
+                    depth += 1;
+                }
+                else {
+                    if (k == ",") {
+                        if (depth == 0) { count += 1; }
+                    }
+                    else {
+                        if (depth == 0) { any = 1; }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    if (any == 0) { return 0; }
+    return count + 1;
+}
