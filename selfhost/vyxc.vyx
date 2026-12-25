@@ -1,0 +1,31 @@
+import "src/util.vyx";
+import "src/float.vyx";
+import "src/lexer.vyx";
+import "src/token.vyx";
+import "src/closure.vyx";
+import "src/types.vyx";
+import "src/generics.vyx";
+import "src/emit.vyx";
+import "src/expr.vyx";
+import "src/stmt.vyx";
+import "src/program.vyx";
+import "src/bundle.vyx";
+
+if (arg_count() < 2) {
+    print("usage: vyxc <input.vyx> <output.vxx>");
+    exit(1);
+}
+let inputPath = arg_at(0);
+let outputPath = arg_at(1);
+if (!fs_exists(inputPath)) {
+    print("error: " + inputPath + ": cannot read file");
+    exit(1);
+}
+let ctx = initCtx();
+prepareModules(ctx, inputPath);
+scanFunctions(ctx);
+scanFunctionExprs(ctx);
+scanTypes(ctx);
+compileProgram(ctx);
+writeBundle(ctx, outputPath);
+print("wrote " + outputPath);
