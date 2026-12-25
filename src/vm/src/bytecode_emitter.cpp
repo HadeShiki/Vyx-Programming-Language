@@ -34,7 +34,7 @@ int regCount(const ir::Function& fn) {
     return maxReg + 1;
 }
 
-vm::Proto emitFunction(const ir::Function& fn) {
+vm::Proto emitFunction(const ir::Function& fn, std::vector<std::string>* sourceFiles) {
     vm::Proto proto;
     proto.name = fn.name;
     proto.paramCount = fn.paramCount;
@@ -59,9 +59,39 @@ vm::Proto emitFunction(const ir::Function& fn) {
         return index;
     };
 
+    int currentFile = -1;
+    int currentLine = 0;
+    int currentColumn = 0;
+    int lastFile = -1;
+    int lastLine = -1;
+    int lastColumn = -1;
+
+    auto fileIndex = [&](const std::string& name) {
+        if (!sourceFiles || name.empty()) return -1;
+        for (std::size_t i = 0; i < sourceFiles->size(); ++i) {
+            if ((*sourceFiles)[i] == name) return static_cast<int>(i);
+        }
+        sourceFiles->push_back(name);
+        return static_cast<int>(sourceFiles->size()) - 1;
+    };
+
+    auto setLocation = [&](const ir::Inst& inst) {
+        currentFile = fileIndex(inst.sourceFile);
+        currentLine = currentFile >= 0 ? inst.line : 0;
+        currentColumn = currentFile >= 0 ? inst.column : 0;
+    };
+
     auto emit = [&](vm::Op op, std::int32_t a = 0, std::int32_t b = 0, std::int32_t c = 0) {
+        int at = static_cast<int>(proto.code.size());
         proto.code.push_back(vm::Inst{op, a, b, c});
-        return static_cast<int>(proto.code.size()) - 1;
+        if (currentLine > 0 && currentFile >= 0 &&
+            (currentFile != lastFile || currentLine != lastLine || currentColumn != lastColumn)) {
+            proto.lines.push_back(vm::LineEntry{at, currentFile, currentLine, currentColumn});
+            lastFile = currentFile;
+            lastLine = currentLine;
+            lastColumn = currentColumn;
+        }
+        return at;
     };
 
     std::vector<int> irToByte(fn.code.size() + 1, 0);
@@ -70,6 +100,7 @@ vm::Proto emitFunction(const ir::Function& fn) {
 
     for (std::size_t i = 0; i < fn.code.size(); ++i) {
         const ir::Inst& inst = fn.code[i];
+        setLocation(inst);
         irToByte[i] = static_cast<int>(proto.code.size());
         switch (inst.opcode) {
         case ir::Opcode::Constant: emit(vm::Op::PushConst, inst.dst, addConstant(inst.constant)); break;
@@ -91,6 +122,7 @@ vm::Proto emitFunction(const ir::Function& fn) {
         case ir::Opcode::And: emit(vm::Op::And, inst.dst, inst.src1, inst.src2); break;
         case ir::Opcode::Or: emit(vm::Op::Or, inst.dst, inst.src1, inst.src2); break;
         case ir::Opcode::NewArray: emit(vm::Op::NewArray, inst.dst, inst.src1); break;
+        case ir::Opcode::NewStruct: emit(vm::Op::NewStruct, inst.dst, inst.src1); break;
         case ir::Opcode::ArrayGet: emit(vm::Op::ArrayGet, inst.dst, inst.src1, inst.src2); break;
         case ir::Opcode::ArraySet: emit(vm::Op::ArraySet, inst.src1, inst.src2, inst.dst); break;
         case ir::Opcode::ArrayLen: emit(vm::Op::ArrayLen, inst.dst, inst.src1); break;
@@ -189,7 +221,9 @@ vm::Proto emitFunction(const ir::Function& fn) {
 vm::BytecodeModule emitBytecode(const ir::Module& module) {
     vm::BytecodeModule out;
     out.mainIndex = module.mainIndex;
-    for (const ir::Function& fn : module.functions) out.functions.push_back(emitFunction(fn));
+    for (const ir::Function& fn : module.functions) {
+        out.functions.push_back(emitFunction(fn, &out.sourceFiles));
+    }
     return out;
 }
 
