@@ -16,7 +16,7 @@ namespace vyx::vm {
 namespace {
 
 constexpr char kMagic[4] = {'V', 'Y', 'X', 'B'};
-constexpr std::uint32_t kFormatVersion = 3;  /* v3: compact LEB128 encoding */
+constexpr std::uint32_t kFormatVersion = 4;  /* v4: source file and line tables */
 
 /* --- LEB128 helpers --- */
 
@@ -195,6 +195,11 @@ bool saveBundle(const BytecodeModule& module, const std::string& path, std::stri
     writeUleb128(oss, kFormatVersion);
     writeUleb128(oss, module.functions.size());
     writeSleb128(oss, module.mainIndex);
+    writeUleb128(oss, module.sourceFiles.size());
+    for (const std::string& file : module.sourceFiles) {
+        writeUleb128(oss, file.size());
+        oss.write(file.data(), static_cast<std::streamsize>(file.size()));
+    }
     for (const Proto& proto : module.functions) {
         writeUleb128(oss, proto.name.size());
         oss.write(proto.name.data(), static_cast<std::streamsize>(proto.name.size()));
@@ -216,6 +221,15 @@ bool saveBundle(const BytecodeModule& module, const std::string& path, std::stri
             writeSleb128(oss, inst.a);
             writeSleb128(oss, inst.b);
             writeSleb128(oss, inst.c);
+        }
+        writeUleb128(oss, proto.lines.size());
+        std::int32_t previousIp = 0;
+        for (const LineEntry& line : proto.lines) {
+            writeUleb128(oss, static_cast<std::uint64_t>(line.ip - previousIp));
+            writeUleb128(oss, static_cast<std::uint64_t>(line.file));
+            writeUleb128(oss, static_cast<std::uint64_t>(line.line));
+            writeUleb128(oss, static_cast<std::uint64_t>(line.column));
+            previousIp = line.ip;
         }
     }
     if (!oss) { error = "serialization failed"; return false; }
@@ -278,6 +292,16 @@ bool loadBundle(const std::string& path, BytecodeModule& module, std::string& er
     if(!readSleb128(iss,mainIdx)){error="truncated";return false;}
     module.mainIndex=static_cast<std::int32_t>(mainIdx);
     module.functions.clear();
+    module.sourceFiles.clear();
+    std::uint64_t fileCount=0;
+    if(!readUleb128(iss,fileCount)||fileCount>1024u*1024u){error="truncated";return false;}
+    for(std::uint64_t i=0;i<fileCount;++i){
+        std::uint64_t fileLen=0;
+        if(!readUleb128(iss,fileLen)||fileLen>16u*1024u*1024u){error="truncated";return false;}
+        std::string file(fileLen,'\0');
+        if(fileLen>0 && !iss.read(file.data(), static_cast<std::streamsize>(fileLen))){error="truncated";return false;}
+        module.sourceFiles.push_back(std::move(file));
+    }
     for(std::uint64_t f=0; f<fnCount; ++f){
         Proto proto;
         std::uint64_t nameLen=0;
@@ -315,6 +339,21 @@ bool loadBundle(const std::string& path, BytecodeModule& module, std::string& er
             if(!readSleb128(iss,a)||!readSleb128(iss,b)||!readSleb128(iss,c)){error="truncated";return false;}
             inst.a=static_cast<std::int32_t>(a); inst.b=static_cast<std::int32_t>(b); inst.c=static_cast<std::int32_t>(c);
             proto.code.push_back(inst);
+        }
+        std::uint64_t lineCount=0;
+        if(!readUleb128(iss,lineCount)||lineCount>16u*1024u*1024u){error="truncated";return false;}
+        std::int64_t previousIp=0;
+        for(std::uint64_t i=0;i<lineCount;++i){
+            std::uint64_t ipDelta=0,fileIndex=0,lineNumber=0,column=0;
+            if(!readUleb128(iss,ipDelta)||!readUleb128(iss,fileIndex)||
+               !readUleb128(iss,lineNumber)||!readUleb128(iss,column)){error="truncated";return false;}
+            previousIp+=static_cast<std::int64_t>(ipDelta);
+            LineEntry entry;
+            entry.ip=static_cast<std::int32_t>(previousIp);
+            entry.file=static_cast<std::int32_t>(fileIndex);
+            entry.line=static_cast<std::int32_t>(lineNumber);
+            entry.column=static_cast<std::int32_t>(column);
+            proto.lines.push_back(entry);
         }
         module.functions.push_back(std::move(proto));
     }
