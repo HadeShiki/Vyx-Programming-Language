@@ -92,7 +92,8 @@ void renderInst(const Proto& proto, std::size_t ip, std::string& out) {
     case Op::ArrayLen:
         arity("r" + a + ", r" + b);
         break;
-    case Op::NewArray: arity("r" + a + ", r" + b); break;
+    case Op::NewArray:
+    case Op::NewStruct: arity("r" + a + ", r" + b); break;
     case Op::ArrayGet: arity("r" + a + ", r" + b + "[" + c + "]"); break;
     case Op::ArraySet: arity("r" + a + "[" + b + "], r" + c); break;
     case Op::GetField: arity("r" + a + ", r" + b + "." + c); break;
@@ -156,6 +157,7 @@ void renderIrInst(const ir::Inst& inst, std::size_t ip, std::string& out) {
     case ir::Opcode::Not:
     case ir::Opcode::ArrayLen:
     case ir::Opcode::NewArray:
+    case ir::Opcode::NewStruct:
     case ir::Opcode::GetField:
         out += dst() + ", " + src1();
         break;
