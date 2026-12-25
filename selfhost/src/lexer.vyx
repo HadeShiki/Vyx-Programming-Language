@@ -1,0 +1,198 @@
+fn lex(ctx: dict) {
+    let src = dictGet(ctx, "src");
+    let tk = dictGet(ctx, "tk");
+    let tn = dictGet(ctx, "tn");
+    let ts = dictGet(ctx, "ts");
+    let n = len(src);
+    let i = 0;
+    let count = dictGet(ctx, "nt");
+    let curMod = dictGet(ctx, "curMod");
+    let tp = dictGet(ctx, "tp");
+    let tf = dictGet(ctx, "tf");
+    while (i < n) {
+        let tokStart = i;
+        let c = strCharAt(src, i);
+        if (isSpace(c)) {
+            i += 1;
+        }
+        else {
+            if (c == "/" && i + 1 < n && strCharAt(src, i + 1) == "/") {
+                i += 2;
+                while (i < n && strCharAt(src, i) != "\n") { i += 1; }
+            }
+            else {
+                if (c == "/" && i + 1 < n && strCharAt(src, i + 1) == "*") {
+                    i += 2;
+                    while (i + 1 < n && !(strCharAt(src, i) == "*" && strCharAt(src, i + 1) == "/")) { i += 1; }
+                    i += 2;
+                }
+                else {
+                    if (isLetter(c)) {
+                        let w = "";
+                        while (i < n && isIdChar(strCharAt(src, i))) {
+                            w += strCharAt(src, i);
+                            i += 1;
+                        }
+                        if (isKeyword(w)) {
+                            tk[count] = w;
+                            ts[count] = w;
+                        }
+                        else {
+                            tk[count] = "id";
+                            ts[count] = w;
+                        }
+                        tn[count] = 0;
+                        tp[count] = tokStart;
+                        tf[count] = curMod;
+                        count += 1;
+                    }
+                    else {
+                        if (isDigit(c)) {
+                            let intPart = 0;
+                            while (i < n && isDigit(strCharAt(src, i))) {
+                                intPart = intPart * 10 + (str_ord(strCharAt(src, i)) - 48);
+                                i += 1;
+                            }
+                            let fracPart = 0;
+                            let fracCount = 0;
+                            let isFloat = 0;
+                            if (i + 1 < n && strCharAt(src, i) == "." && isDigit(strCharAt(src, i + 1))) {
+                                isFloat = 1;
+                                i += 1;
+                                while (i < n && isDigit(strCharAt(src, i))) {
+                                    if (fracCount < 18) {
+                                        fracPart = fracPart * 10 + (str_ord(strCharAt(src, i)) - 48);
+                                        fracCount += 1;
+                                    }
+                                    i += 1;
+                                }
+                            }
+                            if (isFloat == 1) {
+                                tk[count] = "float";
+                                tn[count] = floatBits(intPart, fracPart, fracCount);
+                            }
+                            else {
+                                tk[count] = "num";
+                                tn[count] = intPart;
+                            }
+                            ts[count] = "";
+                            tp[count] = tokStart;
+                            tf[count] = curMod;
+                            count += 1;
+                        }
+                        else {
+                            if (c == "\"") {
+                                i += 1;
+                                let s = "";
+                                let done = 0;
+                                while (i < n && done == 0) {
+                                    let ch = strCharAt(src, i);
+                                    if (ch == "\"") {
+                                        done = 1;
+                                        i += 1;
+                                    }
+                                    else {
+                                        if (ch == "\\") {
+                                            i += 1;
+                                            if (i < n) {
+                                                let e = strCharAt(src, i);
+                                                if (e == "n") { s += str_chr(10); }
+                                                else {
+                                                    if (e == "t") { s += str_chr(9); }
+                                                    else {
+                                                        if (e == "r") { s += str_chr(13); }
+                                                        else {
+                                                            if (e == "0") { s += str_chr(0); }
+                                                            else {
+                                                                if (e == "\"") { s += str_chr(34); }
+                                                                else {
+                                                                    if (e == "\\") { s += str_chr(92); }
+                                                                    else { s += e; }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                i += 1;
+                                            }
+                                        }
+                                        else {
+                                            s += ch;
+                                            i += 1;
+                                        }
+                                    }
+                                }
+                                if (done == 0) { failPos(ctx, curMod, i, "unterminated string"); }
+                                tk[count] = "str";
+                                ts[count] = s;
+                                tn[count] = 0;
+                                tp[count] = tokStart;
+                                tf[count] = curMod;
+                                count += 1;
+                            }
+                            else {
+                                let two = "";
+                                if (i + 1 < n) { two = c + strCharAt(src, i + 1); }
+                                if (two == "==" || two == "!=" || two == "<=" || two == ">=" || two == "&&" || two == "||" || two == "+=" || two == "-=" || two == "*=" || two == "/=" || two == "%=") {
+                                    tk[count] = two;
+                                    ts[count] = two;
+                                    tn[count] = 0;
+                                    tp[count] = tokStart;
+                                    tf[count] = curMod;
+                                    count += 1;
+                                    i += 2;
+                                }
+                                else {
+                                    if (c == "(" || c == ")" || c == "{" || c == "}" || c == "[" || c == "]" || c == "," || c == ";" || c == ":" || c == "." || c == "?" || c == "+" || c == "-" || c == "*" || c == "/" || c == "%" || c == "!" || c == "<" || c == ">" || c == "=") {
+                                        tk[count] = c;
+                                        ts[count] = c;
+                                        tn[count] = 0;
+                                        tp[count] = tokStart;
+                                        tf[count] = curMod;
+                                        count += 1;
+                                        i += 1;
+                                    }
+                                    else {
+                                        failPos(ctx, curMod, i, "unexpected character '" + c + "'");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    tk[count] = "eof";
+    ts[count] = "";
+    tn[count] = 0;
+    tp[count] = i;
+    tf[count] = curMod;
+    setD(ctx, "nt", count + 1);
+    return 0;
+}
+
+fn fillTokenLines(ctx: dict, start, end) {
+    let src = dictGet(ctx, "src");
+    let tp = dictGet(ctx, "tp");
+    let tl = dictGet(ctx, "tl");
+    let tc = dictGet(ctx, "tc");
+    let n = len(src);
+    let scan = 0;
+    let line = 1;
+    let col = 1;
+    let k = start;
+    while (k <= end) {
+        let target = tp[k];
+        if (target > n) { target = n; }
+        while (scan < target) {
+            if (strCharAt(src, scan) == "\n") { line += 1; col = 1; }
+            else { col += 1; }
+            scan += 1;
+        }
+        tl[k] = line;
+        tc[k] = col;
+        k += 1;
+    }
+    return 0;
+}
