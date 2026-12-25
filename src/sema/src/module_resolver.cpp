@@ -409,7 +409,7 @@ bool ModuleResolver::compileSource(const std::string& source, const std::string&
         return false;
     }
 
-    ir::Module irModule = lowerToIr(unit.ast, nativeFunctions_);
+    ir::Module irModule = lowerToIr(unit.ast, nativeFunctions_, nullptr, unit.path);
 
     /* Build a name→index map for this module so calls between its own
        functions can be retargeted. */
@@ -450,7 +450,7 @@ bool ModuleResolver::lowerSourceToIr(const std::string& source, const std::strin
         return false;
     }
 
-    ir::Module irModule = lowerToIr(unit.ast, nativeFunctions_);
+    ir::Module irModule = lowerToIr(unit.ast, nativeFunctions_, nullptr, unit.path);
 
     std::unordered_map<std::string, int> indexByName;
     indexByName.reserve(irModule.functions.size());
@@ -489,7 +489,7 @@ bool ModuleResolver::compileModule(const std::string& sourcePath,
         return false;
     }
 
-    ir::Module irModule = lowerToIr(unit.ast, nativeFunctions_);
+    ir::Module irModule = lowerToIr(unit.ast, nativeFunctions_, nullptr, unit.path);
 
     /* Build a name→index map for this module so calls between its own
        functions can be retargeted. */
@@ -693,7 +693,7 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
             error = diagnostics.render();
             return false;
         }
-        ir::Module loweredModule = lowerToIr(unit.ast, nativeFunctions_);
+        ir::Module loweredModule = lowerToIr(unit.ast, nativeFunctions_, nullptr, unit.path);
         (void)saveModuleCache(moduleCache, loweredModule, hash);
         lowered.push_back(std::move(loweredModule));
     }
