@@ -1,0 +1,158 @@
+fn writeBundle(ctx: dict, outPath) {
+    let out = "VYXB";
+    out += str_chr(4);
+    let nf = dictGet(ctx, "nf");
+    out += ulebStr(nf);
+    out += slebStr(dictGet(ctx, "mainIdx"));
+    let mn = dictGet(ctx, "mn");
+    let mName = dictGet(ctx, "mName");
+    out += ulebStr(mn);
+    let mi = 0;
+    while (mi < mn) {
+        let mf = mName[mi];
+        out += ulebStr(utf8ByteLen(mf));
+        out += mf;
+        mi += 1;
+    }
+    let fName = dictGet(ctx, "fName");
+    let fParams = dictGet(ctx, "fParams");
+    let fLocals = dictGet(ctx, "fLocals");
+    let fRegs = dictGet(ctx, "fRegs");
+    let fUvStart = dictGet(ctx, "fUvStart");
+    let fUvLen = dictGet(ctx, "fUvLen");
+    let uvLocal = dictGet(ctx, "uvLocal");
+    let uvSlot = dictGet(ctx, "uvSlot");
+    let fCodeStart = dictGet(ctx, "fCodeStart");
+    let fCodeLen = dictGet(ctx, "fCodeLen");
+    let fConstStart = dictGet(ctx, "fConstStart");
+    let fConstLen = dictGet(ctx, "fConstLen");
+    let co = dictGet(ctx, "co");
+    let ca = dictGet(ctx, "ca");
+    let cb = dictGet(ctx, "cb");
+    let cc = dictGet(ctx, "cc");
+    let ifile = dictGet(ctx, "ifile");
+    let iline = dictGet(ctx, "iline");
+    let icol = dictGet(ctx, "icol");
+    let ck = dictGet(ctx, "ck");
+    let cn = dictGet(ctx, "cn");
+    let cs = dictGet(ctx, "cs");
+    let i = 0;
+    while (i < nf) {
+        let name = fName[i];
+        out += ulebStr(utf8ByteLen(name));
+        out += name;
+        out += slebStr(fParams[i]);
+        out += slebStr(fLocals[i]);
+        out += slebStr(fRegs[i]);
+        let uvStart = fUvStart[i];
+        let uvLen = fUvLen[i];
+        out += ulebStr(uvLen);
+        let ui = 0;
+        while (ui < uvLen) {
+            let uidx = uvStart + ui;
+            out += slebStr(ui);
+            if (uvLocal[uidx] == 1) { out += str_chr(1); }
+            else { out += str_chr(0); }
+            out += slebStr(uvSlot[uidx]);
+            out += slebStr(0);
+            ui += 1;
+        }
+        let cstart = fConstStart[i];
+        let clen = fConstLen[i];
+        out += ulebStr(clen);
+        let k = 0;
+        while (k < clen) {
+            let idx = cstart + k;
+            let tag = ck[idx];
+            if (tag == 0) {
+                out += str_chr(0);
+            }
+            else {
+                if (tag == 1) {
+                    out += str_chr(1);
+                    if (cn[idx] == 1) { out += str_chr(1); }
+                    else { out += str_chr(0); }
+                }
+                else {
+                    if (tag == 2) {
+                        out += str_chr(2);
+                        out += slebStr(cn[idx]);
+                    }
+                    else {
+                        if (tag == 3) {
+                            out += str_chr(3);
+                            out += doubleBytes(cn[idx]);
+                        }
+                        else {
+                            out += str_chr(4);
+                            let sv = cs[idx];
+                            out += ulebStr(utf8ByteLen(sv));
+                            out += sv;
+                        }
+                    }
+                }
+            }
+            k += 1;
+        }
+        let cstartCode = fCodeStart[i];
+        let codeLen = fCodeLen[i];
+        out += ulebStr(codeLen);
+        let ip = 0;
+        while (ip < codeLen) {
+            let ci = cstartCode + ip;
+            out += str_chr(co[ci]);
+            out += slebStr(ca[ci]);
+            out += slebStr(cb[ci]);
+            out += slebStr(cc[ci]);
+            ip += 1;
+        }
+        let lineOut = "";
+        let lineCount = 0;
+        let lastIp = 0;
+        let lastFile = -1;
+        let lastLine = -1;
+        let lastCol = -1;
+        let lip = 0;
+        while (lip < codeLen) {
+            let li = cstartCode + lip;
+            let lf = ifile[li];
+            let ll = iline[li];
+            let lc = icol[li];
+            if (lf != lastFile || ll != lastLine || lc != lastCol) {
+                lineOut += ulebStr(lip - lastIp);
+                lineOut += ulebStr(lf);
+                lineOut += ulebStr(ll);
+                lineOut += ulebStr(lc);
+                lineCount += 1;
+                lastIp = lip;
+                lastFile = lf;
+                lastLine = ll;
+                lastCol = lc;
+            }
+            lip += 1;
+        }
+        out += ulebStr(lineCount);
+        out += lineOut;
+        i += 1;
+    }
+    fs_write_file(outPath, out);
+    return 0;
+}
+
+if (arg_count() < 2) {
+    print("usage: vyxc <input.vyx> <output.vxx>");
+    exit(1);
+}
+let inputPath = arg_at(0);
+let outputPath = arg_at(1);
+if (!fs_exists(inputPath)) {
+    print("error: cannot read " + inputPath);
+    exit(1);
+}
+let ctx = initCtx();
+setD(ctx, "src", fs_read_file(inputPath));
+lex(ctx);
+scanFunctions(ctx);
+compileProgram(ctx);
+writeBundle(ctx, outputPath);
+print("wrote " + outputPath);
