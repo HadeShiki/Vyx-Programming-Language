@@ -3,6 +3,7 @@
 #include "vyx/gc.h"
 #include "vyx/ir/ir.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -71,7 +72,8 @@ enum class Op : std::uint8_t {
     CloseUpvalue = 63,
     CallClosure = 64,
     CallNative = 65,
-    Breakpoint = 74
+    Breakpoint = 74,
+    NewStruct = 75
 };
 
 struct Inst {
@@ -79,6 +81,13 @@ struct Inst {
     std::int32_t a = 0;
     std::int32_t b = 0;
     std::int32_t c = 0;
+};
+
+struct LineEntry {
+    std::int32_t ip = 0;
+    std::int32_t file = 0;
+    std::int32_t line = 1;
+    std::int32_t column = 1;
 };
 
 struct Proto {
@@ -89,12 +98,24 @@ struct Proto {
     std::vector<ir::Upvalue> upvalues;   /* upvalues this proto captures from its enclosing closure */
     std::vector<ir::Constant> constants;
     std::vector<Inst> code;
+    std::vector<LineEntry> lines;
 };
 
 struct BytecodeModule {
     std::vector<Proto> functions;
     std::int32_t mainIndex = 0;
     VyxGCMode gcMode = VYX_GC_MODE_TRACING;  /* from ![gc(...)] attribute, default tracing */
+    std::vector<std::string> sourceFiles;
 };
+
+inline const LineEntry* findLineEntry(const Proto& proto, std::int32_t ip) {
+    if (proto.lines.empty()) return nullptr;
+    auto it = std::upper_bound(
+        proto.lines.begin(), proto.lines.end(), ip,
+        [](std::int32_t value, const LineEntry& entry) { return value < entry.ip; });
+    if (it == proto.lines.begin()) return nullptr;
+    --it;
+    return &*it;
+}
 
 }
