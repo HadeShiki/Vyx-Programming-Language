@@ -19,6 +19,20 @@ export function activate(context: vscode.ExtensionContext): void {
     const client = new VyxClient(bin);
     const diagnostics = new VyxDiagnostics(client);
 
+    /* ---------- Status bar language indicator ---------- */
+    const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
+    statusBar.text = "$(gear) Vyx";
+    statusBar.tooltip = "Vyx language server active";
+    statusBar.show();
+    context.subscriptions.push(statusBar);
+    const updateStatusBar = () => {
+        const file = vscode.window.activeTextEditor?.document;
+        statusBar.text = file?.languageId === "vyx" ? "$(gear) Vyx" : "$(gear) Vyx";
+    };
+    vscode.window.onDidChangeActiveTextEditor(updateStatusBar);
+    vscode.workspace.onDidSaveTextDocument(updateStatusBar);
+    updateStatusBar();
+
     /* ---------- Language feature providers ---------- */
     const completion = vscode.languages.registerCompletionItemProvider(
         { language: "vyx", scheme: "file" },
