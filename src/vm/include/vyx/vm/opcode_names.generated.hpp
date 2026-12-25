@@ -63,6 +63,8 @@ inline constexpr const char* kIrOpcodeNames[] = {
     "setupvalue",
     "closeupvalue",
     "callclosure",
+    "callnative",
+    "newstruct",
 };
 
 inline constexpr const char* kVmOpcodeNames[] = {
@@ -141,6 +143,7 @@ inline constexpr const char* kVmOpcodeNames[] = {
     "?",
     "?",
     "breakpoint",
+    "newstruct",
 };
 
 }
