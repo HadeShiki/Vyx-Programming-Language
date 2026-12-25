@@ -78,6 +78,7 @@ inline constexpr IrOpcodeMeta kIrOpcodeMeta[] = {
     {false, false, false, false, false, false, false, false, false, false, false}, /* closeupvalue */
     {false, true, false, true, false, false, true, false, false, false, false}, /* callclosure */
     {false, true, false, false, false, false, true, false, false, false, false}, /* callnative */
+    {true, true, false, true, false, false, false, false, false, false, false}, /* newstruct */
 };
 
 inline constexpr std::size_t kIrOpcodeMetaCount =
