@@ -12,6 +12,10 @@ struct FunctionLowerer {
     int nextRegister = 0;
     int lastExprReg = -1;
     const std::unordered_set<std::string>* nativeFunctions = nullptr;
+    std::string sourceFile;
+    std::string currentFile;
+    int currentLine = 0;
+    int currentColumn = 0;
 
     struct LoopContext {
         std::vector<int> breakPatches;
@@ -22,17 +26,43 @@ struct FunctionLowerer {
 
     int fresh() { return nextRegister++; }
 
+    struct LocationGuard {
+        FunctionLowerer& owner;
+        std::string file;
+        int line;
+        int column;
+
+        LocationGuard(FunctionLowerer& o, const SourceLocation& location)
+            : owner(o), file(o.currentFile), line(o.currentLine), column(o.currentColumn) {
+            owner.currentFile = owner.sourceFile;
+            owner.currentLine = location.line;
+            owner.currentColumn = location.column;
+        }
+
+        ~LocationGuard() {
+            owner.currentFile = file;
+            owner.currentLine = line;
+            owner.currentColumn = column;
+        }
+    };
+
     int addConstant(const ir::Constant& value) {
         fn.constants.push_back(value);
         return static_cast<int>(fn.constants.size()) - 1;
     }
 
     int emit(ir::Inst inst) {
-        fn.code.push_back(inst);
+        if (inst.line == 0) {
+            inst.sourceFile = currentFile;
+            inst.line = currentLine;
+            inst.column = currentColumn;
+        }
+        fn.code.push_back(std::move(inst));
         return static_cast<int>(fn.code.size()) - 1;
     }
 
     int lowerExpr(const ast::BaseExpr& expr) {
+        LocationGuard guard(*this, expr.location);
         if (const auto* literal = dynamic_cast<const ast::LiteralExpr*>(&expr)) {
             int dst = fresh();
             ir::Inst inst;
@@ -653,6 +683,7 @@ struct FunctionLowerer {
     }
 
     void lowerStmt(const ast::BaseStmt& stmt) {
+        LocationGuard guard(*this, stmt.location);
         if (const auto* letStmt = dynamic_cast<const ast::LetStmt*>(&stmt)) {
             int value;
             if (letStmt->initializer) {
@@ -666,7 +697,7 @@ struct FunctionLowerer {
                 emit(countInst);
                 value = fresh();
                 ir::Inst newInst;
-                newInst.opcode = ir::Opcode::NewArray;
+                newInst.opcode = ir::Opcode::NewStruct;
                 newInst.dst = value;
                 newInst.src1 = countReg;
                 emit(newInst);
@@ -997,7 +1028,8 @@ ir::Module lowerToIr(const ast::Module& module) {
 
 ir::Module lowerToIr(const ast::Module& module,
                      const std::unordered_set<std::string>& nativeFunctions,
-                     int* lastExprReg) {
+                     int* lastExprReg,
+                     const std::string& sourceFile) {
     ir::Module irModule;
 
     // Collect struct field counts from module-level struct declarations.
@@ -1011,6 +1043,7 @@ ir::Module lowerToIr(const ast::Module& module,
     for (const ast::FunctionDecl& decl : module.functions) {
         FunctionLowerer lowerer;
         lowerer.nativeFunctions = &nativeFunctions;
+        lowerer.sourceFile = sourceFile;
         lowerer.structFieldCounts = structFieldCounts;
         lowerer.fn.name = decl.name;
         lowerer.fn.paramCount = static_cast<int>(decl.parameters.size());
@@ -1066,6 +1099,7 @@ ir::Module lowerToIr(const ast::Module& module,
     if (!hasMain) {
         FunctionLowerer mainLowerer;
         mainLowerer.nativeFunctions = &nativeFunctions;
+        mainLowerer.sourceFile = sourceFile;
         mainLowerer.structFieldCounts = structFieldCounts;
         mainLowerer.fn.name = "main";
         mainLowerer.fn.paramCount = 0;
