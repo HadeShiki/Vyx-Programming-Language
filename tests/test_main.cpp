@@ -121,6 +121,8 @@ void runNativeParityTests();
 void runNativeParityConformanceTests();
 void runNativeModuleTest();
 void runMemoryStressTests();
+void runSelfhostTests();
+void runSelfhostParityTests();
 
 int main() {
     runLexerTests();
@@ -153,6 +155,8 @@ int main() {
     runNativeParityConformanceTests();
     runNativeModuleTest();
     runMemoryStressTests();
+    runSelfhostTests();
+    runSelfhostParityTests();
     if (testutil::failureCount() != 0) {
         std::cout << testutil::failureCount() << " check(s) failed\n";
         return 1;
