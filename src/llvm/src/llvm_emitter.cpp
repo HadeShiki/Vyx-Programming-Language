@@ -267,6 +267,7 @@ ModuleTypes inferTypes(const ir::Module& module) {
                     inferred = Ty::Bool;
                     break;
                 case ir::Opcode::NewArray:
+                case ir::Opcode::NewStruct:
                     inferred = Ty::Arr;
                     break;
                 case ir::Opcode::ArrayGet:
@@ -1233,7 +1234,8 @@ private:
             break;
         }
 
-        case ir::Opcode::NewArray: {
+        case ir::Opcode::NewArray:
+        case ir::Opcode::NewStruct: {
             const std::string size = reg(inst.src1);
             out_ << "  " << dst << " = call ptr @vyxrt_new_array(i64 " << size << ")\n";
             break;
