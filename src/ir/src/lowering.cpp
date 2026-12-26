@@ -7,6 +7,21 @@
 namespace vyx {
 namespace {
 
+int structFieldCountFor(const std::unordered_map<std::string, int>& counts,
+                        const std::string& annotation) {
+    std::string base = annotation;
+    while (!base.empty() && base.back() == '?') base.pop_back();
+    auto it = counts.find(base);
+    if (it != counts.end()) return it->second;
+    const std::size_t lt = base.find('<');
+    if (lt != std::string::npos) {
+        base = base.substr(0, lt);
+        it = counts.find(base);
+        if (it != counts.end()) return it->second;
+    }
+    return -1;
+}
+
 struct FunctionLowerer {
     ir::Function fn;
     int nextRegister = 0;
@@ -688,25 +703,29 @@ struct FunctionLowerer {
             int value;
             if (letStmt->initializer) {
                 value = lowerExpr(*letStmt->initializer);
-            } else if (letStmt->annotation && structFieldCounts.count(*letStmt->annotation)) {
-                int countReg = fresh();
-                ir::Inst countInst;
-                countInst.opcode = ir::Opcode::Constant;
-                countInst.dst = countReg;
-                countInst.constant = static_cast<std::int64_t>(structFieldCounts[*letStmt->annotation]);
-                emit(countInst);
-                value = fresh();
-                ir::Inst newInst;
-                newInst.opcode = ir::Opcode::NewStruct;
-                newInst.dst = value;
-                newInst.src1 = countReg;
-                emit(newInst);
             } else {
-                value = fresh();
-                ir::Inst inst;
-                inst.opcode = ir::Opcode::Constant;
-                inst.dst = value;
-                emit(inst);
+                const int fieldCount = letStmt->annotation
+                    ? structFieldCountFor(structFieldCounts, *letStmt->annotation) : -1;
+                if (fieldCount >= 0) {
+                    int countReg = fresh();
+                    ir::Inst countInst;
+                    countInst.opcode = ir::Opcode::Constant;
+                    countInst.dst = countReg;
+                    countInst.constant = static_cast<std::int64_t>(fieldCount);
+                    emit(countInst);
+                    value = fresh();
+                    ir::Inst newInst;
+                    newInst.opcode = ir::Opcode::NewStruct;
+                    newInst.dst = value;
+                    newInst.src1 = countReg;
+                    emit(newInst);
+                } else {
+                    value = fresh();
+                    ir::Inst inst;
+                    inst.opcode = ir::Opcode::Constant;
+                    inst.dst = value;
+                    emit(inst);
+                }
             }
             ir::Inst inst;
             inst.opcode = ir::Opcode::Store;
