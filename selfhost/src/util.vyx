@@ -123,6 +123,84 @@ fn dirOf(path) {
     return strSubstr(path, 0, found + 1);
 }
 
+fn normalizePath(p) {
+    let s = "";
+    let i = 0;
+    let n = len(p);
+    while (i < n) {
+        let c = strCharAt(p, i);
+        if (c == "\\") { s += "/"; }
+        else { s += c; }
+        i += 1;
+    }
+    let pref = "";
+    let start = 0;
+    let ns = len(s);
+    if (ns >= 2 && strCharAt(s, 1) == ":") {
+        pref = strSubstr(s, 0, 2);
+        start = 2;
+        if (start < ns && strCharAt(s, start) == "/") {
+            pref += "/";
+            start += 1;
+        }
+    }
+    else {
+        if (ns > 0 && strCharAt(s, 0) == "/") {
+            pref = "/";
+            start = 1;
+        }
+    }
+    let segs = newArray(1024);
+    let sn = 0;
+    let i2 = start;
+    while (i2 <= ns) {
+        let j = i2;
+        while (j < ns && strCharAt(s, j) != "/") { j += 1; }
+        let seg = strSubstr(s, i2, j - i2);
+        if (seg != "" && seg != ".") {
+            if (seg == "..") {
+                let handled = 0;
+                if (sn > 0) {
+                    if (segs[sn - 1] != "..") {
+                        sn -= 1;
+                        handled = 1;
+                    }
+                }
+                if (handled == 0) {
+                    let atRoot = 0;
+                    if (pref == "/") { atRoot = 1; }
+                    if (len(pref) >= 2 && strCharAt(pref, 1) == ":") {
+                        if (len(pref) >= 3 && strCharAt(pref, 2) == "/") { atRoot = 1; }
+                    }
+                    if (atRoot == 0) {
+                        segs[sn] = "..";
+                        sn += 1;
+                    }
+                }
+            }
+            else {
+                segs[sn] = seg;
+                sn += 1;
+            }
+        }
+        i2 = j + 1;
+    }
+    let out = pref;
+    let k = 0;
+    while (k < sn) {
+        let needSep = 0;
+        if (k > 0) { needSep = 1; }
+        else {
+            if (pref != "" && strCharAt(pref, len(pref) - 1) != "/") { needSep = 1; }
+        }
+        if (needSep == 1) { out += "/"; }
+        out += segs[k];
+        k += 1;
+    }
+    if (out == "") { return "."; }
+    return out;
+}
+
 fn intStr(v) {
     if (v == 0) { return "0"; }
     let neg = 0;
