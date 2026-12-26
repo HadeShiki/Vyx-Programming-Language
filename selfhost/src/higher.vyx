@@ -1,0 +1,246 @@
+fn countHigherArgs(ctx: dict) {
+    let tk = dictGet(ctx, "tk");
+    let nt = dictGet(ctx, "nt");
+    let i = dictGet(ctx, "pos");
+    let depth = 0;
+    let count = 0;
+    let any = 0;
+    let done = 0;
+    while (i < nt && done == 0) {
+        let k = tk[i];
+        if (depth == 0 && k == ")") { done = 1; }
+        else {
+            if (depth == 0) {
+                if (k == ",") { count += 1; }
+                else { any = 1; }
+            }
+            if (k == "(" || k == "[" || k == "{") { depth += 1; }
+            else {
+                if (k == ")" || k == "]" || k == "}") {
+                    if (depth > 0) { depth -= 1; }
+                }
+            }
+            i += 1;
+        }
+    }
+    if (any == 0) { return 0; }
+    return count + 1;
+}
+
+fn bumpHiddenSlot(ctx: dict, slot, base) {
+    let cur = newReg(ctx);
+    emitOp(ctx, 3, cur, slot, 0);
+    let one = newReg(ctx);
+    let ci = addConstInt(ctx, 1);
+    emitOp(ctx, 1, one, ci, 0);
+    emitOp(ctx, 5, cur, cur, one);
+    emitOp(ctx, 4, cur, slot, 0);
+    regReset(ctx, base);
+    return 0;
+}
+
+fn compileHigherOrder(ctx: dict, name, callPos) {
+    let isMap = 0;
+    let isFilter = 0;
+    let isReduce = 0;
+    let isEvery = 0;
+    let isSome = 0;
+    let want = 2;
+    if (name == "map") { isMap = 1; }
+    if (name == "filter") { isFilter = 1; }
+    if (name == "reduce") { isReduce = 1; want = 3; }
+    if (name == "every") { isEvery = 1; }
+    if (name == "some") { isSome = 1; }
+    let argc = countHigherArgs(ctx);
+    if (argc != want) {
+        setD(ctx, "pos", callPos);
+        fail(ctx, "'" + name + "' expects " + intStr(want) + " argument(s)");
+    }
+    let base = dictGet(ctx, "np");
+    let arrPos = dictGet(ctx, "pos");
+    let arrReg = compileExpr(ctx);
+    let arrType = dictGet(ctx, "et");
+    if (arrType != "" && !startsWith(arrType, "[]")) {
+        setD(ctx, "pos", arrPos);
+        fail(ctx, "'" + name + "' expects an array as first argument");
+    }
+    let arrSlot = declareLocal(ctx, "$ho_arr");
+    let lenSlot = declareLocal(ctx, "$ho_len");
+    let idxSlot = declareLocal(ctx, "$ho_idx");
+    let resSlot = declareLocal(ctx, "$ho_res");
+    let accSlot = declareLocal(ctx, "$ho_acc");
+    let elemSlot = declareLocal(ctx, "$ho_elem");
+    let callSlot = declareLocal(ctx, "$ho_call");
+    emitOp(ctx, 4, arrReg, arrSlot, 0);
+    regReset(ctx, base);
+    let ar = newReg(ctx);
+    emitOp(ctx, 3, ar, arrSlot, 0);
+    let lr = newReg(ctx);
+    emitOp(ctx, 23, lr, ar, 0);
+    emitOp(ctx, 4, lr, lenSlot, 0);
+    regReset(ctx, base);
+    expect(ctx, ",");
+    let fnPos = dictGet(ctx, "pos");
+    if (tkAt(ctx) != "id") {
+        setD(ctx, "pos", fnPos);
+        fail(ctx, "'" + name + "' expects a function name as second argument");
+    }
+    let fname = tsAt(ctx);
+    advance(ctx);
+    let fi = findFn(ctx, fname);
+    if (fi < 0) {
+        setD(ctx, "pos", fnPos);
+        fail(ctx, "undefined function '" + fname + "'");
+    }
+    if (isReduce == 1) {
+        expect(ctx, ",");
+        let initReg = compileExpr(ctx);
+        emitOp(ctx, 4, initReg, accSlot, 0);
+        expect(ctx, ")");
+        regReset(ctx, base);
+    }
+    else {
+        expect(ctx, ")");
+    }
+    let zr = newReg(ctx);
+    let zi = addConstInt(ctx, 0);
+    emitOp(ctx, 1, zr, zi, 0);
+    emitOp(ctx, 4, zr, idxSlot, 0);
+    regReset(ctx, base);
+    if (isMap == 1 || isFilter == 1) {
+        let lenR = newReg(ctx);
+        emitOp(ctx, 3, lenR, lenSlot, 0);
+        let resR = newReg(ctx);
+        emitOp(ctx, 20, resR, lenR, 0);
+        emitOp(ctx, 4, resR, resSlot, 0);
+        regReset(ctx, base);
+        if (isFilter == 1) {
+            let z2 = newReg(ctx);
+            let zi2 = addConstInt(ctx, 0);
+            emitOp(ctx, 1, z2, zi2, 0);
+            emitOp(ctx, 4, z2, accSlot, 0);
+            regReset(ctx, base);
+        }
+    }
+    else {
+        let initBool = 0;
+        if (isEvery == 1) { initBool = 1; }
+        let br = newReg(ctx);
+        let bi = addConstBool(ctx, initBool);
+        emitOp(ctx, 1, br, bi, 0);
+        emitOp(ctx, 4, br, resSlot, 0);
+        regReset(ctx, base);
+    }
+    let earlyJump = -1;
+    let loopStart = dictGet(ctx, "nc");
+    let idxA = newReg(ctx);
+    emitOp(ctx, 3, idxA, idxSlot, 0);
+    let lenA = newReg(ctx);
+    emitOp(ctx, 3, lenA, lenSlot, 0);
+    let cond = newReg(ctx);
+    emitOp(ctx, 14, cond, idxA, lenA);
+    let exitJump = emitOp(ctx, 27, cond, 0, 0);
+    regReset(ctx, base);
+    let arrB = newReg(ctx);
+    emitOp(ctx, 3, arrB, arrSlot, 0);
+    let idxB = newReg(ctx);
+    emitOp(ctx, 3, idxB, idxSlot, 0);
+    let elemR = newReg(ctx);
+    emitOp(ctx, 21, elemR, arrB, idxB);
+    emitOp(ctx, 4, elemR, elemSlot, 0);
+    regReset(ctx, base);
+    if (isReduce == 1) {
+        let argA = newReg(ctx);
+        emitOp(ctx, 3, argA, accSlot, 0);
+        emitOp(ctx, 2, argA, 0, 0);
+        regReset(ctx, base);
+        let argE = newReg(ctx);
+        emitOp(ctx, 3, argE, elemSlot, 0);
+        emitOp(ctx, 2, argE, 0, 0);
+        regReset(ctx, base);
+        let callDst = newReg(ctx);
+        emitOp(ctx, 29, callDst, fi, 2);
+        emitOp(ctx, 4, callDst, accSlot, 0);
+        regReset(ctx, base);
+    }
+    else {
+        let argE = newReg(ctx);
+        emitOp(ctx, 3, argE, elemSlot, 0);
+        emitOp(ctx, 2, argE, 0, 0);
+        regReset(ctx, base);
+        let callDst = newReg(ctx);
+        emitOp(ctx, 29, callDst, fi, 1);
+        emitOp(ctx, 4, callDst, callSlot, 0);
+        regReset(ctx, base);
+        if (isMap == 1) {
+            let resR = newReg(ctx);
+            emitOp(ctx, 3, resR, resSlot, 0);
+            let idxC = newReg(ctx);
+            emitOp(ctx, 3, idxC, idxSlot, 0);
+            let valR = newReg(ctx);
+            emitOp(ctx, 3, valR, callSlot, 0);
+            emitOp(ctx, 22, resR, idxC, valR);
+            regReset(ctx, base);
+        }
+        else {
+            if (isFilter == 1) {
+                let keepR = newReg(ctx);
+                emitOp(ctx, 3, keepR, callSlot, 0);
+                let skipJump = emitOp(ctx, 27, keepR, 0, 0);
+                regReset(ctx, base);
+                let resR = newReg(ctx);
+                emitOp(ctx, 3, resR, resSlot, 0);
+                let posR = newReg(ctx);
+                emitOp(ctx, 3, posR, accSlot, 0);
+                let valR = newReg(ctx);
+                emitOp(ctx, 3, valR, elemSlot, 0);
+                emitOp(ctx, 22, resR, posR, valR);
+                regReset(ctx, base);
+                bumpHiddenSlot(ctx, accSlot, base);
+                patchB(ctx, skipJump, dictGet(ctx, "nc"));
+            }
+            else {
+                let keepR = newReg(ctx);
+                emitOp(ctx, 3, keepR, callSlot, 0);
+                if (isEvery == 1) { earlyJump = emitOp(ctx, 27, keepR, 0, 0); }
+                else { earlyJump = emitOp(ctx, 28, keepR, 0, 0); }
+                regReset(ctx, base);
+            }
+        }
+    }
+    bumpHiddenSlot(ctx, idxSlot, base);
+    let back = emitOp(ctx, 26, 0, 0, 0);
+    patchA(ctx, back, loopStart);
+    if (isEvery == 1 || isSome == 1) {
+        let earlyTarget = dictGet(ctx, "nc");
+        patchB(ctx, earlyJump, earlyTarget);
+        let finalBool = 0;
+        if (isEvery == 1) { finalBool = 0; }
+        else { finalBool = 1; }
+        let fr = newReg(ctx);
+        let fci = addConstBool(ctx, finalBool);
+        emitOp(ctx, 1, fr, fci, 0);
+        emitOp(ctx, 4, fr, resSlot, 0);
+        regReset(ctx, base);
+    }
+    patchB(ctx, exitJump, dictGet(ctx, "nc"));
+    if (isFilter == 1) {
+        let resR2 = newReg(ctx);
+        emitOp(ctx, 3, resR2, resSlot, 0);
+        let cntR = newReg(ctx);
+        emitOp(ctx, 3, cntR, accSlot, 0);
+        let sliceR = newReg(ctx);
+        emitOp(ctx, 42, sliceR, resR2, cntR);
+        emitOp(ctx, 4, sliceR, resSlot, 0);
+        regReset(ctx, base);
+    }
+    let outR = newReg(ctx);
+    if (isReduce == 1) { emitOp(ctx, 3, outR, accSlot, 0); }
+    else { emitOp(ctx, 3, outR, resSlot, 0); }
+    if (isMap == 1 || isFilter == 1) { setD(ctx, "et", "[]" + elemTypeOf(arrType)); }
+    else {
+        if (isReduce == 1) { setD(ctx, "et", ""); }
+        else { setD(ctx, "et", "bool"); }
+    }
+    return outR;
+}
