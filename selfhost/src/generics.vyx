@@ -56,11 +56,8 @@ fn paramAnnotationAt(ctx: dict, fnStart, want) {
         if (i < nt && tk[i] == ":") {
             i += 1;
             if (i < nt && tk[i] == "id") {
-                ann = ts[i];
-                i += 1;
-                let opt = 0;
-                while (i < nt && tk[i] == "?") { opt = 1; i += 1; }
-                if (opt == 1) { ann = ann + "?"; }
+                ann = scanTypeFrom(ctx, i);
+                i = dictGet(ctx, "scanPos");
             }
         }
         if (idx == want) { return ann; }
@@ -81,19 +78,45 @@ fn isTemplateTypeParam(ctx: dict, fnStart, name) {
     return false;
 }
 
-fn substTypeWith(t, names, types, count) {
-    let base = baseTypeOf(t);
-    let i = 0;
-    while (i < count) {
-        if (names[i] == base) {
-            let v = types[i];
-            if (v == "") { v = "auto"; }
-            if (isOptionalType(t) && !isOptionalType(v)) { v = v + "?"; }
-            return v;
+fn inferTypeBindings(ctx: dict, ann, argType, tplTok, rawNames, rawTypes, rawCount) {
+    let optional = isOptionalType(ann);
+    let b = baseTypeOf(ann);
+    let idx = indexOfChar(b, "<");
+    if (idx < 0) {
+        if (isTemplateTypeParam(ctx, tplTok, b)) {
+            let found = -1;
+            let bi = 0;
+            while (bi < rawCount) {
+                if (rawNames[bi] == b) { found = bi; }
+                bi += 1;
+            }
+            if (found < 0) {
+                let bound = baseTypeOf(argType);
+                if (optional) { bound = baseTypeOf(bound); }
+                if (bound == "") { bound = "auto"; }
+                rawNames[rawCount] = b;
+                rawTypes[rawCount] = bound;
+                rawCount += 1;
+            }
         }
-        i += 1;
+        return rawCount;
     }
-    return t;
+    let base = strSubstr(b, 0, idx);
+    let pArgs = splitTypeArgs(strSubstr(b, idx + 1, len(b) - idx - 2));
+    let ab = baseTypeOf(argType);
+    let aidx = indexOfChar(ab, "<");
+    if (aidx < 0) { return rawCount; }
+    let argBase = strSubstr(ab, 0, aidx);
+    if (argBase != base) { return rawCount; }
+    let aArgs = splitTypeArgs(strSubstr(ab, aidx + 1, len(ab) - aidx - 2));
+    let n = pArgs[0];
+    if (aArgs[0] < n) { n = aArgs[0]; }
+    let k = 1;
+    while (k <= n) {
+        rawCount = inferTypeBindings(ctx, pArgs[k], aArgs[k], tplTok, rawNames, rawTypes, rawCount);
+        k += 1;
+    }
+    return rawCount;
 }
 
 fn mangleTypeName(text) {
@@ -152,24 +175,7 @@ fn instantiateGeneric(ctx: dict, name, tplIdx, argc, argTypes, argPoss, callPos)
     while (i < want) {
         let ann = paramAnnotationAt(ctx, fnTok[tplIdx], i);
         if (ann != "") {
-            let base = baseTypeOf(ann);
-            if (isTemplateTypeParam(ctx, fnTok[tplIdx], base)) {
-                let found = -1;
-                let bi = 0;
-                while (bi < rawCount) {
-                    if (rawNames[bi] == base) { found = bi; }
-                    bi += 1;
-                }
-                if (found < 0) {
-                    let bound = argTypes[i];
-                    if (bound == "") { bound = "auto"; }
-                    if (isOptionalType(ann)) { bound = baseTypeOf(bound); }
-                    if (bound == "") { bound = "auto"; }
-                    rawNames[rawCount] = base;
-                    rawTypes[rawCount] = bound;
-                    rawCount += 1;
-                }
-            }
+            rawCount = inferTypeBindings(ctx, ann, argTypes[i], fnTok[tplIdx], rawNames, rawTypes, rawCount);
         }
         i += 1;
     }
