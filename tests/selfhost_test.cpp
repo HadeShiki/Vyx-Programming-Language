@@ -383,6 +383,31 @@ void runSelfhostTests() {
             }
         }
 
+        const std::filesystem::path genericTypesPath =
+            root / "tests" / "integration" / "generic_types.vyx";
+        const std::filesystem::path genericTypesBundle = tempDir / "generic_types.vxx";
+        const bool genericTypesBuilt =
+            compileFile(stage2Module, genericTypesPath, genericTypesBundle, error);
+        testutil::check(genericTypesBuilt,
+                        "selfhost compiles generic struct and enum program: " + error);
+        if (genericTypesBuilt) {
+            vm::BytecodeModule genericTypesModule;
+            if (vm::loadBundle(genericTypesBundle.generic_string(), genericTypesModule, error)) {
+                bool genericTypesOk = true;
+                std::string genericTypesError;
+                const std::string genericTypesOut = captureRunModule(
+                    genericTypesModule, {}, genericTypesOk, genericTypesError,
+                    tempDir / "generic_types.log");
+                testutil::check(genericTypesOk,
+                                "generic struct and enum program runs: " + genericTypesError);
+                testutil::check(
+                    genericTypesOut == "42\n7\nhi\n3\nx\n42\nok\n1\n1\n1\n9\n1\n5\nnil\n7\n9\n",
+                    "generic struct and enum output matches host: " + genericTypesOut);
+            } else {
+                testutil::check(false, "generic struct and enum bundle loads: " + error);
+            }
+        }
+
         const std::filesystem::path nilPrintPath =
             root / "tests" / "conformance" / "cases" / "nil_print.vyx";
         const std::filesystem::path nilPrintBundle = tempDir / "nil_print.vxx";
@@ -537,6 +562,7 @@ void runSelfhostTests() {
             testutil::check(!ok, name + " stops compilation");
             testutil::check(out.find(needle) != std::string::npos,
                             name + " reports expected message: " + out);
+            return out;
         };
 
         expectCompileError("undef_fn", "let a = 1;\nlet b = nope(a);\n",
@@ -678,6 +704,230 @@ void runSelfhostTests() {
                            "dup_struct.vyx:2:1: duplicate struct 'P'");
         expectCompileError("dup_enum", "enum C { A };\nenum C { B };\n",
                            "dup_enum.vyx:2:1: duplicate enum 'C'");
+        expectCompileError("generic_struct_arity",
+                           "struct Box<T> { value: T };\nlet b: Box<int, string>;\n",
+                           "generic_struct_arity.vyx:2:8: generic struct 'Box' expects 1 type argument(s), got 2");
+        expectCompileError("generic_enum_arity",
+                           "enum Maybe<T> { None, Some };\n"
+                           "let m: Maybe<int, string> = Maybe.None;\n",
+                           "generic_enum_arity.vyx:2:8: generic enum 'Maybe' expects 1 type argument(s), got 2");
+        expectCompileError("generic_struct_missing_args",
+                           "struct Box<T> { value: T };\nlet b: Box;\n",
+                           "generic_struct_missing_args.vyx:2:8: generic struct 'Box' expects 1 type argument(s)");
+        expectCompileError("generic_enum_missing_args",
+                           "enum Maybe<T> { None, Some };\nlet m: Maybe;\n",
+                           "generic_enum_missing_args.vyx:2:8: generic enum 'Maybe' expects 1 type argument(s)");
+        expectCompileError("generic_arg_unknown",
+                           "struct Box<T> { value: T };\nlet b: Box<Missing>;\n",
+                           "generic_arg_unknown.vyx:2:8: unknown type 'Missing'");
+
+        const std::string constAssignOut = expectCompileError(
+            "const_assign_error", "let a = 1;\nconst x = 1;\nx = 2;\n",
+            "const_assign_error.vyx:3:1: cannot assign to const variable 'x'");
+        testutil::check(constAssignOut.find("3 | x = 2;") != std::string::npos,
+                        "const assignment error shows source line: " + constAssignOut);
+        testutil::check(constAssignOut.find("| ^") != std::string::npos,
+                        "const assignment error draws caret at column: " + constAssignOut);
+        expectCompileError("const_compound_error", "const x = 1;\nx += 2;\n",
+                           "const_compound_error.vyx:2:1: cannot assign to const variable 'x'");
+        expectCompileError(
+            "const_closure_error",
+            "fn f() {\n    const y = 1;\n    y = 2;\n}\nlet r = f();\n",
+            "const_closure_error.vyx:3:5: cannot assign to const variable 'y'");
+        expectCompileError("const_upvalue_error",
+                           "const x = 1;\nlet f = fn () {\n    x = 2;\n};\nf();\n",
+                           "const_upvalue_error.vyx:3:5: cannot assign to const variable 'x'");
+        expectCompileError(
+            "const_nested_upvalue_error",
+            "const x = 1;\nlet f = fn () {\n    let g = fn () {\n        x = 2;\n    };\n"
+            "    return g;\n};\nlet h = f();\nh();\n",
+            "const_nested_upvalue_error.vyx:4:9: cannot assign to const variable 'x'");
+
+        const std::string dupFnOut = expectCompileError(
+            "dup_function", "fn dup() { return 1; }\nfn dup() { return 2; }\n",
+            "dup_function.vyx:2:4: duplicate function 'dup'");
+        testutil::check(dupFnOut.find("2 | fn dup() { return 2; }") != std::string::npos,
+                        "duplicate function error shows source line: " + dupFnOut);
+        testutil::check(dupFnOut.find("|    ^") != std::string::npos,
+                        "duplicate function error draws caret at name: " + dupFnOut);
+
+        const std::filesystem::path dupModuleA = tempDir / "dup_module_a.vyx";
+        const std::filesystem::path dupModuleB = tempDir / "dup_module_b.vyx";
+        const std::filesystem::path dupModuleMain = tempDir / "dup_module_main.vyx";
+        writeText(dupModuleA, "fn clash() { return 1; }\n");
+        writeText(dupModuleB, "fn clash() { return 2; }\n");
+        writeText(dupModuleMain,
+                  "import \"dup_module_a.vyx\";\n"
+                  "import \"dup_module_b.vyx\";\n"
+                  "print(clash());\n");
+        bool dupModuleOk = true;
+        const std::string dupModuleOut = captureRunModule(
+            stage2Module,
+            {dupModuleMain.generic_string(), (tempDir / "dup_module_main.vxx").generic_string()},
+            dupModuleOk, error, tempDir / "dup_module_main.log");
+        testutil::check(!dupModuleOk, "duplicate function across modules stops compilation");
+        testutil::check(
+            dupModuleOut.find("dup_module_b.vyx:1:4: duplicate function 'clash'") !=
+                std::string::npos,
+            "duplicate function across modules reports imported file and name: " + dupModuleOut);
+
+        const std::filesystem::path cycleA = tempDir / "cycle_a.vyx";
+        const std::filesystem::path cycleB = tempDir / "cycle_b.vyx";
+        writeText(cycleA, "import \"cycle_b.vyx\";\nprint(1);\n");
+        writeText(cycleB, "import \"cycle_a.vyx\";\n");
+        bool cycleOk = true;
+        const std::string cycleOut = captureRunModule(
+            stage2Module,
+            {cycleA.generic_string(), (tempDir / "cycle_a.vxx").generic_string()}, cycleOk,
+            error, tempDir / "cycle_a.log");
+        testutil::check(!cycleOk, "circular import stops compilation");
+        testutil::check(
+            cycleOut.find("cycle_b.vyx:1:1: circular import detected:") != std::string::npos,
+            "circular import reports cycle location: " + cycleOut);
+        const std::string cycleText = cycleA.generic_string() + " -> " +
+                                      cycleB.generic_string() + " -> " +
+                                      cycleA.generic_string();
+        testutil::check(cycleOut.find(cycleText) != std::string::npos,
+                        "circular import reports the import cycle: " + cycleOut);
+        testutil::check(cycleOut.find("1 | import \"cycle_a.vyx\";") != std::string::npos,
+                        "circular import error shows source line: " + cycleOut);
+        testutil::check(cycleOut.find("| ^") != std::string::npos,
+                        "circular import error draws caret at import: " + cycleOut);
+
+        const std::filesystem::path diamondD = tempDir / "diamond_d.vyx";
+        const std::filesystem::path diamondB = tempDir / "diamond_b.vyx";
+        const std::filesystem::path diamondC = tempDir / "diamond_c.vyx";
+        const std::filesystem::path diamondMain = tempDir / "diamond_main.vyx";
+        writeText(diamondD, "fn deep() { return 7; }\n");
+        writeText(diamondB,
+                  "import \"diamond_d.vyx\";\nfn b() { return deep(); }\n");
+        writeText(diamondC,
+                  "import \"diamond_d.vyx\";\nfn c() { return deep() + 1; }\n");
+        writeText(diamondMain,
+                  "import \"diamond_b.vyx\";\n"
+                  "import \"diamond_c.vyx\";\n"
+                  "print(b() + c());\n");
+        const std::filesystem::path diamondBundle = tempDir / "diamond_main.vxx";
+        const bool diamondBuilt = compileFile(stage2Module, diamondMain, diamondBundle, error);
+        testutil::check(diamondBuilt, "diamond imports compile without a false cycle: " + error);
+        if (diamondBuilt) {
+            vm::BytecodeModule diamondModule;
+            if (vm::loadBundle(diamondBundle.generic_string(), diamondModule, error)) {
+                bool diamondOk = true;
+                std::string diamondError;
+                const std::string diamondOut = captureRunModule(
+                    diamondModule, {}, diamondOk, diamondError, tempDir / "diamond_main.log");
+                testutil::check(diamondOk, "diamond imports program runs: " + diamondError);
+                testutil::check(diamondOut == "15\n",
+                                "diamond imports share one module and run once: " + diamondOut);
+            } else {
+                testutil::check(false, "diamond imports bundle loads: " + error);
+            }
+        }
+
+        const std::filesystem::path pathsDir = tempDir / "norm_paths";
+        std::filesystem::create_directories(pathsDir / "lib", ec);
+        const std::filesystem::path pathsCommon = pathsDir / "common.vyx";
+        const std::filesystem::path pathsLibA = pathsDir / "lib" / "a.vyx";
+        const std::filesystem::path pathsLibB = pathsDir / "lib" / "b.vyx";
+        const std::filesystem::path pathsMain = pathsDir / "main.vyx";
+        writeText(pathsCommon, "fn common() { return 20; }\n");
+        writeText(pathsLibA,
+                  "import \"../common.vyx\";\nfn a() { return common(); }\n");
+        writeText(pathsLibB,
+                  "import \"../common.vyx\";\nfn b() { return common() + 1; }\n");
+        writeText(pathsMain,
+                  "import \"./lib/a.vyx\";\n"
+                  "import \"./lib/../lib/a.vyx\";\n"
+                  "import \"./lib/b.vyx\";\n"
+                  "print(a() + b());\n");
+        const std::filesystem::path pathsRootWithDotDot = pathsDir / "lib" / ".." / "main.vyx";
+        const std::filesystem::path pathsBundle = tempDir / "norm_paths_main.vxx";
+        const bool pathsBuilt = compileFile(stage2Module, pathsRootWithDotDot, pathsBundle, error);
+        testutil::check(pathsBuilt,
+                        "relative imports with . and .. paths compile: " + error);
+        if (pathsBuilt) {
+            vm::BytecodeModule pathsModule;
+            if (vm::loadBundle(pathsBundle.generic_string(), pathsModule, error)) {
+                bool pathsOk = true;
+                std::string pathsError;
+                const std::string pathsOut = captureRunModule(
+                    pathsModule, {}, pathsOk, pathsError, tempDir / "norm_paths_main.log");
+                testutil::check(pathsOk, "normalized import paths program runs: " + pathsError);
+                testutil::check(pathsOut == "41\n",
+                                "normalized import path spellings load each module once: " +
+                                    pathsOut);
+            } else {
+                testutil::check(false, "normalized import paths bundle loads: " + error);
+            }
+        }
+
+        const std::filesystem::path normCycleA = tempDir / "cycle_norm_a.vyx";
+        const std::filesystem::path normCycleB = tempDir / "cycle_norm_b.vyx";
+        writeText(normCycleA, "import \"./cycle_norm_b.vyx\";\nprint(1);\n");
+        writeText(normCycleB, "import \"./sub/../cycle_norm_a.vyx\";\n");
+        const std::filesystem::path normCycleRoot = tempDir / "." / "cycle_norm_a.vyx";
+        bool normCycleOk = true;
+        const std::string normCycleOut = captureRunModule(
+            stage2Module,
+            {normCycleRoot.generic_string(), (tempDir / "cycle_norm_a.vxx").generic_string()},
+            normCycleOk, error, tempDir / "cycle_norm_a.log");
+        testutil::check(!normCycleOk,
+                        "circular import with different path spellings stops compilation");
+        testutil::check(
+            normCycleOut.find("cycle_norm_b.vyx:1:1: circular import detected:") !=
+                std::string::npos,
+            "normalized circular import reports cycle location: " + normCycleOut);
+        const std::string normCycleText = normCycleA.generic_string() + " -> " +
+                                          normCycleB.generic_string() + " -> " +
+                                          normCycleA.generic_string();
+        testutil::check(normCycleOut.find(normCycleText) != std::string::npos,
+                        "normalized circular import reports normalized cycle: " + normCycleOut);
+        testutil::check(
+            normCycleOut.find("1 | import \"./sub/../cycle_norm_a.vyx\";") != std::string::npos,
+            "normalized circular import error shows source line: " + normCycleOut);
+        testutil::check(normCycleOut.find("| ^") != std::string::npos,
+                        "normalized circular import error draws caret: " + normCycleOut);
+
+        const std::filesystem::path selfCycle = tempDir / "self_cycle_norm.vyx";
+        writeText(selfCycle, "import \"././self_cycle_norm.vyx\";\nprint(1);\n");
+        bool selfCycleOk = true;
+        const std::string selfCycleOut = captureRunModule(
+            stage2Module,
+            {selfCycle.generic_string(), (tempDir / "self_cycle_norm.vxx").generic_string()},
+            selfCycleOk, error, tempDir / "self_cycle_norm.log");
+        testutil::check(!selfCycleOk, "self import with dot path stops compilation");
+        testutil::check(
+            selfCycleOut.find("self_cycle_norm.vyx:1:1: circular import detected:") !=
+                std::string::npos,
+            "self import reports cycle location: " + selfCycleOut);
+        const std::string selfCycleText = selfCycle.generic_string() + " -> " +
+                                          selfCycle.generic_string();
+        testutil::check(selfCycleOut.find(selfCycleText) != std::string::npos,
+                        "self import reports normalized cycle: " + selfCycleOut);
+
+        const std::filesystem::path constShadowSource = tempDir / "const_shadow_ok.vyx";
+        writeText(constShadowSource,
+                  "const x = 1;\n{\n  let x = 2;\n  x = 3;\n  print(x);\n}\nprint(x);\n");
+        const std::filesystem::path constShadowBundle = tempDir / "const_shadow_ok.vxx";
+        const bool constShadowBuilt =
+            compileFile(stage2Module, constShadowSource, constShadowBundle, error);
+        testutil::check(constShadowBuilt, "shadowed const scope compiles: " + error);
+        if (constShadowBuilt) {
+            vm::BytecodeModule constShadowModule;
+            if (vm::loadBundle(constShadowBundle.generic_string(), constShadowModule, error)) {
+                bool constShadowOk = true;
+                std::string constShadowError;
+                const std::string constShadowOut = captureRunModule(
+                    constShadowModule, {}, constShadowOk, constShadowError,
+                    tempDir / "const_shadow_ok.log");
+                testutil::check(constShadowOk, "shadowed const scope runs: " + constShadowError);
+                testutil::check(constShadowOut == "3\n1\n",
+                                "shadowed const scope keeps outer const value: " + constShadowOut);
+            } else {
+                testutil::check(false, "shadowed const scope bundle loads: " + error);
+            }
+        }
 
         const std::filesystem::path binarySource = tempDir / "binary_write.vyx";
         const std::filesystem::path binaryOutput = tempDir / "binary_write.dat";
