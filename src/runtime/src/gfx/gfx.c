@@ -1,4 +1,4 @@
-#if !defined(_WIN32)
+﻿#if !defined(_WIN32)
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "gfx.h"
@@ -27,170 +27,9 @@
 #include <time.h>
 #endif
 
-enum {
-    kBackendSoftware = 1,
-    kBackendD3d11 = 2,
-    kUiBatchCapacity = 4096,
-    kInstanceBatchCapacity = 4096,
-    kGfxKeyLeft = 128,
-    kGfxKeyRight,
-    kGfxKeyUp,
-    kGfxKeyDown,
-    kGfxKeySpace,
-    kGfxKeyEnter,
-    kGfxKeyEscape,
-    kGfxKeyShift,
-    kGfxKeyCtrl,
-    kGfxKeyAlt,
-    kGfxKeyTab,
-    kGfxKeyBackspace,
-    kGfxKeyDelete,
-    kGfxKeyHome,
-    kGfxKeyEnd,
-    kGfxKeyPageUp,
-    kGfxKeyPageDown,
-    kGfxKeyInsert,
-    kGfxKeyF1,
-    kGfxKeyF12 = kGfxKeyF1 + 11,
-    kGfxKeyMouseLeft,
-    kGfxKeyMouseRight,
-    kGfxKeyMouseMiddle,
-    kGfxKeyCount = 256,
-};
+#include "gfx_types.h"
+#include "gfx_internal.h"
 
-typedef struct Vertex {
-    float values[8];
-} Vertex;
-
-typedef struct MeshData {
-    Vertex* vertices;
-    uint32_t* indices;
-    size_t vertex_count;
-    size_t index_count;
-} MeshData;
-
-typedef struct Material {
-    float color[3];
-    int unlit;
-    int used;
-} Material;
-
-typedef struct Camera {
-    double fov_degrees;
-    double near_plane;
-    double far_plane;
-    double eye[3];
-    double target[3];
-} Camera;
-
-typedef struct Mat4 {
-    float m[16];
-} Mat4;
-
-typedef struct DrawConstants {
-    float world_view_proj[16];
-    float material_color[4];
-    float light_dir[4];
-    float light_color[4];
-} DrawConstants;
-
-typedef struct Vec3 {
-    double x;
-    double y;
-    double z;
-} Vec3;
-
-typedef struct ClipVertex {
-    float x;
-    float y;
-    float z;
-    float w;
-    float r;
-    float g;
-    float b;
-} ClipVertex;
-
-typedef struct ScreenVertex {
-    float x;
-    float y;
-    float z;
-    float r;
-    float g;
-    float b;
-} ScreenVertex;
-
-typedef struct InstanceData {
-    float model[16];
-    float color[4];
-} InstanceData;
-
-#if defined(_WIN32)
-typedef struct GpuMesh {
-    ID3D11Buffer* vertex_buffer;
-    ID3D11Buffer* index_buffer;
-    UINT index_count;
-    int mesh_handle;
-    int used;
-} GpuMesh;
-#endif
-
-typedef struct SdlPresenter SdlPresenter;
-
-typedef struct GfxApp {
-    int backend;
-    int width;
-    int height;
-    int open;
-    double start_time;
-    double last_frame_time;
-    double delta_time;
-    double light_dir[3];
-    double light_color[3];
-    double mouse_x;
-    double mouse_y;
-    double mouse_delta_x;
-    double mouse_delta_y;
-    int mouse_initialized;
-    unsigned char key_down[kGfxKeyCount];
-    unsigned char key_prev[kGfxKeyCount];
-    int unit_cube_mesh;
-    uint8_t* pixels;
-    float* depth;
-    SdlPresenter* presenter;
-#if defined(_WIN32)
-    HWND hwnd;
-    ID3D11Device* device;
-    ID3D11DeviceContext* context;
-    IDXGISwapChain* swap_chain;
-    ID3D11RenderTargetView* rtv;
-    ID3D11DepthStencilView* dsv;
-    ID3D11DepthStencilState* depth_state;
-    ID3D11DepthStencilState* depth_state_2d;
-    ID3D11RasterizerState* rasterizer_state;
-    ID3D11VertexShader* vertex_shader;
-    ID3D11VertexShader* vertex_shader_instanced;
-    ID3D11PixelShader* pixel_shader;
-    ID3D11PixelShader* pixel_shader_unlit;
-    ID3D11PixelShader* pixel_shader_flat;
-    ID3D11PixelShader* pixel_shader_instanced;
-    ID3D11InputLayout* input_layout;
-    ID3D11InputLayout* input_layout_instanced;
-    ID3D11Buffer* constant_buffer;
-    ID3D11Buffer* ui_vertex_buffer;
-    Vertex* ui_batch;
-    size_t ui_batch_count;
-    ID3D11Buffer* instance_buffer;
-    InstanceData* instance_batch;
-    size_t instance_count;
-    int instance_mesh_handle;
-    int instance_camera_handle;
-    GpuMesh* gpu_meshes;
-    size_t gpu_mesh_count;
-    size_t gpu_mesh_capacity;
-#endif
-} GfxApp;
-
-static const double kPi = 3.14159265358979323846;
 
 #if defined(_WIN32)
 static const char kHlslSource[] =
@@ -275,22 +114,22 @@ static const char kHlslSource[] =
     "}\n";
 #endif
 
-static char* last_error_text = NULL;
-static GfxApp** apps = NULL;
-static size_t app_count = 1;
-static size_t app_capacity = 0;
-static MeshData* meshes = NULL;
-static size_t mesh_count = 1;
-static size_t mesh_capacity = 0;
-static Material* materials = NULL;
-static size_t material_count = 1;
-static size_t material_capacity = 0;
-static Camera* cameras = NULL;
-static size_t camera_count = 1;
-static size_t camera_capacity = 0;
-static int shape_mesh_handles[VYX_GFX_SHAPE_COUNT] = {0};
+char* last_error_text = NULL;
+GfxApp** apps = NULL;
+size_t app_count = 1;
+size_t app_capacity = 0;
+MeshData* meshes = NULL;
+size_t mesh_count = 1;
+size_t mesh_capacity = 0;
+Material* materials = NULL;
+size_t material_count = 1;
+size_t material_capacity = 0;
+Camera* cameras = NULL;
+size_t camera_count = 1;
+size_t camera_capacity = 0;
+int shape_mesh_handles[VYX_GFX_SHAPE_COUNT] = {0};
 
-static void set_error(const char* message) {
+void set_error(const char* message) {
     const char* text = message ? message : "";
     size_t length = strlen(text);
     char* copy = (char*)realloc(last_error_text, length + 1);
@@ -299,7 +138,7 @@ static void set_error(const char* message) {
     last_error_text = copy;
 }
 
-static void clear_error(void) {
+void clear_error(void) {
     if (!last_error_text) {
         last_error_text = (char*)calloc(1, 1);
         return;
@@ -307,7 +146,7 @@ static void clear_error(void) {
     last_error_text[0] = '\0';
 }
 
-static void set_error_text(const char* prefix, const char* detail) {
+void set_error_text(const char* prefix, const char* detail) {
     size_t prefix_length = strlen(prefix);
     size_t detail_length = strlen(detail);
     char* text = (char*)malloc(prefix_length + detail_length + 1);
@@ -318,7 +157,7 @@ static void set_error_text(const char* prefix, const char* detail) {
     free(text);
 }
 
-static int reserve_array(void*** array, size_t* capacity, size_t needed) {
+int reserve_array(void*** array, size_t* capacity, size_t needed) {
     if (needed <= *capacity) return 1;
     size_t next = *capacity ? *capacity * 2 : 8;
     while (next < needed) next *= 2;
@@ -329,7 +168,7 @@ static int reserve_array(void*** array, size_t* capacity, size_t needed) {
     return 1;
 }
 
-static int push_app(GfxApp* app) {
+int push_app(GfxApp* app) {
     size_t index = app_count;
     if (!reserve_array((void***)&apps, &app_capacity, index + 1)) return 0;
     apps[index] = app;
@@ -337,7 +176,7 @@ static int push_app(GfxApp* app) {
     return (int)index;
 }
 
-static int push_mesh(const MeshData* mesh) {
+int push_mesh(const MeshData* mesh) {
     size_t index = mesh_count;
     if (index >= mesh_capacity) {
         size_t next = mesh_capacity ? mesh_capacity * 2 : 8;
@@ -352,7 +191,7 @@ static int push_mesh(const MeshData* mesh) {
     return (int)index;
 }
 
-static int push_material(const Material* material) {
+int push_material(const Material* material) {
     size_t index = material_count;
     if (index >= material_capacity) {
         size_t next = material_capacity ? material_capacity * 2 : 8;
@@ -367,7 +206,7 @@ static int push_material(const Material* material) {
     return (int)index;
 }
 
-static int push_camera(const Camera* camera) {
+int push_camera(const Camera* camera) {
     size_t index = camera_count;
     if (index >= camera_capacity) {
         size_t next = camera_capacity ? camera_capacity * 2 : 8;
@@ -382,12 +221,12 @@ static int push_camera(const Camera* camera) {
     return (int)index;
 }
 
-static GfxApp* find_app(int handle) {
+GfxApp* find_app(int handle) {
     if (handle <= 0 || handle >= (int)app_count) return NULL;
     return apps[handle];
 }
 
-static double monotonic_seconds(void) {
+double monotonic_seconds(void) {
 #if defined(_WIN32)
     LARGE_INTEGER frequency;
     LARGE_INTEGER counter;
@@ -401,7 +240,7 @@ static double monotonic_seconds(void) {
 #endif
 }
 
-static void update_mouse(GfxApp* app, double x, double y) {
+void update_mouse(GfxApp* app, double x, double y) {
     if (!app->mouse_initialized) {
         app->mouse_x = x;
         app->mouse_y = y;
@@ -414,7 +253,7 @@ static void update_mouse(GfxApp* app, double x, double y) {
     app->mouse_y = y;
 }
 
-static void init_app_state(GfxApp* app) {
+void init_app_state(GfxApp* app) {
     const double now = monotonic_seconds();
     app->start_time = now;
     app->last_frame_time = now;
@@ -427,7 +266,7 @@ static void init_app_state(GfxApp* app) {
     app->light_color[2] = 0.9;
 }
 
-static int key_from_name(const char* key) {
+int key_from_name(const char* key) {
     if (!key || !*key) return 0;
     char lower[32];
     size_t length = 0;
@@ -473,7 +312,7 @@ static int key_from_name(const char* key) {
     return 0;
 }
 
-static int key_from_sdl(int32_t symbol) {
+int key_from_sdl(int32_t symbol) {
     if ((symbol >= 'a' && symbol <= 'z') || (symbol >= '0' && symbol <= '9')) return symbol;
     if (symbol >= 'A' && symbol <= 'Z') return tolower(symbol);
     switch (symbol) {
@@ -514,13 +353,13 @@ static int key_from_sdl(int32_t symbol) {
     }
 }
 
-static float color_channel(double value) {
+float color_channel(double value) {
     if (value < 0.0) value = 0.0;
     if (value > 1.0) value = 1.0;
     return (float)value;
 }
 
-static Mat4 multiply_mat4(const Mat4* a, const Mat4* b) {
+Mat4 multiply_mat4(const Mat4* a, const Mat4* b) {
     Mat4 result;
     memset(&result, 0, sizeof(result));
     for (int row = 0; row < 4; ++row) {
@@ -535,7 +374,7 @@ static Mat4 multiply_mat4(const Mat4* a, const Mat4* b) {
     return result;
 }
 
-static Mat4 scale_translation_matrix(double x, double y, double z, double sx, double sy,
+Mat4 scale_translation_matrix(double x, double y, double z, double sx, double sy,
                                      double sz) {
     Mat4 result;
     memset(&result, 0, sizeof(result));
@@ -549,15 +388,15 @@ static Mat4 scale_translation_matrix(double x, double y, double z, double sx, do
     return result;
 }
 
-static Mat4 translation_matrix(double x, double y, double z) {
+Mat4 translation_matrix(double x, double y, double z) {
     return scale_translation_matrix(x, y, z, 1.0, 1.0, 1.0);
 }
 
-static Mat4 scale_matrix(double sx, double sy, double sz) {
+Mat4 scale_matrix(double sx, double sy, double sz) {
     return scale_translation_matrix(0.0, 0.0, 0.0, sx, sy, sz);
 }
 
-static Mat4 rotation_x_matrix(double degrees) {
+Mat4 rotation_x_matrix(double degrees) {
     const double radians = degrees * kPi / 180.0;
     const double cosine = cos(radians);
     const double sine = sin(radians);
@@ -572,7 +411,7 @@ static Mat4 rotation_x_matrix(double degrees) {
     return result;
 }
 
-static Mat4 rotation_y_matrix(double degrees) {
+Mat4 rotation_y_matrix(double degrees) {
     const double radians = degrees * kPi / 180.0;
     const double cosine = cos(radians);
     const double sine = sin(radians);
@@ -587,7 +426,7 @@ static Mat4 rotation_y_matrix(double degrees) {
     return result;
 }
 
-static Mat4 rotation_z_matrix(double degrees) {
+Mat4 rotation_z_matrix(double degrees) {
     const double radians = degrees * kPi / 180.0;
     const double cosine = cos(radians);
     const double sine = sin(radians);
@@ -602,7 +441,7 @@ static Mat4 rotation_z_matrix(double degrees) {
     return result;
 }
 
-static Mat4 shape_matrix(const VyxGfxShape* shape) {
+Mat4 shape_matrix(const VyxGfxShape* shape) {
     const Mat4 scale = scale_matrix(shape->sx, shape->sy, shape->sz);
     const Mat4 rx = rotation_x_matrix(shape->rx);
     const Mat4 ry = rotation_y_matrix(shape->ry);
@@ -615,7 +454,7 @@ static Mat4 shape_matrix(const VyxGfxShape* shape) {
     return result;
 }
 
-static Vec3 normalize_vec3(Vec3 value) {
+Vec3 normalize_vec3(Vec3 value) {
     const double length = sqrt(value.x * value.x + value.y * value.y + value.z * value.z);
     if (length < 1e-12) {
         Vec3 fallback = {0.0, 0.0, 1.0};
@@ -625,16 +464,16 @@ static Vec3 normalize_vec3(Vec3 value) {
     return result;
 }
 
-static Vec3 cross_vec3(Vec3 a, Vec3 b) {
+Vec3 cross_vec3(Vec3 a, Vec3 b) {
     Vec3 result = {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
     return result;
 }
 
-static double dot_vec3(Vec3 a, Vec3 b) {
+double dot_vec3(Vec3 a, Vec3 b) {
     return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
-static Mat4 look_at_matrix(const Camera* camera) {
+Mat4 look_at_matrix(const Camera* camera) {
     Vec3 eye = {camera->eye[0], camera->eye[1], camera->eye[2]};
     Vec3 target = {camera->target[0], camera->target[1], camera->target[2]};
     Vec3 forward = {target.x - eye.x, target.y - eye.y, target.z - eye.z};
@@ -660,7 +499,7 @@ static Mat4 look_at_matrix(const Camera* camera) {
     return result;
 }
 
-static Mat4 perspective_matrix(double fov_degrees, double aspect, double near_plane,
+Mat4 perspective_matrix(double fov_degrees, double aspect, double near_plane,
                                double far_plane) {
     const double scale = 1.0 / tan(fov_degrees * 0.5 * kPi / 180.0);
     Mat4 result;
@@ -673,7 +512,7 @@ static Mat4 perspective_matrix(double fov_degrees, double aspect, double near_pl
     return result;
 }
 
-static void append_vertex(float* data, size_t* count, float x, float y, float z, float nx,
+void append_vertex(float* data, size_t* count, float x, float y, float z, float nx,
                           float ny, float nz, float u, float v) {
     float* vertex = data + *count * 8;
     vertex[0] = x;
@@ -687,7 +526,7 @@ static void append_vertex(float* data, size_t* count, float x, float y, float z,
     ++*count;
 }
 
-static void fill_cube_vertices(float* data, float half, size_t* count) {
+void fill_cube_vertices(float* data, float half, size_t* count) {
     *count = 0;
     append_vertex(data, count, -half, -half, -half, 0.0f, 0.0f, -1.0f, 0.0f, 1.0f);
     append_vertex(data, count, -half, half, -half, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f);
@@ -720,7 +559,7 @@ static void fill_cube_vertices(float* data, float half, size_t* count) {
     append_vertex(data, count, half, -half, half, 0.0f, -1.0f, 0.0f, 1.0f, 1.0f);
 }
 
-static void fill_cube_indices(uint32_t* data) {
+void fill_cube_indices(uint32_t* data) {
     size_t cursor = 0;
     for (uint32_t face = 0; face < 6; ++face) {
         const uint32_t base = face * 4;
@@ -733,17 +572,7 @@ static void fill_cube_indices(uint32_t* data) {
     }
 }
 
-typedef struct MeshBuilder {
-    float* vertices;
-    uint32_t* indices;
-    size_t vertex_count;
-    size_t index_count;
-    size_t vertex_capacity;
-    size_t index_capacity;
-    int failed;
-} MeshBuilder;
-
-static uint32_t mesh_vertex(MeshBuilder* builder, double x, double y, double z, double nx,
+uint32_t mesh_vertex(MeshBuilder* builder, double x, double y, double z, double nx,
                             double ny, double nz, double u, double v) {
     if (builder->failed) return 0;
     if (builder->vertex_count == builder->vertex_capacity) {
@@ -768,7 +597,7 @@ static uint32_t mesh_vertex(MeshBuilder* builder, double x, double y, double z, 
     return (uint32_t)builder->vertex_count++;
 }
 
-static void mesh_triangle(MeshBuilder* builder, uint32_t a, uint32_t b, uint32_t c) {
+void mesh_triangle(MeshBuilder* builder, uint32_t a, uint32_t b, uint32_t c) {
     if (builder->failed) return;
     if (builder->index_count + 3 > builder->index_capacity) {
         size_t next = builder->index_capacity ? builder->index_capacity * 2 : 128;
@@ -785,7 +614,7 @@ static void mesh_triangle(MeshBuilder* builder, uint32_t a, uint32_t b, uint32_t
     builder->indices[builder->index_count++] = c;
 }
 
-static int mesh_builder_finish(MeshBuilder* builder) {
+int mesh_builder_finish(MeshBuilder* builder) {
     int handle = 0;
     if (!builder->failed && builder->vertex_count > 0 && builder->index_count >= 3) {
         handle = vyx_gfx_create_mesh(builder->vertices, (int)builder->vertex_count,
@@ -797,7 +626,7 @@ static int mesh_builder_finish(MeshBuilder* builder) {
     return handle;
 }
 
-static int make_plane_mesh(void) {
+int make_plane_mesh(void) {
     MeshBuilder builder;
     memset(&builder, 0, sizeof(builder));
     mesh_vertex(&builder, -0.5, -0.5, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0);
@@ -809,7 +638,7 @@ static int make_plane_mesh(void) {
     return mesh_builder_finish(&builder);
 }
 
-static int make_cube_mesh(void) {
+int make_cube_mesh(void) {
     float vertices[24 * 8];
     uint32_t indices[36];
     size_t vertex_rows = 0;
@@ -818,7 +647,7 @@ static int make_cube_mesh(void) {
     return vyx_gfx_create_mesh(vertices, (int)vertex_rows, indices, 36);
 }
 
-static int make_sphere_mesh(void) {
+int make_sphere_mesh(void) {
     const int slices = 24;
     const int stacks = 16;
     const double radius = 0.5;
@@ -847,7 +676,7 @@ static int make_sphere_mesh(void) {
     return mesh_builder_finish(&builder);
 }
 
-static int make_cylinder_mesh(void) {
+int make_cylinder_mesh(void) {
     const int segments = 24;
     const double radius = 0.5;
     const double half_height = 0.5;
@@ -890,7 +719,7 @@ static int make_cylinder_mesh(void) {
     return mesh_builder_finish(&builder);
 }
 
-static int make_cone_mesh(void) {
+int make_cone_mesh(void) {
     const int segments = 24;
     const double radius = 0.5;
     const double half_height = 0.5;
@@ -927,7 +756,7 @@ static int make_cone_mesh(void) {
     return mesh_builder_finish(&builder);
 }
 
-static int make_torus_mesh(void) {
+int make_torus_mesh(void) {
     const int major_segments = 24;
     const int minor_segments = 12;
     const double major_radius = 0.35;
@@ -960,7 +789,7 @@ static int make_torus_mesh(void) {
     return mesh_builder_finish(&builder);
 }
 
-static int builtin_mesh_handle(int kind) {
+int builtin_mesh_handle(int kind) {
     if (kind < 0 || kind >= VYX_GFX_SHAPE_COUNT) return 0;
     if (shape_mesh_handles[kind] != 0) return shape_mesh_handles[kind];
     int handle = 0;
@@ -978,7 +807,7 @@ static int builtin_mesh_handle(int kind) {
     return handle;
 }
 
-static uint32_t pack_rgba(float red, float green, float blue, float alpha) {
+uint32_t pack_rgba(float red, float green, float blue, float alpha) {
     const uint32_t r = (uint32_t)(red * 255.0f + 0.5f) & 255u;
     const uint32_t g = (uint32_t)(green * 255.0f + 0.5f) & 255u;
     const uint32_t b = (uint32_t)(blue * 255.0f + 0.5f) & 255u;
@@ -986,11 +815,11 @@ static uint32_t pack_rgba(float red, float green, float blue, float alpha) {
     return r | (g << 8) | (b << 16) | (a << 24);
 }
 
-static uint32_t* pixel_buffer(GfxApp* app) {
+uint32_t* pixel_buffer(GfxApp* app) {
     return (uint32_t*)app->pixels;
 }
 
-static void soft_fill_rect(GfxApp* app, double x, double y, double width, double height,
+void soft_fill_rect(GfxApp* app, double x, double y, double width, double height,
                            float red, float green, float blue) {
     if (!app->pixels) return;
     int x0 = (int)floor(x);
@@ -1011,11 +840,11 @@ static void soft_fill_rect(GfxApp* app, double x, double y, double width, double
     }
 }
 
-static double edge_function(double ax, double ay, double bx, double by, double px, double py) {
+double edge_function(double ax, double ay, double bx, double by, double px, double py) {
     return (px - ax) * (by - ay) - (py - ay) * (bx - ax);
 }
 
-static void soft_fill_triangle(GfxApp* app, const double points[3][2], float red, float green,
+void soft_fill_triangle(GfxApp* app, const double points[3][2], float red, float green,
                                float blue) {
     if (!app->pixels) return;
     const double area = edge_function(points[0][0], points[0][1], points[1][0], points[1][1],
@@ -1058,7 +887,7 @@ static void soft_fill_triangle(GfxApp* app, const double points[3][2], float red
     }
 }
 
-static void soft_line(GfxApp* app, double x1, double y1, double x2, double y2, float red,
+void soft_line(GfxApp* app, double x1, double y1, double x2, double y2, float red,
                       float green, float blue) {
     const double dx = x2 - x1;
     const double dy = y2 - y1;
@@ -1077,7 +906,7 @@ static void soft_line(GfxApp* app, double x1, double y1, double x2, double y2, f
     soft_fill_triangle(app, second, red, green, blue);
 }
 
-static void soft_clear(GfxApp* app, double red, double green, double blue, double alpha) {
+void soft_clear(GfxApp* app, double red, double green, double blue, double alpha) {
     if (!app->pixels) return;
     const uint32_t color =
         pack_rgba(color_channel(red), color_channel(green), color_channel(blue),
@@ -1087,13 +916,13 @@ static void soft_clear(GfxApp* app, double red, double green, double blue, doubl
     for (size_t i = 0; i < count; ++i) pixels[i] = color;
 }
 
-static void soft_begin_frame(GfxApp* app) {
+void soft_begin_frame(GfxApp* app) {
     if (!app->depth) return;
     const size_t count = (size_t)app->width * (size_t)app->height;
     for (size_t i = 0; i < count; ++i) app->depth[i] = 1.0f;
 }
 
-static void transform_point(const Mat4* matrix, float x, float y, float z, float* ox,
+void transform_point(const Mat4* matrix, float x, float y, float z, float* ox,
                             float* oy, float* oz, float* ow) {
     *ox = x * matrix->m[0] + y * matrix->m[4] + z * matrix->m[8] + matrix->m[12];
     *oy = x * matrix->m[1] + y * matrix->m[5] + z * matrix->m[9] + matrix->m[13];
@@ -1101,7 +930,7 @@ static void transform_point(const Mat4* matrix, float x, float y, float z, float
     *ow = x * matrix->m[3] + y * matrix->m[7] + z * matrix->m[11] + matrix->m[15];
 }
 
-static int clip_polygon(const ClipVertex* input, int count, ClipVertex* output, int plane) {
+int clip_polygon(const ClipVertex* input, int count, ClipVertex* output, int plane) {
     int out_count = 0;
     for (int i = 0; i < count; ++i) {
         const ClipVertex a = input[i];
@@ -1127,7 +956,7 @@ static int clip_polygon(const ClipVertex* input, int count, ClipVertex* output, 
     return out_count;
 }
 
-static void soft_raster_screen_triangle(GfxApp* app, const ScreenVertex* v0,
+void soft_raster_screen_triangle(GfxApp* app, const ScreenVertex* v0,
                                         const ScreenVertex* v1, const ScreenVertex* v2) {
     if (!app->pixels || !app->depth) return;
     const double area = edge_function(v0->x, v0->y, v1->x, v1->y, v2->x, v2->y);
@@ -1173,7 +1002,7 @@ static void soft_raster_screen_triangle(GfxApp* app, const ScreenVertex* v0,
     }
 }
 
-static int viewport_vertex(GfxApp* app, const ClipVertex* input, ScreenVertex* output) {
+int viewport_vertex(GfxApp* app, const ClipVertex* input, ScreenVertex* output) {
     if (input->w <= 1e-6f) return 0;
     const double inv_w = 1.0 / (double)input->w;
     const double ndc_x = input->x * inv_w;
@@ -1188,7 +1017,7 @@ static int viewport_vertex(GfxApp* app, const ClipVertex* input, ScreenVertex* o
     return 1;
 }
 
-static void soft_draw_mesh(GfxApp* app, const Camera* camera, const MeshData* mesh,
+void soft_draw_mesh(GfxApp* app, const Camera* camera, const MeshData* mesh,
                            const float* color, const Mat4* world, int unlit) {
     if (!app->pixels || !app->depth || !mesh || !mesh->vertices || !mesh->indices) return;
     const Mat4 view = look_at_matrix(camera);
@@ -1250,7 +1079,7 @@ static void soft_draw_mesh(GfxApp* app, const Camera* camera, const MeshData* me
     }
 }
 
-static int soft_save_bmp(GfxApp* app, const char* path) {
+int soft_save_bmp(GfxApp* app, const char* path) {
     if (!app->pixels || !path) return 0;
     FILE* file = fopen(path, "wb");
     if (!file) return 0;
@@ -1297,13 +1126,13 @@ static int soft_save_bmp(GfxApp* app, const char* path) {
 }
 
 #if defined(_WIN32)
-static void set_error_hr(const char* prefix, HRESULT hr) {
+void set_error_hr(const char* prefix, HRESULT hr) {
     char code[32];
     snprintf(code, sizeof(code), "0x%08lX", (unsigned long)hr);
     set_error_text(prefix, code);
 }
 
-static int key_from_vk(WPARAM vk) {
+int key_from_vk(WPARAM vk) {
     if (vk >= 'A' && vk <= 'Z') return tolower((int)vk);
     if (vk >= '0' && vk <= '9') return (int)vk;
     if (vk >= VK_F1 && vk <= VK_F12) return kGfxKeyF1 + (int)(vk - VK_F1);
@@ -1336,7 +1165,7 @@ static int key_from_vk(WPARAM vk) {
     }
 }
 
-static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
     GfxApp* app = NULL;
     if (message == WM_NCCREATE) {
         CREATESTRUCTW* create = (CREATESTRUCTW*)lParam;
@@ -1383,7 +1212,7 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wParam, LPAR
     return DefWindowProcW(hwnd, message, wParam, lParam);
 }
 
-static void pump_d3d_messages(GfxApp* app) {
+void pump_d3d_messages(GfxApp* app) {
     if (!app) return;
     MSG message;
     while (PeekMessageW(&message, app->hwnd, 0, 0, PM_REMOVE)) {
@@ -1392,7 +1221,7 @@ static void pump_d3d_messages(GfxApp* app) {
     }
 }
 
-static int ensure_window_class(HINSTANCE instance) {
+int ensure_window_class(HINSTANCE instance) {
     static const wchar_t kClassName[] = L"VyxGfxD3D11Window";
     static HINSTANCE registered = NULL;
     if (registered == instance) return 1;
@@ -1409,7 +1238,7 @@ static int ensure_window_class(HINSTANCE instance) {
     return 1;
 }
 
-static wchar_t* to_wide(const char* text) {
+wchar_t* to_wide(const char* text) {
     static const wchar_t fallback[] = L"Vyx";
     if (!text || !*text) {
         wchar_t* out = (wchar_t*)malloc(sizeof(fallback));
@@ -1428,7 +1257,7 @@ static wchar_t* to_wide(const char* text) {
     return out;
 }
 
-static void release_gpu_meshes(GfxApp* app) {
+void release_gpu_meshes(GfxApp* app) {
     for (size_t i = 0; i < app->gpu_mesh_count; ++i) {
         GpuMesh* mesh = &app->gpu_meshes[i];
         if (mesh->used) {
@@ -1442,7 +1271,7 @@ static void release_gpu_meshes(GfxApp* app) {
     app->gpu_mesh_capacity = 0;
 }
 
-static void release_d3d(GfxApp* app) {
+void release_d3d(GfxApp* app) {
     release_gpu_meshes(app);
     if (app->context) {
         ID3D11DeviceContext_ClearState(app->context);
@@ -1479,7 +1308,7 @@ static void release_d3d(GfxApp* app) {
     app->hwnd = NULL;
 }
 
-static int compile_shader(const char* entry_point, const char* target, ID3DBlob** blob) {
+int compile_shader(const char* entry_point, const char* target, ID3DBlob** blob) {
     ID3DBlob* errors = NULL;
     HRESULT hr = D3DCompile(kHlslSource, strlen(kHlslSource), NULL, NULL, NULL, entry_point,
                             target, D3DCOMPILE_ENABLE_STRICTNESS, 0, blob, &errors);
@@ -1510,7 +1339,7 @@ static int compile_shader(const char* entry_point, const char* target, ID3DBlob*
     return 1;
 }
 
-static int create_render_resources(GfxApp* app, int width, int height) {
+int create_render_resources(GfxApp* app, int width, int height) {
     D3D11_TEXTURE2D_DESC depth_desc;
     memset(&depth_desc, 0, sizeof(depth_desc));
     depth_desc.Width = (UINT)width;
@@ -1740,7 +1569,7 @@ static int create_render_resources(GfxApp* app, int width, int height) {
     return 1;
 }
 
-static GpuMesh* ensure_gpu_mesh(GfxApp* app, int mesh_handle) {
+GpuMesh* ensure_gpu_mesh(GfxApp* app, int mesh_handle) {
     for (size_t i = 0; i < app->gpu_mesh_count; ++i) {
         if (app->gpu_meshes[i].used && app->gpu_meshes[i].mesh_handle == mesh_handle) {
             return &app->gpu_meshes[i];
@@ -1798,7 +1627,7 @@ static GpuMesh* ensure_gpu_mesh(GfxApp* app, int mesh_handle) {
     return &app->gpu_meshes[app->gpu_mesh_count - 1];
 }
 
-static int upload_constants(GfxApp* app, const DrawConstants* constants) {
+int upload_constants(GfxApp* app, const DrawConstants* constants) {
     D3D11_MAPPED_SUBRESOURCE mapped;
     memset(&mapped, 0, sizeof(mapped));
     HRESULT hr = ID3D11DeviceContext_Map(app->context, (ID3D11Resource*)app->constant_buffer, 0,
@@ -1812,7 +1641,7 @@ static int upload_constants(GfxApp* app, const DrawConstants* constants) {
     return 1;
 }
 
-static void flush_ui_batch(GfxApp* app) {
+void flush_ui_batch(GfxApp* app) {
     if (!app || app->backend != kBackendD3d11 || app->ui_batch_count == 0) return;
     if (!app->context || !app->input_layout || !app->vertex_shader ||
         !app->pixel_shader_unlit || !app->constant_buffer || !app->ui_vertex_buffer) {
@@ -1860,7 +1689,7 @@ static void flush_ui_batch(GfxApp* app) {
     ID3D11DeviceContext_Draw(app->context, vertex_count, 0);
 }
 
-static Vertex d3d_ui_vertex(GfxApp* app, double x, double y, float red, float green, float blue) {
+Vertex d3d_ui_vertex(GfxApp* app, double x, double y, float red, float green, float blue) {
     Vertex vertex;
     memset(&vertex, 0, sizeof(vertex));
     vertex.values[0] = (float)(x / (double)app->width * 2.0 - 1.0);
@@ -1871,14 +1700,14 @@ static Vertex d3d_ui_vertex(GfxApp* app, double x, double y, float red, float gr
     return vertex;
 }
 
-static void append_ui_vertices(GfxApp* app, const Vertex* vertices, size_t count) {
+void append_ui_vertices(GfxApp* app, const Vertex* vertices, size_t count) {
     if (!app->ui_batch || count > (size_t)kUiBatchCapacity) return;
     if (app->ui_batch_count + count > (size_t)kUiBatchCapacity) flush_ui_batch(app);
     memcpy(app->ui_batch + app->ui_batch_count, vertices, count * sizeof(Vertex));
     app->ui_batch_count += count;
 }
 
-static void flush_instances(GfxApp* app) {
+void flush_instances(GfxApp* app) {
     if (!app || app->backend != kBackendD3d11 || app->instance_count == 0) return;
     GpuMesh* gpu_mesh = NULL;
     for (size_t i = 0; i < app->gpu_mesh_count; ++i) {
@@ -1949,7 +1778,7 @@ static void flush_instances(GfxApp* app) {
                                              0, 0, 0);
 }
 
-static void append_instance(GfxApp* app, int camera_handle, int mesh_handle,
+void append_instance(GfxApp* app, int camera_handle, int mesh_handle,
                             const VyxGfxShape* shape) {
     if (!app || app->backend != kBackendD3d11 || !app->context) return;
     if (camera_handle <= 0 || camera_handle >= (int)camera_count) return;
@@ -1976,7 +1805,7 @@ static void append_instance(GfxApp* app, int camera_handle, int mesh_handle,
     app->instance_batch[app->instance_count++] = data;
 }
 
-static void draw_d3d_gpu_mesh(GfxApp* app, const Camera* camera, GpuMesh* gpu_mesh,
+void draw_d3d_gpu_mesh(GfxApp* app, const Camera* camera, GpuMesh* gpu_mesh,
                               const float* color, const Mat4* world, int unlit) {
     flush_ui_batch(app);
     flush_instances(app);
@@ -2030,7 +1859,7 @@ static void draw_d3d_gpu_mesh(GfxApp* app, const Camera* camera, GpuMesh* gpu_me
     ID3D11DeviceContext_DrawIndexed(app->context, gpu_mesh->index_count, 0, 0);
 }
 
-static int create_d3d_app(int width, int height, const char* title) {
+int create_d3d_app(int width, int height, const char* title) {
     HINSTANCE instance = GetModuleHandleW(NULL);
     if (!ensure_window_class(instance)) {
         set_error("cannot register window class");
@@ -2135,22 +1964,6 @@ static int create_d3d_app(int width, int height, const char* title) {
 }
 #endif
 
-typedef struct SdlApi {
-    void* library;
-    int (*init)(uint32_t flags);
-    void (*quit)(void);
-    void* (*create_window)(const char* title, int x, int y, int width, int height,
-                           uint32_t flags);
-    void (*destroy_window)(void* window);
-    void* (*get_window_surface)(void* window);
-    void* (*create_rgb_surface_from)(void* pixels, int width, int height, int depth, int pitch,
-                                     uint32_t rmask, uint32_t gmask, uint32_t bmask,
-                                     uint32_t amask);
-    void (*free_surface)(void* surface);
-    int (*blit)(void* src, const void* srcrect, void* dst, void* dstrect);
-    int (*update_window_surface)(void* window);
-    int (*poll_event)(void* event);
-} SdlApi;
 
 struct SdlPresenter {
     SdlApi api;
@@ -2158,7 +1971,7 @@ struct SdlPresenter {
     void* frame_surface;
 };
 
-static void* sdl_load_library(const char* const* names, size_t count) {
+void* sdl_load_library(const char* const* names, size_t count) {
 #if defined(_WIN32)
     for (size_t i = 0; i < count; ++i) {
         HMODULE handle = LoadLibraryA(names[i]);
@@ -2173,7 +1986,7 @@ static void* sdl_load_library(const char* const* names, size_t count) {
     return NULL;
 }
 
-static void sdl_unload_library(void* library) {
+void sdl_unload_library(void* library) {
     if (!library) return;
 #if defined(_WIN32)
     FreeLibrary((HMODULE)library);
@@ -2182,7 +1995,7 @@ static void sdl_unload_library(void* library) {
 #endif
 }
 
-static int sdl_bind_symbol(void* library, const char* name, void* target, size_t size) {
+int sdl_bind_symbol(void* library, const char* name, void* target, size_t size) {
 #if defined(_WIN32)
     FARPROC proc = GetProcAddress((HMODULE)library, name);
     if (!proc) return 0;
@@ -2199,7 +2012,7 @@ static int sdl_bind_symbol(void* library, const char* name, void* target, size_t
 #define VYX_SDL_BIND(api, field, symbol_name) \
     sdl_bind_symbol((api)->library, symbol_name, &(api)->field, sizeof((api)->field))
 
-static int sdl_api_load(SdlApi* api) {
+int sdl_api_load(SdlApi* api) {
     memset(api, 0, sizeof(*api));
 #if defined(_WIN32)
     static const char* names[] = {"SDL2.dll"};
@@ -2237,7 +2050,7 @@ static int sdl_api_load(SdlApi* api) {
 
 #undef VYX_SDL_BIND
 
-static int sdl_presenter_open(const char* title, int width, int height, uint8_t* pixels,
+int sdl_presenter_open(const char* title, int width, int height, uint8_t* pixels,
                               SdlPresenter** out) {
     SdlApi api;
     if (!sdl_api_load(&api)) return 0;
@@ -2276,7 +2089,7 @@ static int sdl_presenter_open(const char* title, int width, int height, uint8_t*
     return 1;
 }
 
-static void sdl_presenter_close(SdlPresenter* presenter) {
+void sdl_presenter_close(SdlPresenter* presenter) {
     if (!presenter) return;
     presenter->api.free_surface(presenter->frame_surface);
     presenter->api.destroy_window(presenter->window);
@@ -2285,7 +2098,7 @@ static void sdl_presenter_close(SdlPresenter* presenter) {
     free(presenter);
 }
 
-static void sdl_presenter_poll(GfxApp* app) {
+void sdl_presenter_poll(GfxApp* app) {
     SdlPresenter* presenter = app ? app->presenter : NULL;
     if (!presenter) return;
     union {
@@ -2328,7 +2141,7 @@ static void sdl_presenter_poll(GfxApp* app) {
     }
 }
 
-static void sdl_presenter_present(GfxApp* app) {
+void sdl_presenter_present(GfxApp* app) {
     SdlPresenter* presenter = app ? app->presenter : NULL;
     if (!presenter) return;
     void* target = presenter->api.get_window_surface(presenter->window);
@@ -2337,14 +2150,14 @@ static void sdl_presenter_present(GfxApp* app) {
     presenter->api.update_window_surface(presenter->window);
 }
 
-static void release_soft(GfxApp* app) {
+void release_soft(GfxApp* app) {
     free(app->pixels);
     free(app->depth);
     app->pixels = NULL;
     app->depth = NULL;
 }
 
-static void release_app(GfxApp* app) {
+void release_app(GfxApp* app) {
     if (app->presenter) {
         sdl_presenter_close(app->presenter);
         app->presenter = NULL;
@@ -2356,7 +2169,7 @@ static void release_app(GfxApp* app) {
     app->open = 0;
 }
 
-static int create_software_app(int width, int height, const char* title) {
+int create_software_app(int width, int height, const char* title) {
     GfxApp* app = (GfxApp*)calloc(1, sizeof(GfxApp));
     if (!app) {
         set_error("out of memory");
@@ -2593,116 +2406,12 @@ int vyx_gfx_save_bmp(int app_handle, const char* path) {
     return 1;
 }
 
-int vyx_gfx_create_camera(double fov_degrees, double near_plane, double far_plane) {
-    clear_error();
-    if (fov_degrees <= 1.0 || fov_degrees >= 179.0) {
-        set_error("camera field of view must be between 1 and 179 degrees");
-        return 0;
-    }
-    if (near_plane <= 0.0 || far_plane <= near_plane) {
-        set_error("camera near plane must be positive and smaller than the far plane");
-        return 0;
-    }
-    Camera camera;
-    memset(&camera, 0, sizeof(camera));
-    camera.fov_degrees = fov_degrees;
-    camera.near_plane = near_plane;
-    camera.far_plane = far_plane;
-    camera.eye[0] = 0.0;
-    camera.eye[1] = 0.0;
-    camera.eye[2] = -5.0;
-    camera.target[0] = 0.0;
-    camera.target[1] = 0.0;
-    camera.target[2] = 0.0;
-    int handle = push_camera(&camera);
-    if (handle == 0) {
-        set_error("out of memory");
-        return 0;
-    }
-    return handle;
-}
 
-void vyx_gfx_camera_look_at(int camera_handle, double eye_x, double eye_y, double eye_z,
-                            double target_x, double target_y, double target_z) {
-    if (camera_handle <= 0 || camera_handle >= (int)camera_count) return;
-    Camera* camera = &cameras[camera_handle];
-    camera->eye[0] = eye_x;
-    camera->eye[1] = eye_y;
-    camera->eye[2] = eye_z;
-    camera->target[0] = target_x;
-    camera->target[1] = target_y;
-    camera->target[2] = target_z;
-}
 
-int vyx_gfx_create_mesh(const float* vertices, int vertex_count, const uint32_t* indices,
-                        int index_count) {
-    clear_error();
-    if (!vertices || !indices || vertex_count <= 0 || index_count < 3 || index_count % 3 != 0) {
-        set_error("mesh needs vertices and triangle indices");
-        return 0;
-    }
-    for (int i = 0; i < index_count; ++i) {
-        if (indices[i] >= (uint32_t)vertex_count) {
-            set_error("mesh index is out of range");
-            return 0;
-        }
-    }
-    MeshData mesh;
-    memset(&mesh, 0, sizeof(mesh));
-    mesh.vertices = (Vertex*)malloc((size_t)vertex_count * sizeof(Vertex));
-    mesh.indices = (uint32_t*)malloc((size_t)index_count * sizeof(uint32_t));
-    if (!mesh.vertices || !mesh.indices) {
-        free(mesh.vertices);
-        free(mesh.indices);
-        set_error("out of memory");
-        return 0;
-    }
-    memcpy(mesh.vertices, vertices, (size_t)vertex_count * 8 * sizeof(float));
-    memcpy(mesh.indices, indices, (size_t)index_count * sizeof(uint32_t));
-    mesh.vertex_count = (size_t)vertex_count;
-    mesh.index_count = (size_t)index_count;
-    int handle = push_mesh(&mesh);
-    if (handle == 0) {
-        free(mesh.vertices);
-        free(mesh.indices);
-        set_error("out of memory");
-        return 0;
-    }
-    return handle;
-}
 
-int vyx_gfx_create_cube_mesh(double size) {
-    clear_error();
-    if (size <= 0.0) {
-        set_error("cube size must be positive");
-        return 0;
-    }
-    float vertices[24 * 8];
-    uint32_t indices[36];
-    size_t vertex_rows = 0;
-    fill_cube_vertices(vertices, (float)size * 0.5f, &vertex_rows);
-    fill_cube_indices(indices);
-    return vyx_gfx_create_mesh(vertices, (int)vertex_rows, indices, 36);
-}
 
-int vyx_gfx_create_lit_material(double red, double green, double blue) {
-    clear_error();
-    Material material;
-    memset(&material, 0, sizeof(material));
-    material.color[0] = color_channel(red);
-    material.color[1] = color_channel(green);
-    material.color[2] = color_channel(blue);
-    material.unlit = 0;
-    material.used = 1;
-    int handle = push_material(&material);
-    if (handle == 0) {
-        set_error("out of memory");
-        return 0;
-    }
-    return handle;
-}
 
-static void draw_mesh_world(GfxApp* app, int camera_handle, int mesh_handle,
+void draw_mesh_world(GfxApp* app, int camera_handle, int mesh_handle,
                             const float* color, const Mat4* world, int unlit) {
     if (!app || camera_handle <= 0 || camera_handle >= (int)camera_count) return;
     if (mesh_handle <= 0 || mesh_handle >= (int)mesh_count) return;
@@ -2721,247 +2430,20 @@ static void draw_mesh_world(GfxApp* app, int camera_handle, int mesh_handle,
     }
 }
 
-static void draw_mesh_colored(GfxApp* app, int camera_handle, int mesh_handle,
+void draw_mesh_colored(GfxApp* app, int camera_handle, int mesh_handle,
                               const float* color, double x, double y, double z, double sx,
                               double sy, double sz, int unlit) {
     const Mat4 world = scale_translation_matrix(x, y, z, sx, sy, sz);
     draw_mesh_world(app, camera_handle, mesh_handle, color, &world, unlit);
 }
 
-void vyx_gfx_draw(int app_handle, int camera_handle, int mesh_handle, int material_handle,
-                  double x, double y, double z) {
-    GfxApp* app = find_app(app_handle);
-    if (!app) return;
-    if (mesh_handle <= 0 || mesh_handle >= (int)mesh_count) return;
-    if (material_handle <= 0 || material_handle >= (int)material_count) return;
-    if (!materials[material_handle].used) return;
-    draw_mesh_colored(app, camera_handle, mesh_handle, materials[material_handle].color, x, y, z,
-                      1.0, 1.0, 1.0, materials[material_handle].unlit);
-}
 
-void vyx_gfx_cube(int app_handle, int camera_handle, double x, double y, double z,
-                  double size, double red, double green, double blue) {
-    if (size <= 0.0) {
-        set_error("cube size must be positive");
-        return;
-    }
-    VyxGfxShape shape;
-    memset(&shape, 0, sizeof(shape));
-    shape.x = x;
-    shape.y = y;
-    shape.z = z;
-    shape.sx = size;
-    shape.sy = size;
-    shape.sz = size;
-    shape.red = red;
-    shape.green = green;
-    shape.blue = blue;
-    vyx_gfx_shape(app_handle, camera_handle, VYX_GFX_CUBE, &shape);
-}
 
-void vyx_gfx_shape(int app_handle, int camera_handle, int kind, const VyxGfxShape* shape) {
-    GfxApp* app = find_app(app_handle);
-    if (!app || !shape) return;
-    if (kind < 0 || kind >= VYX_GFX_SHAPE_COUNT) return;
-    if (camera_handle <= 0 || camera_handle >= (int)camera_count) return;
-    int mesh_handle = builtin_mesh_handle(kind);
-    if (mesh_handle == 0) return;
-#if defined(_WIN32)
-    if (app->backend == kBackendD3d11) {
-        flush_ui_batch(app);
-        append_instance(app, camera_handle, mesh_handle, shape);
-        return;
-    }
-#endif
-    if (app->backend == kBackendSoftware) {
-        const float color[3] = {color_channel(shape->red), color_channel(shape->green),
-                                color_channel(shape->blue)};
-        const Mat4 world = shape_matrix(shape);
-        draw_mesh_world(app, camera_handle, mesh_handle, color, &world, 0);
-    }
-}
 
-void vyx_gfx_circle(int app_handle, double cx, double cy, double radius,
-                    double red, double green, double blue) {
-    GfxApp* app = find_app(app_handle);
-    if (!app || radius <= 0.0) return;
-    const float r = color_channel(red);
-    const float g = color_channel(green);
-    const float b = color_channel(blue);
-    const int segments = 48;
-#if defined(_WIN32)
-    if (app->backend == kBackendD3d11) {
-        flush_instances(app);
-        Vertex vertices[3 * 48];
-        for (int i = 0; i < segments; ++i) {
-            const double a0 = 2.0 * kPi * (double)i / (double)segments;
-            const double a1 = 2.0 * kPi * (double)(i + 1) / (double)segments;
-            vertices[i * 3 + 0] = d3d_ui_vertex(app, cx, cy, r, g, b);
-            vertices[i * 3 + 1] = d3d_ui_vertex(app, cx + cos(a0) * radius,
-                                                 cy + sin(a0) * radius, r, g, b);
-            vertices[i * 3 + 2] = d3d_ui_vertex(app, cx + cos(a1) * radius,
-                                                 cy + sin(a1) * radius, r, g, b);
-        }
-        append_ui_vertices(app, vertices, (size_t)(segments * 3));
-        return;
-    }
-#endif
-    if (app->backend == kBackendSoftware) {
-        for (int i = 0; i < segments; ++i) {
-            const double a0 = 2.0 * kPi * (double)i / (double)segments;
-            const double a1 = 2.0 * kPi * (double)(i + 1) / (double)segments;
-            const double points[3][2] = {
-                {cx, cy},
-                {cx + cos(a0) * radius, cy + sin(a0) * radius},
-                {cx + cos(a1) * radius, cy + sin(a1) * radius},
-            };
-            soft_fill_triangle(app, points, r, g, b);
-        }
-    }
-}
 
-void vyx_gfx_ring(int app_handle, double cx, double cy, double inner_radius, double outer_radius,
-                  double red, double green, double blue) {
-    GfxApp* app = find_app(app_handle);
-    if (!app || outer_radius <= 0.0 || inner_radius < 0.0 || inner_radius >= outer_radius) return;
-    const float r = color_channel(red);
-    const float g = color_channel(green);
-    const float b = color_channel(blue);
-    const int segments = 48;
-#if defined(_WIN32)
-    if (app->backend == kBackendD3d11) {
-        flush_instances(app);
-        Vertex vertices[6 * 48];
-        for (int i = 0; i < segments; ++i) {
-            const double a0 = 2.0 * kPi * (double)i / (double)segments;
-            const double a1 = 2.0 * kPi * (double)(i + 1) / (double)segments;
-            const double outer0_x = cx + cos(a0) * outer_radius;
-            const double outer0_y = cy + sin(a0) * outer_radius;
-            const double outer1_x = cx + cos(a1) * outer_radius;
-            const double outer1_y = cy + sin(a1) * outer_radius;
-            const double inner0_x = cx + cos(a0) * inner_radius;
-            const double inner0_y = cy + sin(a0) * inner_radius;
-            const double inner1_x = cx + cos(a1) * inner_radius;
-            const double inner1_y = cy + sin(a1) * inner_radius;
-            vertices[i * 6 + 0] = d3d_ui_vertex(app, outer0_x, outer0_y, r, g, b);
-            vertices[i * 6 + 1] = d3d_ui_vertex(app, outer1_x, outer1_y, r, g, b);
-            vertices[i * 6 + 2] = d3d_ui_vertex(app, inner1_x, inner1_y, r, g, b);
-            vertices[i * 6 + 3] = d3d_ui_vertex(app, outer0_x, outer0_y, r, g, b);
-            vertices[i * 6 + 4] = d3d_ui_vertex(app, inner1_x, inner1_y, r, g, b);
-            vertices[i * 6 + 5] = d3d_ui_vertex(app, inner0_x, inner0_y, r, g, b);
-        }
-        append_ui_vertices(app, vertices, (size_t)(segments * 6));
-        return;
-    }
-#endif
-    if (app->backend == kBackendSoftware) {
-        for (int i = 0; i < segments; ++i) {
-            const double a0 = 2.0 * kPi * (double)i / (double)segments;
-            const double a1 = 2.0 * kPi * (double)(i + 1) / (double)segments;
-            const double outer0[2] = {cx + cos(a0) * outer_radius, cy + sin(a0) * outer_radius};
-            const double outer1[2] = {cx + cos(a1) * outer_radius, cy + sin(a1) * outer_radius};
-            const double inner0[2] = {cx + cos(a0) * inner_radius, cy + sin(a0) * inner_radius};
-            const double inner1[2] = {cx + cos(a1) * inner_radius, cy + sin(a1) * inner_radius};
-            const double first[3][2] = {
-                {outer0[0], outer0[1]}, {outer1[0], outer1[1]}, {inner1[0], inner1[1]},
-            };
-            const double second[3][2] = {
-                {outer0[0], outer0[1]}, {inner1[0], inner1[1]}, {inner0[0], inner0[1]},
-            };
-            soft_fill_triangle(app, first, r, g, b);
-            soft_fill_triangle(app, second, r, g, b);
-        }
-    }
-}
 
-void vyx_gfx_rect(int app_handle, double x, double y, double width, double height,
-                  double red, double green, double blue) {
-    GfxApp* app = find_app(app_handle);
-    if (!app) return;
-    if (width < 0.0) { x += width; width = -width; }
-    if (height < 0.0) { y += height; height = -height; }
-    const float r = color_channel(red);
-    const float g = color_channel(green);
-    const float b = color_channel(blue);
-#if defined(_WIN32)
-    if (app->backend == kBackendD3d11) {
-        const Vertex vertices[6] = {
-            d3d_ui_vertex(app, x, y, r, g, b),
-            d3d_ui_vertex(app, x + width, y, r, g, b),
-            d3d_ui_vertex(app, x + width, y + height, r, g, b),
-            d3d_ui_vertex(app, x, y, r, g, b),
-            d3d_ui_vertex(app, x + width, y + height, r, g, b),
-            d3d_ui_vertex(app, x, y + height, r, g, b),
-        };
-        flush_instances(app);
-        append_ui_vertices(app, vertices, 6);
-        return;
-    }
-#endif
-    if (app->backend == kBackendSoftware) soft_fill_rect(app, x, y, width, height, r, g, b);
-}
 
-void vyx_gfx_line(int app_handle, double x1, double y1, double x2, double y2,
-                  double red, double green, double blue) {
-    GfxApp* app = find_app(app_handle);
-    if (!app) return;
-    const double dx = x2 - x1;
-    const double dy = y2 - y1;
-    const double length = sqrt(dx * dx + dy * dy);
-    if (length < 1e-9) return;
-    const float r = color_channel(red);
-    const float g = color_channel(green);
-    const float b = color_channel(blue);
-    const double half = 0.75;
-    const double ox = -dy / length * half;
-    const double oy = dx / length * half;
-    const double points[6][2] = {
-        {x1 + ox, y1 + oy}, {x2 + ox, y2 + oy}, {x2 - ox, y2 - oy},
-        {x1 + ox, y1 + oy}, {x2 - ox, y2 - oy}, {x1 - ox, y1 - oy},
-    };
-#if defined(_WIN32)
-    if (app->backend == kBackendD3d11) {
-        Vertex vertices[6];
-        for (int i = 0; i < 6; ++i) {
-            vertices[i] = d3d_ui_vertex(app, points[i][0], points[i][1], r, g, b);
-        }
-        flush_instances(app);
-        append_ui_vertices(app, vertices, 6);
-        return;
-    }
-#endif
-    if (app->backend == kBackendSoftware) {
-        const double first[3][2] = {{points[0][0], points[0][1]}, {points[1][0], points[1][1]},
-                                    {points[2][0], points[2][1]}};
-        const double second[3][2] = {{points[3][0], points[3][1]}, {points[4][0], points[4][1]},
-                                     {points[5][0], points[5][1]}};
-        soft_fill_triangle(app, first, r, g, b);
-        soft_fill_triangle(app, second, r, g, b);
-    }
-}
 
-void vyx_gfx_tri(int app_handle, double x1, double y1, double x2, double y2,
-                 double x3, double y3, double red, double green, double blue) {
-    GfxApp* app = find_app(app_handle);
-    if (!app) return;
-    const float r = color_channel(red);
-    const float g = color_channel(green);
-    const float b = color_channel(blue);
-    const double points[3][2] = {{x1, y1}, {x2, y2}, {x3, y3}};
-#if defined(_WIN32)
-    if (app->backend == kBackendD3d11) {
-        const Vertex vertices[3] = {
-            d3d_ui_vertex(app, x1, y1, r, g, b),
-            d3d_ui_vertex(app, x2, y2, r, g, b),
-            d3d_ui_vertex(app, x3, y3, r, g, b),
-        };
-        flush_instances(app);
-        append_ui_vertices(app, vertices, 3);
-        return;
-    }
-#endif
-    if (app->backend == kBackendSoftware) soft_fill_triangle(app, points, r, g, b);
-}
 
 void vyx_gfx_poll(int app_handle) {
     GfxApp* app = find_app(app_handle);
@@ -2989,90 +2471,11 @@ double vyx_gfx_delta_time(int app_handle) {
     return app ? app->delta_time : 0.0;
 }
 
-int vyx_gfx_create_quad_mesh(double width, double height) {
-    clear_error();
-    if (width <= 0.0 || height <= 0.0) {
-        set_error("quad size must be positive");
-        return 0;
-    }
-    const double half_width = width * 0.5;
-    const double half_height = height * 0.5;
-    MeshBuilder builder;
-    memset(&builder, 0, sizeof(builder));
-    mesh_vertex(&builder, -half_width, -half_height, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0);
-    mesh_vertex(&builder, half_width, -half_height, 0.0, 0.0, 0.0, -1.0, 1.0, 1.0);
-    mesh_vertex(&builder, half_width, half_height, 0.0, 0.0, 0.0, -1.0, 1.0, 0.0);
-    mesh_vertex(&builder, -half_width, half_height, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0);
-    mesh_triangle(&builder, 0, 1, 2);
-    mesh_triangle(&builder, 0, 2, 3);
-    return mesh_builder_finish(&builder);
-}
 
-void vyx_gfx_destroy_mesh(int mesh_handle) {
-    if (mesh_handle <= 0 || mesh_handle >= (int)mesh_count) return;
-    MeshData* mesh = &meshes[mesh_handle];
-    free(mesh->vertices);
-    free(mesh->indices);
-    memset(mesh, 0, sizeof(*mesh));
-    for (int kind = 0; kind < VYX_GFX_SHAPE_COUNT; ++kind) {
-        if (shape_mesh_handles[kind] == mesh_handle) shape_mesh_handles[kind] = 0;
-    }
-#if defined(_WIN32)
-    for (size_t i = 1; i < app_count; ++i) {
-        GfxApp* app = apps[i];
-        if (!app || app->backend != kBackendD3d11) continue;
-        for (size_t m = 0; m < app->gpu_mesh_count; ++m) {
-            GpuMesh* gpu = &app->gpu_meshes[m];
-            if (!gpu->used || gpu->mesh_handle != mesh_handle) continue;
-            if (gpu->vertex_buffer) ID3D11Buffer_Release(gpu->vertex_buffer);
-            if (gpu->index_buffer) ID3D11Buffer_Release(gpu->index_buffer);
-            memset(gpu, 0, sizeof(*gpu));
-        }
-        if (app->instance_mesh_handle == mesh_handle) {
-            app->instance_count = 0;
-            app->instance_mesh_handle = 0;
-        }
-    }
-#endif
-}
 
-int vyx_gfx_create_unlit_material(double red, double green, double blue) {
-    clear_error();
-    Material material;
-    memset(&material, 0, sizeof(material));
-    material.color[0] = color_channel(red);
-    material.color[1] = color_channel(green);
-    material.color[2] = color_channel(blue);
-    material.unlit = 1;
-    material.used = 1;
-    int handle = push_material(&material);
-    if (handle == 0) {
-        set_error("out of memory");
-        return 0;
-    }
-    return handle;
-}
 
-void vyx_gfx_destroy_material(int material_handle) {
-    if (material_handle <= 0 || material_handle >= (int)material_count) return;
-    memset(&materials[material_handle], 0, sizeof(Material));
-}
 
-void vyx_gfx_set_light_direction(int app_handle, double x, double y, double z) {
-    GfxApp* app = find_app(app_handle);
-    if (!app) return;
-    app->light_dir[0] = x;
-    app->light_dir[1] = y;
-    app->light_dir[2] = z;
-}
 
-void vyx_gfx_set_light_color(int app_handle, double red, double green, double blue) {
-    GfxApp* app = find_app(app_handle);
-    if (!app) return;
-    app->light_color[0] = color_channel(red);
-    app->light_color[1] = color_channel(green);
-    app->light_color[2] = color_channel(blue);
-}
 
 int vyx_gfx_key_down(int app_handle, const char* key) {
     GfxApp* app = find_app(app_handle);
@@ -3110,28 +2513,3 @@ double vyx_gfx_mouse_delta_y(int app_handle) {
     return app ? app->mouse_delta_y : 0.0;
 }
 
-int vyx_gfx_map_point(int app_handle, int camera_handle, double x, double y, double z,
-                      double* out_x, double* out_y, double* out_depth) {
-    GfxApp* app = find_app(app_handle);
-    if (!app || camera_handle <= 0 || camera_handle >= (int)camera_count) return 0;
-    const Camera* camera = &cameras[camera_handle];
-    const Mat4 view = look_at_matrix(camera);
-    const double aspect = (double)app->width / (double)app->height;
-    const Mat4 projection = perspective_matrix(camera->fov_degrees, aspect, camera->near_plane,
-                                               camera->far_plane);
-    const Mat4 view_projection = multiply_mat4(&view, &projection);
-    float clip_x = 0.0f;
-    float clip_y = 0.0f;
-    float clip_z = 0.0f;
-    float clip_w = 0.0f;
-    transform_point(&view_projection, (float)x, (float)y, (float)z, &clip_x, &clip_y, &clip_z,
-                    &clip_w);
-    if (clip_w <= 1e-6f) return 0;
-    const double ndc_x = (double)clip_x / (double)clip_w;
-    const double ndc_y = (double)clip_y / (double)clip_w;
-    const double ndc_z = (double)clip_z / (double)clip_w;
-    if (out_x) *out_x = (ndc_x + 1.0) * 0.5 * (double)app->width;
-    if (out_y) *out_y = (1.0 - ndc_y) * 0.5 * (double)app->height;
-    if (out_depth) *out_depth = ndc_z;
-    return 1;
-}
