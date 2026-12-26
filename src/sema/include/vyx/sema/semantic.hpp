@@ -42,8 +42,21 @@ private:
     std::unordered_map<std::string, int> genericFunctions_;
     std::unordered_map<std::string, int> genericSpecializations_;
     std::unordered_map<std::string, Type> activeTypeBindings_;
+    struct GenericStructInfo {
+        std::vector<std::string> typeParams;
+        std::vector<std::string> fieldNames;
+        std::vector<std::string> fieldAnnotations;
+        std::vector<SourceLocation> fieldLocations;
+    };
+    struct GenericEnumInfo {
+        std::vector<std::string> typeParams;
+        std::vector<std::string> variants;
+    };
     std::unordered_map<std::string, StructType> structs_;
     std::unordered_map<std::string, EnumType> enums_;
+    std::unordered_map<std::string, GenericStructInfo> genericStructs_;
+    std::unordered_map<std::string, GenericEnumInfo> genericEnums_;
+    std::unordered_map<std::string, std::string> instantiatedGenericTypes_;
     /* Closures found while analyzing, in discovery order.  Each gets an
        index into module.functions during lowering. */
     std::vector<const ast::FnExpr*> closures_;
