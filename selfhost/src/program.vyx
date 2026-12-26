@@ -106,9 +106,10 @@ fn compileFunctionAt(ctx: dict, idx) {
 }
 
 fn tryImportPath(base, rel) {
-    let c = base + rel;
+    let c = normalizePath(base + rel);
     if (fs_exists(c)) { return c; }
-    if (fs_exists(c + ".vyx")) { return c + ".vyx"; }
+    let c2 = normalizePath(base + rel + ".vyx");
+    if (fs_exists(c2)) { return c2; }
     return "";
 }
 
@@ -139,11 +140,8 @@ fn searchStdlibUp(startDir, rel) {
     let done = 0;
     let found = "";
     while (done == 0) {
-        let c = dir + "stdlib/" + rel;
-        if (fs_exists(c)) { found = c; done = 1; }
-        else {
-            if (fs_exists(c + ".vyx")) { found = c + ".vyx"; done = 1; }
-        }
+        let c = tryImportPath(dir + "stdlib/", rel);
+        if (c != "") { found = c; done = 1; }
         if (done == 0) {
             if (dir == "") { done = 1; }
             else { dir = parentDirOf(dir); }
@@ -170,20 +168,49 @@ fn resolveModulePath(baseDir, rel) {
     return "";
 }
 
+fn loadStackIndex(ctx: dict, path) {
+    let stack = dictGet(ctx, "loadStack");
+    let depth = dictGet(ctx, "loadDepth");
+    let i = 0;
+    while (i < depth) {
+        if (stack[i] == path) { return i; }
+        i += 1;
+    }
+    return -1;
+}
+
 fn loadModuleInto(ctx: dict, path) {
+    let norm = normalizePath(path);
+    let cycleStart = loadStackIndex(ctx, norm);
+    if (cycleStart >= 0) {
+        let stack = dictGet(ctx, "loadStack");
+        let depth = dictGet(ctx, "loadDepth");
+        let cycle = norm;
+        let ci = cycleStart + 1;
+        while (ci < depth) {
+            cycle += " -> " + stack[ci];
+            ci += 1;
+        }
+        cycle += " -> " + norm;
+        fail(ctx, "circular import detected: " + cycle);
+    }
     let visited = dictGet(ctx, "visited");
-    if (dictHas(visited, path)) { return 0; }
-    setD(visited, path, 1);
-    if (!fs_exists(path)) { fail(ctx, "cannot read " + path); }
+    if (dictHas(visited, norm)) { return 0; }
+    setD(visited, norm, 1);
+    let depthNow = dictGet(ctx, "loadDepth");
+    let loadStack = dictGet(ctx, "loadStack");
+    loadStack[depthNow] = norm;
+    setD(ctx, "loadDepth", depthNow + 1);
+    if (!fs_exists(norm)) { fail(ctx, "cannot read " + norm); }
     let prevNt = dictGet(ctx, "nt");
     let start = prevNt;
     let isRoot = 0;
     if (prevNt == 0) { isRoot = 1; }
-    let src = fs_read_file(path);
+    let src = fs_read_file(norm);
     let mn = dictGet(ctx, "mn");
     let mName = dictGet(ctx, "mName");
     let mSrc = dictGet(ctx, "mSrc");
-    mName[mn] = path;
+    mName[mn] = norm;
     mSrc[mn] = src;
     setD(ctx, "curMod", mn);
     setD(ctx, "mn", mn + 1);
@@ -197,7 +224,7 @@ fn loadModuleInto(ctx: dict, path) {
     }
     let tk = dictGet(ctx, "tk");
     let ts = dictGet(ctx, "ts");
-    let baseDir = dirOf(path);
+    let baseDir = dirOf(norm);
     let imports = newArray(256);
     let importTok = newArray(256);
     let inN = 0;
@@ -228,9 +255,11 @@ fn loadModuleInto(ctx: dict, path) {
             setD(ctx, "pos", importTok[j]);
             fail(ctx, "cannot read module '" + rel + "'");
         }
+        setD(ctx, "pos", importTok[j]);
         loadModuleInto(ctx, full);
         j += 1;
     }
+    setD(ctx, "loadDepth", depthNow);
     return 0;
 }
 
