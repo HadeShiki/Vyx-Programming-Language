@@ -113,6 +113,18 @@ ast::Module Parser::parseModule() {
 std::string Parser::parseTypeName() {
     Token token = matchOrError(TokenKind::Identifier, "expected a type name");
     std::string name(token.lexeme);
+    if (match(TokenKind::Lt)) {
+        name += '<';
+        if (!check(TokenKind::Gt)) {
+            while (true) {
+                name += parseTypeName();
+                if (!match(TokenKind::Comma)) break;
+                name += ',';
+            }
+        }
+        matchOrError(TokenKind::Gt, "expected '>' after type arguments");
+        name += '>';
+    }
     while (match(TokenKind::Question)) name += '?';
     return name;
 }
@@ -341,6 +353,17 @@ std::unique_ptr<ast::BaseStmt> Parser::parseStruct() {
     stmt->location = keyword.location;
     matchOrError(TokenKind::Identifier, "expected struct name after 'struct'");
     stmt->name = std::string(previous().lexeme);
+    if (match(TokenKind::Lt)) {
+        if (!check(TokenKind::Gt)) {
+            while (true) {
+                Token typeParam = matchOrError(TokenKind::Identifier, "expected a type parameter name");
+                if (typeParam.kind == TokenKind::Identifier)
+                    stmt->typeParameters.push_back(std::string(typeParam.lexeme));
+                if (!match(TokenKind::Comma)) break;
+            }
+        }
+        matchOrError(TokenKind::Gt, "expected '>' after type parameters");
+    }
     matchOrError(TokenKind::LBrace, "expected '{' after struct name");
     while (!check(TokenKind::RBrace) && !check(TokenKind::End)) {
         ast::StructField field;
@@ -363,6 +386,17 @@ std::unique_ptr<ast::BaseStmt> Parser::parseEnum() {
     stmt->location = keyword.location;
     matchOrError(TokenKind::Identifier, "expected enum name after 'enum'");
     stmt->name = std::string(previous().lexeme);
+    if (match(TokenKind::Lt)) {
+        if (!check(TokenKind::Gt)) {
+            while (true) {
+                Token typeParam = matchOrError(TokenKind::Identifier, "expected a type parameter name");
+                if (typeParam.kind == TokenKind::Identifier)
+                    stmt->typeParameters.push_back(std::string(typeParam.lexeme));
+                if (!match(TokenKind::Comma)) break;
+            }
+        }
+        matchOrError(TokenKind::Gt, "expected '>' after type parameters");
+    }
     matchOrError(TokenKind::LBrace, "expected '{' after enum name");
     while (!check(TokenKind::RBrace) && !check(TokenKind::End)) {
         ast::EnumVariant variant;
@@ -634,6 +668,48 @@ std::unique_ptr<ast::BaseExpr> Parser::parseUnary() {
 
 std::unique_ptr<ast::BaseExpr> Parser::parseCall() {
     auto expr = parsePrimary();
+
+    /* Generic enum variant access: Enum<Type>.Variant. */
+    if (auto* ident = dynamic_cast<ast::IdentifierExpr*>(expr.get())) {
+        if (check(TokenKind::Lt)) {
+            std::size_t look = current_;
+            int depth = 0;
+            bool valid = true;
+            bool sawType = false;
+            while (look < tokens_.size()) {
+                TokenKind kind = tokens_[look].kind;
+                if (kind == TokenKind::Lt) {
+                    ++depth;
+                    ++look;
+                } else if (kind == TokenKind::Gt) {
+                    --depth;
+                    ++look;
+                    if (depth == 0) break;
+                } else if (kind == TokenKind::Identifier || kind == TokenKind::Comma ||
+                           kind == TokenKind::Question) {
+                    if (kind == TokenKind::Identifier) sawType = true;
+                    ++look;
+                } else {
+                    valid = false;
+                    break;
+                }
+            }
+            if (valid && depth == 0 && sawType && look < tokens_.size() &&
+                tokens_[look].kind == TokenKind::Dot) {
+                advance();
+                std::string suffix = "<";
+                if (!check(TokenKind::Gt)) {
+                    while (true) {
+                        suffix += parseTypeName();
+                        if (!match(TokenKind::Comma)) break;
+                    }
+                }
+                matchOrError(TokenKind::Gt, "expected '>' after type arguments");
+                suffix += ">";
+                ident->name += suffix;
+            }
+        }
+    }
 
     for (;;) {
         if (match(TokenKind::Dot)) {
