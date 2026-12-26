@@ -151,6 +151,55 @@ struct FunctionLowerer {
             return resultReg;
         }
         if (const auto* binary = dynamic_cast<const ast::BinaryExpr*>(&expr)) {
+            if (binary->op == "&&" || binary->op == "||") {
+                int left = lowerExpr(*binary->left);
+                int resultReg = fresh();
+                ir::Inst condJump;
+                condJump.opcode = binary->op == "&&" ? ir::Opcode::JumpIfFalse
+                                                      : ir::Opcode::JumpIfTrue;
+                condJump.src1 = left;
+                int altJump = emit(condJump);
+                int right = lowerExpr(*binary->right);
+                int rightBool = fresh();
+                {
+                    ir::Inst combine;
+                    combine.opcode = binary->op == "&&" ? ir::Opcode::And : ir::Opcode::Or;
+                    combine.dst = rightBool;
+                    combine.src1 = right;
+                    combine.src2 = right;
+                    emit(combine);
+                }
+                {
+                    ir::Inst move;
+                    move.opcode = ir::Opcode::Move;
+                    move.dst = resultReg;
+                    move.src1 = rightBool;
+                    emit(move);
+                }
+                ir::Inst jumpEnd;
+                jumpEnd.opcode = ir::Opcode::Jump;
+                int endJump = emit(jumpEnd);
+                fn.code[static_cast<std::size_t>(altJump)].imm =
+                    static_cast<int>(fn.code.size());
+                int shortReg = fresh();
+                {
+                    ir::Inst init;
+                    init.opcode = ir::Opcode::Constant;
+                    init.dst = shortReg;
+                    init.constant = (binary->op == "&&") ? false : true;
+                    emit(init);
+                }
+                {
+                    ir::Inst move;
+                    move.opcode = ir::Opcode::Move;
+                    move.dst = resultReg;
+                    move.src1 = shortReg;
+                    emit(move);
+                }
+                fn.code[static_cast<std::size_t>(endJump)].imm =
+                    static_cast<int>(fn.code.size());
+                return resultReg;
+            }
             int left = lowerExpr(*binary->left);
             int right = lowerExpr(*binary->right);
             int dst = fresh();

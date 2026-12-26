@@ -1,0 +1,108 @@
+fn withoutLast(s) {
+    let out = "";
+    let i = 0;
+    let n = len(s) - 1;
+    while (i < n) {
+        out += strCharAt(s, i);
+        i += 1;
+    }
+    return out;
+}
+
+fn isOptionalType(t) {
+    let n = len(t);
+    if (n > 0 && strCharAt(t, n - 1) == "?") { return true; }
+    return false;
+}
+
+fn stripOptional(t) {
+    let out = t;
+    while (isOptionalType(out)) { out = withoutLast(out); }
+    return out;
+}
+
+fn baseTypeOf(t) {
+    return stripOptional(t);
+}
+
+fn startsWith(s, p) {
+    let n = len(p);
+    if (len(s) < n) { return false; }
+    let i = 0;
+    while (i < n) {
+        if (strCharAt(s, i) != strCharAt(p, i)) { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+fn indexOfChar(s, ch) {
+    let i = 0;
+    let n = len(s);
+    while (i < n) {
+        if (strCharAt(s, i) == ch) { return i; }
+        i += 1;
+    }
+    return -1;
+}
+
+fn genericBaseName(t) {
+    let b = baseTypeOf(t);
+    let idx = indexOfChar(b, "<");
+    if (idx < 0) { return b; }
+    return strSubstr(b, 0, idx);
+}
+
+fn hasGenericArgs(t) {
+    let b = baseTypeOf(t);
+    return indexOfChar(b, "<") >= 0;
+}
+
+fn splitTypeArgs(inner) {
+    let out = newArray(33);
+    let n = len(inner);
+    if (n == 0) { out[0] = 0; return out; }
+    let count = 0;
+    let depth = 0;
+    let cur = "";
+    let i = 0;
+    while (i < n) {
+        let c = strCharAt(inner, i);
+        if (c == "<") {
+            depth += 1;
+            cur += c;
+        }
+        else {
+            if (c == ">") {
+                depth -= 1;
+                cur += c;
+            }
+            else {
+                if (c == "," && depth == 0) {
+                    count += 1;
+                    out[count] = cur;
+                    cur = "";
+                }
+                else { cur += c; }
+            }
+        }
+        i += 1;
+    }
+    count += 1;
+    out[count] = cur;
+    out[0] = count;
+    return out;
+}
+
+fn typeArgsOf(t) {
+    let b = baseTypeOf(t);
+    let idx = indexOfChar(b, "<");
+    if (idx < 0) {
+        let empty = newArray(33);
+        empty[0] = 0;
+        return empty;
+    }
+    let inner = strSubstr(b, idx + 1, len(b) - idx - 2);
+    return splitTypeArgs(inner);
+}
+

@@ -34,6 +34,7 @@
 - `nil` and `T` are assignable to `T?`; `T?` is not implicitly assignable to `T`.
 - Array element access is bounds-checked at runtime; out-of-bounds is a runtime error.
 - Struct field access is type-checked at compile time; field access `obj.field` and assignment `obj.field = v` are supported.
+- `&&` and `||` short-circuit: the right operand is evaluated only when the left operand does not decide the result. This applies to the VM, LLVM/native, and selfhost compilers.
 
 ### 1.4 Type inference
 
