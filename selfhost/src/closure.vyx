@@ -34,7 +34,17 @@ fn upvalueName(ctx: dict, idx) {
     return uvName[fUvStart[fnIdx] + idx];
 }
 
-fn addUpvalue(ctx: dict, fnIdx, name, isLocal, regOrSlot, typeName) {
+fn upvalueConstAt(ctx: dict, fnIdx, idx) {
+    let fUvStart = dictGet(ctx, "fUvStart");
+    let uvConst = dictGet(ctx, "uvConst");
+    return uvConst[fUvStart[fnIdx] + idx];
+}
+
+fn upvalueConst(ctx: dict, idx) {
+    return upvalueConstAt(ctx, dictGet(ctx, "curFn"), idx);
+}
+
+fn addUpvalue(ctx: dict, fnIdx, name, isLocal, regOrSlot, typeName, isConst) {
     let existing = upvalueIndexIn(ctx, fnIdx, name);
     if (existing >= 0) { return existing; }
     let fUvStart = dictGet(ctx, "fUvStart");
@@ -43,6 +53,7 @@ fn addUpvalue(ctx: dict, fnIdx, name, isLocal, regOrSlot, typeName) {
     let uvLocal = dictGet(ctx, "uvLocal");
     let uvSlot = dictGet(ctx, "uvSlot");
     let uvType = dictGet(ctx, "uvType");
+    let uvConst = dictGet(ctx, "uvConst");
     let idx = fUvLen[fnIdx];
     let pos = dictGet(ctx, "uvN");
     if (idx == 0) { fUvStart[fnIdx] = pos; }
@@ -51,6 +62,8 @@ fn addUpvalue(ctx: dict, fnIdx, name, isLocal, regOrSlot, typeName) {
     else { uvLocal[pos] = 0; }
     uvSlot[pos] = regOrSlot;
     uvType[pos] = typeName;
+    if (isConst == 1) { uvConst[pos] = 1; }
+    else { uvConst[pos] = 0; }
     setD(ctx, "uvN", pos + 1);
     fUvLen[fnIdx] = idx + 1;
     return idx;
@@ -65,15 +78,18 @@ fn recordClosure(ctx: dict, fnIdx) {
     let pLocName = dictGet(ctx, "pLocName");
     let pLocSlot = dictGet(ctx, "pLocSlot");
     let pLocType = dictGet(ctx, "pLocType");
+    let pLocConst = dictGet(ctx, "pLocConst");
     let start = dictGet(ctx, "pLocN");
     let ns = dictGet(ctx, "ns");
     let ln = dictGet(ctx, "ln");
     let lt = dictGet(ctx, "lt");
+    let lc = dictGet(ctx, "lc");
     let i = 0;
     while (i < ns) {
         pLocName[start + i] = ln[i];
         pLocSlot[start + i] = i;
         pLocType[start + i] = lt[i];
+        pLocConst[start + i] = lc[i];
         i += 1;
     }
     pLocStart[fnIdx] = start;
@@ -86,6 +102,7 @@ fn ensureCapture(ctx: dict, fnIdx, name) {
     let existing = upvalueIndexIn(ctx, fnIdx, name);
     if (existing >= 0) {
         setD(ctx, "capType", upvalueTypeAt(ctx, fnIdx, existing));
+        setD(ctx, "capConst", upvalueConstAt(ctx, fnIdx, existing));
         return existing;
     }
     let parFn = dictGet(ctx, "parFn");
@@ -96,14 +113,17 @@ fn ensureCapture(ctx: dict, fnIdx, name) {
     let pLocName = dictGet(ctx, "pLocName");
     let pLocSlot = dictGet(ctx, "pLocSlot");
     let pLocType = dictGet(ctx, "pLocType");
+    let pLocConst = dictGet(ctx, "pLocConst");
     let start = pLocStart[fnIdx];
     let count = pLocLen[fnIdx];
     let i = count - 1;
     while (i >= 0) {
         if (pLocName[start + i] == name) {
             let t = pLocType[start + i];
-            let idx = addUpvalue(ctx, fnIdx, name, 1, pLocSlot[start + i], t);
+            let c = pLocConst[start + i];
+            let idx = addUpvalue(ctx, fnIdx, name, 1, pLocSlot[start + i], t, c);
             setD(ctx, "capType", t);
+            setD(ctx, "capConst", c);
             return idx;
         }
         i -= 1;
@@ -111,8 +131,10 @@ fn ensureCapture(ctx: dict, fnIdx, name) {
     let outerIdx = ensureCapture(ctx, parent, name);
     if (outerIdx < 0) { return -1; }
     let t = dictGet(ctx, "capType");
-    let idx2 = addUpvalue(ctx, fnIdx, name, 0, outerIdx, t);
+    let c2 = dictGet(ctx, "capConst");
+    let idx2 = addUpvalue(ctx, fnIdx, name, 0, outerIdx, t, c2);
     setD(ctx, "capType", t);
+    setD(ctx, "capConst", c2);
     return idx2;
 }
 
