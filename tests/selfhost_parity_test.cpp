@@ -254,14 +254,7 @@ void runSelfhostParityTests() {
     const std::vector<std::filesystem::path> files = collectPrograms(root);
     testutil::check(!files.empty(), "selfhost parity: program files found");
 
-    const std::map<std::string, std::string> knownGaps = {
-        {"examples/gfx_cube.vyx", "compile-missing"},
-        {"examples/stdlib_demo.vyx", "compile-missing"},
-        {"tests/integration/collections.vyx", "compile-missing"},
-        {"tests/integration/stdlib.vyx", "compile-missing"},
-        {"tests/integration/string_stdlib.vyx", "compile-missing"},
-        {"tests/stdlib_depth_test.vyx", "compile-missing"},
-    };
+    const std::map<std::string, std::string> knownGaps = {};
 
     std::size_t matches = 0;
     std::size_t gaps = 0;
