@@ -405,6 +405,75 @@ void runSelfhostTests() {
             }
         }
 
+        struct StdlibCase {
+            const char* name;
+            const char* relPath;
+            const char* expected;
+        };
+        const StdlibCase stdlibCases[] = {
+            {"collections_stdlib", "tests/integration/collections.vyx", "collections ok\n"},
+            {"stdlib_integration", "tests/integration/stdlib.vyx", "stdlib ok\n"},
+            {"string_stdlib", "tests/integration/string_stdlib.vyx", "string stdlib ok\n"},
+            {"stdlib_depth", "tests/stdlib_depth_test.vyx", "stdlib depth ok\n"},
+            {"stdlib_demo", "examples/stdlib_demo.vyx",
+             "max(10, 20):\n20\nabs(-7):\n7\nsign(-3):\n-1\n"},
+        };
+        for (const StdlibCase& stdlibCase : stdlibCases) {
+            const std::filesystem::path input = root / stdlibCase.relPath;
+            const std::filesystem::path output = tempDir / (std::string(stdlibCase.name) + ".vxx");
+            const std::string label = std::string("selfhost compiles stdlib program ") + stdlibCase.name;
+            const bool built = compileFile(stage2Module, input, output, error);
+            testutil::check(built, label + ": " + error);
+            if (!built) continue;
+            vm::BytecodeModule module;
+            if (!vm::loadBundle(output.generic_string(), module, error)) {
+                testutil::check(false, label + " loads: " + error);
+                continue;
+            }
+            bool ok = true;
+            std::string runError;
+            const std::string out = captureRunModule(
+                module, {}, ok, runError, tempDir / (std::string(stdlibCase.name) + ".log"));
+            testutil::check(ok, label + " runs: " + runError);
+            testutil::check(out == stdlibCase.expected,
+                            label + " output matches host: " + out);
+        }
+
+        const std::filesystem::path higherOrderSource = tempDir / "higher_order.vyx";
+        writeText(higherOrderSource,
+                  "fn dbl(x) { return x * 2; }\n"
+                  "fn isBig(x) { return x > 2; }\n"
+                  "fn add(a, b) { return a + b; }\n"
+                  "let a = [1, 2, 3];\n"
+                  "let m = map(a, dbl);\n"
+                  "print(m[0]);\n"
+                  "print(m[2]);\n"
+                  "let f = filter(a, isBig);\n"
+                  "print(len(f));\n"
+                  "print(f[0]);\n"
+                  "print(reduce(a, add, 0));\n"
+                  "print(every(a, isBig));\n"
+                  "print(some(a, isBig));\n");
+        const std::filesystem::path higherOrderBundle = tempDir / "higher_order.vxx";
+        const bool higherOrderBuilt =
+            compileFile(stage2Module, higherOrderSource, higherOrderBundle, error);
+        testutil::check(higherOrderBuilt, "selfhost compiles higher-order builtins: " + error);
+        if (higherOrderBuilt) {
+            vm::BytecodeModule higherOrderModule;
+            if (vm::loadBundle(higherOrderBundle.generic_string(), higherOrderModule, error)) {
+                bool higherOk = true;
+                std::string higherError;
+                const std::string higherOut = captureRunModule(
+                    higherOrderModule, {}, higherOk, higherError,
+                    tempDir / "higher_order.log");
+                testutil::check(higherOk, "higher-order builtins program runs: " + higherError);
+                testutil::check(higherOut == "2\n6\n1\n3\n6\n0\n1\n",
+                                "higher-order builtins output matches host: " + higherOut);
+            } else {
+                testutil::check(false, "higher-order builtins bundle loads: " + error);
+            }
+        }
+
         const std::filesystem::path badSyntax = tempDir / "bad_syntax.vyx";
         writeText(badSyntax, "let a = 1;\nlet x = ;\n");
         const std::filesystem::path badLog = tempDir / "bad_syntax.log";
