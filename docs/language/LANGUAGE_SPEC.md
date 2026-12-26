@@ -23,8 +23,8 @@
 | Type | Form | Semantics | Implemented |
 |------|------|-----------|-------------|
 | Array | `[a, b, c]` | Homogeneous, bounds-checked, growable | Implemented (surface syntax + IR/VM opcodes) |
-| Struct | `struct Name { field: T, ... }` | Named record with fields | Implemented (surface syntax + sema + IR/VM GetField/SetField) |
-| Enum | `enum Name { V1, V2, ... }` | Named integer constants; variants accessed as `Name.Variant` | Implemented (surface syntax + sema + IR Constant lowering) |
+| Struct | `struct Name { field: T, ... }` | Named record with fields; optional generic parameters `struct Name<T> { ... }` | Implemented (surface syntax + sema + IR/VM GetField/SetField) |
+| Enum | `enum Name { V1, V2, ... }` | Named integer constants; variants accessed as `Name.Variant`; optional generic parameters `enum Name<T> { ... }` | Implemented (surface syntax + sema + IR Constant lowering) |
 | Function | `(T1, T2) -> R` | First-class, closures capture enclosing scope by reference | Implemented (surface syntax + sema + IR/VM Closure/CallClosure) |
 | Optional | `T?` | `T` or `nil`; assigning `T?` to `T` requires a nil check or branch | Implemented (surface syntax + sema; runtime nil checks on use) |
 
@@ -48,7 +48,7 @@
 - Calls do not pass explicit type arguments. The analyzer infers each type parameter from the argument types at the call site.
 - Each distinct set of inferred types creates one specialized function before bytecode and LLVM lowering. VM and LLVM/native run the same specialized code.
 - A call is a compile error when a type parameter cannot be inferred, arguments for the same type parameter have incompatible types, or the specialized body does not match its substituted types.
-- Generic structs, generic enums, union types, explicit type arguments, and trait bounds are not implemented.
+- Generic structs (`struct Box<T> { value: T }`) and generic enums (`enum Maybe<T> { None, Some }`) are implemented with nested type arguments (`Box<Pair<int, string>>`) and explicit variant access (`Maybe<int>.Some`). Union types, explicit function type arguments, and trait bounds are not implemented.
 
 ---
 
@@ -119,7 +119,7 @@ fn name<T, U>(param: T, ...): U { body }
 
 - `import "path.vyx";` imports a module by relative path.
 - Imported modules are compiled and linked into a single bytecode bundle (current `ModuleResolver.loadProgram`).
-- Circular imports are detected and reported as errors.
+- Import paths are normalized (`.` and `..`) before loading; circular imports are detected and reported as errors.
 
 ### 5.2 Module cache
 
@@ -274,7 +274,8 @@ Attributes are validated by sema: unknown attribute names, wrong argument counts
 | Arrays | Implemented (surface syntax `[a, b, c]` + IR/VM opcodes) |
 | Structs/enums | Implemented |
 | Generic functions (`fn id<T>(x: T): T`) | Implemented (sema inference, monomorphization, VM and LLVM/native) |
-| Generic structs/enums, unions | Not implemented |
+| Generic structs/enums (`struct Box<T>`, `enum Maybe<T>`) | Implemented (sema templates, nested type arguments, selfhost parity) |
+| Union types | Not implemented |
 | Optionals (`T?`) | Implemented (parser, sema, VM and LLVM backends) |
 | Type inference | Partially (let initializers) |
 | Scope rules / symbol table | Implemented |
