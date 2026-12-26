@@ -1,0 +1,56 @@
+struct Box<T> { value: T };
+struct Pair<A, B> { first: A, second: B };
+struct Holder<T> { box: Box<T>, tag: string };
+struct Nested<T> { inner: Box<T>, maybe: T? };
+enum Maybe<T> { None, Some };
+enum Result<T, E> { Ok, Err };
+
+fn wrapId<T>(x: T): T { return x; }
+fn unbox<T>(b: Box<T>): T { return b.value; }
+fn makeBox<T>(x: T): Box<T> {
+    let b: Box<T>;
+    b.value = x;
+    return b;
+}
+
+let bi: Box<int>;
+bi.value = 42;
+let bp: Box<int> = bi;
+print(bp.value);
+print(wrapId(7));
+let bs: Box<string>;
+bs.value = "hi";
+print(bs.value);
+let p: Pair<int, string>;
+p.first = 3;
+p.second = "x";
+print(p.first);
+print(p.second);
+let h: Holder<int>;
+h.box = bi;
+h.tag = "ok";
+print(h.box.value);
+print(h.tag);
+let mi: Maybe<int> = Maybe.Some;
+let ms: Maybe<string> = Maybe<string>.Some;
+print(mi == Maybe.Some);
+print(ms == Maybe<string>.Some);
+let r: Result<int, string> = Result.Ok;
+print(r == Result.Ok);
+let m2 = makeBox(9);
+print(unbox(m2));
+print(wrapId(Maybe.None) == Maybe.None);
+let n: Nested<int>;
+let inner: Box<int>;
+inner.value = 5;
+n.inner = inner;
+n.maybe = nil;
+print(n.inner.value);
+print(n.maybe);
+n.maybe = 7;
+print(n.maybe);
+let bb: Box<Box<int>>;
+let inner2: Box<int>;
+inner2.value = 9;
+bb.value = inner2;
+print(bb.value.value);
