@@ -31,6 +31,20 @@ vyx fmt <file.vyx> [-o <out.vyx>]
 vyx repl
 ```
 
+## Package manager
+
+`vyx pkg` manages local dependencies via a `vyx-pkg.toml` manifest. Dependencies are a top-level `[dependencies]` table (sibling of `[package]`), and packages install to `./.vyx-packages/<name>/<version>/`.
+
+```
+vyx pkg init                    (create vyx-pkg.toml)
+vyx pkg add <name> [version]    (add a dependency; version defaults to *)
+vyx pkg remove <name>           (remove a dependency)
+vyx pkg list                    (list installed packages)
+vyx pkg install                 (install dependencies from ./packages/<name>)
+```
+
+`pkg install` copies each dependency from `./packages/<name>` into the package cache. Imports resolve by package name: `import "greeting"` finds the newest installed version under `.vyx-packages/greeting/<version>/src/`. See `examples/example_pkg/greeting/` for a working example package.
+
 ## Self-hosting compiler
 
 `selfhost/vyxc.vyx` is a Vyx compiler written in Vyx. It compiles `.vyx` source directly to a raw `VYXB` v4 bytecode bundle with a source line table:

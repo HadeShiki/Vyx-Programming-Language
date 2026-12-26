@@ -36,6 +36,7 @@ add_library(vyx-core
     src/support/src/diagnostic.cpp
     src/support/src/json.cpp
     src/support/src/toml.cpp
+    src/support/src/package.cpp
     src/support/src/version.cpp
     src/frontend/src/token.cpp
     src/frontend/src/lexer.cpp

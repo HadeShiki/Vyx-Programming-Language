@@ -29,6 +29,10 @@ public:
 
     void addSearchPath(std::string path);
 
+    /* Roots containing installed packages, laid out as <root>/<name>/<version>/.
+       Used to resolve imports by package name. */
+    void addPackageRoot(std::string path);
+
     void registerNative(const std::string& name);
 
     std::string resolveSource(const std::string& importPath,
@@ -97,6 +101,7 @@ private:
     std::string readFileText(const std::string& path) const;
 
     std::vector<std::string> searchPaths_;
+    std::vector<std::string> packageRoots_;
     std::unordered_set<std::string> loading_;
     std::unordered_set<std::string> nativeFunctions_;
     ir::PassStats lastStats_;

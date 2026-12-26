@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -298,24 +299,29 @@ void ModuleResolver::addSearchPath(std::string path) {
     searchPaths_.push_back(std::move(path));
 }
 
+void ModuleResolver::addPackageRoot(std::string path) {
+    packageRoots_.push_back(std::move(path));
+}
+
 void ModuleResolver::registerNative(const std::string& name) {
     nativeFunctions_.insert(name);
 }
 
 std::string ModuleResolver::resolveSource(const std::string& importPath,
                                           const std::string& importerPath) const {
-    auto tryOpen = [](const std::string& candidate) -> bool {
-        std::ifstream test(candidate);
-        if (static_cast<bool>(test)) return true;
-        std::ifstream test2(candidate + ".vyx");
-        return static_cast<bool>(test2);
+    auto resolveOne = [](const std::string& candidate) -> std::string {
+        std::ifstream direct(candidate);
+        if (static_cast<bool>(direct)) return candidate;
+        std::ifstream withExt(candidate + ".vyx");
+        if (static_cast<bool>(withExt)) return candidate + ".vyx";
+        return "";
     };
 
     if (!importerPath.empty()) {
         const std::size_t slash = importerPath.find_last_of("\\/");
         const std::string dir = (slash == std::string::npos) ? "" : importerPath.substr(0, slash + 1);
-        const std::string candidate = dir + importPath;
-        if (tryOpen(candidate)) return candidate;
+        const std::string resolved = resolveOne(dir + importPath);
+        if (!resolved.empty()) return resolved;
     }
     for (const std::string& sp : searchPaths_) {
         std::string candidate;
@@ -328,7 +334,22 @@ std::string ModuleResolver::resolveSource(const std::string& importPath,
             }
             candidate += importPath;
         }
-        if (tryOpen(candidate)) return candidate;
+        const std::string resolved = resolveOne(candidate);
+        if (!resolved.empty()) return resolved;
+    }
+    for (const std::string& root : packageRoots_) {
+        std::error_code ec;
+        for (const auto& entry : std::filesystem::directory_iterator(root, ec)) {
+            if (!entry.is_directory()) continue;
+            if (entry.path().filename().string() != importPath) continue;
+            for (const auto& version : std::filesystem::directory_iterator(entry.path(), ec)) {
+                if (!version.is_directory()) continue;
+                for (const std::string& sub : {"", "src/"}) {
+                    const std::string resolved = resolveOne(version.path().string() + "/" + sub + importPath);
+                    if (!resolved.empty()) return resolved;
+                }
+            }
+        }
     }
     return "";
 }

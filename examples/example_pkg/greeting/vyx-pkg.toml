@@ -1,0 +1,8 @@
+[package]
+name = "greeting"
+version = "1.0.0"
+
+[dependencies]
+
+[sources]
+paths = ["src"]
