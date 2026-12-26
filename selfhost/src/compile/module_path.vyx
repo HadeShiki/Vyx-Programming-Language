@@ -1,0 +1,62 @@
+fn tryImportPath(base, rel) {
+    let c = normalizePath(base + rel);
+    if (fs_exists(c)) { return c; }
+    let c2 = normalizePath(base + rel + ".vyx");
+    if (fs_exists(c2)) { return c2; }
+    return "";
+}
+
+fn stripTrailingSep(p) {
+    let out = p;
+    let n = len(out);
+    if (n > 0 && (strCharAt(out, n - 1) == "/" || strCharAt(out, n - 1) == "\\")) {
+        out = strSubstr(out, 0, n - 1);
+    }
+    return out;
+}
+
+fn parentDirOf(p) {
+    let q = stripTrailingSep(p);
+    let i = len(q) - 1;
+    let slash = -1;
+    while (i >= 0) {
+        let c = strCharAt(q, i);
+        if (c == "/" || c == "\\") { slash = i; i = -1; }
+        else { i -= 1; }
+    }
+    if (slash < 0) { return ""; }
+    return strSubstr(q, 0, slash + 1);
+}
+
+fn searchStdlibUp(startDir, rel) {
+    let dir = startDir;
+    let done = 0;
+    let found = "";
+    while (done == 0) {
+        let c = tryImportPath(dir + "stdlib/", rel);
+        if (c != "") { found = c; done = 1; }
+        if (done == 0) {
+            if (dir == "") { done = 1; }
+            else { dir = parentDirOf(dir); }
+        }
+    }
+    return found;
+}
+
+fn resolveModulePath(baseDir, rel) {
+    let c = tryImportPath(baseDir, rel);
+    if (c != "") { return c; }
+    c = tryImportPath("", rel);
+    if (c != "") { return c; }
+    c = searchStdlibUp(baseDir, rel);
+    if (c != "") { return c; }
+    c = tryImportPath("stdlib/", rel);
+    if (c != "") { return c; }
+    c = tryImportPath("../stdlib/", rel);
+    if (c != "") { return c; }
+    c = tryImportPath("../../stdlib/", rel);
+    if (c != "") { return c; }
+    c = tryImportPath("../../../stdlib/", rel);
+    if (c != "") { return c; }
+    return "";
+}

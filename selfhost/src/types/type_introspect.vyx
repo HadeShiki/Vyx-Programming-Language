@@ -1,0 +1,89 @@
+fn isStructName(ctx: dict, name) {
+    return dictHas(dictGet(ctx, "stMap"), genericBaseName(name));
+}
+
+fn isEnumName(ctx: dict, name) {
+    return dictHas(dictGet(ctx, "enMap"), genericBaseName(name));
+}
+
+fn structFieldIndex(ctx: dict, typeName, fieldName) {
+    let stMap = dictGet(ctx, "stMap");
+    let fields = dictGet(stMap, genericBaseName(typeName));
+    let i = 0;
+    while (i < len(fields)) {
+        if (fields[i] == fieldName) { return i; }
+        i += 1;
+    }
+    return -1;
+}
+
+fn structFieldType(ctx: dict, typeName, fieldName) {
+    let stMap = dictGet(ctx, "stMap");
+    let base = genericBaseName(typeName);
+    let fields = dictGet(stMap, base);
+    let stTypes = dictGet(ctx, "stTypes");
+    let types = dictGet(stTypes, base);
+    let i = 0;
+    while (i < len(fields)) {
+        if (fields[i] == fieldName) {
+            let raw = types[i];
+            if (raw == "") { return ""; }
+            let stParams = dictGet(ctx, "stParams");
+            if (!dictHas(stParams, base)) { return raw; }
+            let params = dictGet(stParams, base);
+            let pc = params[0];
+            let args = typeArgsOf(typeName);
+            if (args[0] < pc) { return raw; }
+            let names = newArray(32);
+            let vals = newArray(32);
+            let j = 0;
+            while (j < pc) {
+                names[j] = params[j + 1];
+                vals[j] = args[j + 1];
+                j += 1;
+            }
+            return substTypeWith(raw, names, vals, pc);
+        }
+        i += 1;
+    }
+    return "";
+}
+
+fn enumVariantIndex(ctx: dict, enumName, variantName) {
+    let enMap = dictGet(ctx, "enMap");
+    let variants = dictGet(enMap, genericBaseName(enumName));
+    let i = 0;
+    while (i < len(variants)) {
+        if (variants[i] == variantName) { return i; }
+        i += 1;
+    }
+    return -1;
+}
+
+fn localType(ctx: dict, slot) {
+    let lt = dictGet(ctx, "lt");
+    return lt[slot];
+}
+
+fn setLocalType(ctx: dict, slot, t) {
+    let lt = dictGet(ctx, "lt");
+    lt[slot] = t;
+    return 0;
+}
+
+fn strTail(s, start) {
+    let out = "";
+    let i = start;
+    while (i < len(s)) {
+        out += strCharAt(s, i);
+        i += 1;
+    }
+    return out;
+}
+
+fn elemTypeOf(t) {
+    if (len(t) >= 2 && strCharAt(t, 0) == "[" && strCharAt(t, 1) == "]") {
+        return strTail(t, 2);
+    }
+    return "";
+}

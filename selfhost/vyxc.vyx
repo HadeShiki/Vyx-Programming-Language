@@ -8,15 +8,18 @@ import "src/emit/emit_const.vyx";
 import "src/emit/closure.vyx";
 import "src/types/types.vyx";
 import "src/types/type_parse.vyx";
+import "src/types/type_introspect.vyx";
 import "src/types/generic.vyx";
 import "src/types/generic_inst.vyx";
 import "src/compile/expr.vyx";
 import "src/compile/expr_postfix.vyx";
+import "src/compile/assign.vyx";
 import "src/higher/higher.vyx";
 import "src/compile/stmt.vyx";
 import "src/compile/stmt_loop.vyx";
 import "src/compile/program.vyx";
 import "src/compile/module.vyx";
+import "src/compile/module_path.vyx";
 import "src/bundle/bundle.vyx";
 
 if (arg_count() < 2) {

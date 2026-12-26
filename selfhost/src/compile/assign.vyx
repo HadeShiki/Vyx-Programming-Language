@@ -1,0 +1,286 @@
+fn compileVarAssign(ctx: dict, slot, name) {
+    let namePos = dictGet(ctx, "pos");
+    if (localConst(ctx, slot) == 1) {
+        setD(ctx, "pos", namePos);
+        fail(ctx, "cannot assign to const variable '" + name + "'");
+    }
+    advance(ctx);
+    let op = tkAt(ctx);
+    advance(ctx);
+    let base = dictGet(ctx, "np");
+    if (op == "=") {
+        let v = compileExpr(ctx);
+        checkAssignCompat(ctx, name, localType(ctx, slot), dictGet(ctx, "et"), namePos);
+        emitOp(ctx, 4, v, slot, 0);
+    }
+    else {
+        let old = newReg(ctx);
+        emitOp(ctx, 3, old, slot, 0);
+        let rhs = compileExpr(ctx);
+        let code = opCodeFor(op);
+        emitOp(ctx, code, old, old, rhs);
+        emitOp(ctx, 4, old, slot, 0);
+    }
+    if (tkAt(ctx) == ";") { advance(ctx); }
+    regReset(ctx, base);
+    return 0;
+}
+
+fn compileUpvalueAssign(ctx: dict, uv) {
+    let namePos = dictGet(ctx, "pos");
+    let name = upvalueName(ctx, uv);
+    if (upvalueConst(ctx, uv) == 1) {
+        setD(ctx, "pos", namePos);
+        fail(ctx, "cannot assign to const variable '" + name + "'");
+    }
+    advance(ctx);
+    let op = tkAt(ctx);
+    advance(ctx);
+    let base = dictGet(ctx, "np");
+    if (op == "=") {
+        let v = compileExpr(ctx);
+        checkAssignCompat(ctx, name, upvalueType(ctx, uv), dictGet(ctx, "et"), namePos);
+        emitOp(ctx, 62, uv, v, 0);
+    }
+    else {
+        let old = newReg(ctx);
+        emitOp(ctx, 61, old, uv, 0);
+        let rhs = compileExpr(ctx);
+        let code = opCodeFor(op);
+        emitOp(ctx, code, old, old, rhs);
+        emitOp(ctx, 62, uv, old, 0);
+    }
+    if (tkAt(ctx) == ";") { advance(ctx); }
+    regReset(ctx, base);
+    return 0;
+}
+
+fn compileIndexAssign(ctx: dict) {
+    let namePos = dictGet(ctx, "pos");
+    let name = tsAt(ctx);
+    let slot = lookupLocal(ctx, name);
+    let uv = -1;
+    if (slot < 0) {
+        uv = lookupUpvalue(ctx, name);
+        if (uv < 0) { uv = captureVariable(ctx, name); }
+        if (uv < 0) {
+            setD(ctx, "pos", namePos);
+            fail(ctx, "undefined variable '" + name + "'");
+        }
+    }
+    advance(ctx);
+    let base = dictGet(ctx, "np");
+    let obj = newReg(ctx);
+    if (slot >= 0) { emitOp(ctx, 3, obj, slot, 0); }
+    else { emitOp(ctx, 61, obj, uv, 0); }
+    while (tkAt(ctx) == "[") {
+        advance(ctx);
+        let idx = compileExpr(ctx);
+        expect(ctx, "]");
+        if (isAssignOp(tkAt(ctx))) {
+            let op = tkAt(ctx);
+            advance(ctx);
+            if (op == "=") {
+                let val = compileExpr(ctx);
+                emitOp(ctx, 22, obj, idx, val);
+            }
+            else {
+                let old = newReg(ctx);
+                emitOp(ctx, 21, old, obj, idx);
+                let rhs = compileExpr(ctx);
+                let code = opCodeFor(op);
+                emitOp(ctx, code, old, old, rhs);
+                emitOp(ctx, 22, obj, idx, old);
+            }
+            if (tkAt(ctx) == ";") { advance(ctx); }
+            regReset(ctx, base);
+            return 0;
+        }
+        let next = newReg(ctx);
+        emitOp(ctx, 21, next, obj, idx);
+        obj = next;
+    }
+    regReset(ctx, base);
+    return 0;
+}
+
+fn isFieldAssign(ctx: dict) {
+    let tk = dictGet(ctx, "tk");
+    let nt = dictGet(ctx, "nt");
+    let i = dictGet(ctx, "pos") + 1;
+    let hasDot = 0;
+    let depth = 0;
+    let done = 0;
+    while (i < nt && done == 0) {
+        let k = tk[i];
+        if (depth == 0) {
+            if (k == ".") {
+                hasDot = 1;
+                i += 1;
+                if (i < nt && tk[i] == "id") { i += 1; }
+            }
+            else {
+                if (k == "[") {
+                    depth = 1;
+                    i += 1;
+                }
+                else {
+                    if (isAssignOp(k)) { done = 1; }
+                    else { return false; }
+                }
+            }
+        }
+        else {
+            if (k == "[") { depth += 1; }
+            if (k == "]") { depth -= 1; }
+            i += 1;
+        }
+    }
+    if (done == 1 && hasDot == 1) { return true; }
+    return false;
+}
+
+fn compileFieldAssign(ctx: dict) {
+    let tk = dictGet(ctx, "tk");
+    let nt = dictGet(ctx, "nt");
+    let basePos = dictGet(ctx, "pos");
+    let baseName = tsAt(ctx);
+    let baseSlot = lookupLocal(ctx, baseName);
+    let baseUv = -1;
+    let baseType = "";
+    if (baseSlot < 0) {
+        baseUv = lookupUpvalue(ctx, baseName);
+        if (baseUv < 0) { baseUv = captureVariable(ctx, baseName); }
+        if (baseUv < 0) {
+            setD(ctx, "pos", basePos);
+            fail(ctx, "undefined variable '" + baseName + "'");
+        }
+        baseType = upvalueType(ctx, baseUv);
+    }
+    else {
+        baseType = localType(ctx, baseSlot);
+    }
+    let baseNp = dictGet(ctx, "np");
+    let rootReg = newReg(ctx);
+    if (baseSlot >= 0) { emitOp(ctx, 3, rootReg, baseSlot, 0); }
+    else { emitOp(ctx, 61, rootReg, baseUv, 0); }
+    advance(ctx);
+    let kinds = newArray(32);
+    let fnames = newArray(32);
+    let fposs = newArray(32);
+    let idxStarts = newArray(32);
+    let idxEnds = newArray(32);
+    let count = 0;
+    while (tkAt(ctx) == "." || tkAt(ctx) == "[") {
+        if (tkAt(ctx) == ".") {
+            advance(ctx);
+            if (tkAt(ctx) != "id") { fail(ctx, "expected field name after '.'"); }
+            kinds[count] = "f";
+            fnames[count] = tsAt(ctx);
+            fposs[count] = dictGet(ctx, "pos");
+            idxStarts[count] = 0;
+            idxEnds[count] = 0;
+            advance(ctx);
+            count += 1;
+        }
+        else {
+            advance(ctx);
+            let s = dictGet(ctx, "pos");
+            let depth = 0;
+            let j = s;
+            let done = 0;
+            while (j < nt && done == 0) {
+                let k = tk[j];
+                if (k == "[") { depth += 1; }
+                if (k == "]") {
+                    if (depth == 0) { done = 1; }
+                    else { depth -= 1; }
+                }
+                if (done == 0) { j += 1; }
+            }
+            kinds[count] = "i";
+            fnames[count] = "";
+            fposs[count] = s;
+            idxStarts[count] = s;
+            idxEnds[count] = j;
+            setD(ctx, "pos", j + 1);
+            count += 1;
+        }
+    }
+    if (!isAssignOp(tkAt(ctx))) { fail(ctx, "expected assignment operator"); }
+    let op = tkAt(ctx);
+    advance(ctx);
+    let rhsPos = dictGet(ctx, "pos");
+    let parents = newArray(32);
+    let fIdxs = newArray(32);
+    let idxRegs = newArray(32);
+    let cur = rootReg;
+    let curType = baseType;
+    let i = 0;
+    while (i < count) {
+        if (kinds[i] == "f") {
+            let fname = fnames[i];
+            if (!isStructName(ctx, curType)) {
+                setD(ctx, "pos", fposs[i]);
+                fail(ctx, "cannot access field of non-struct value");
+            }
+            let fi = structFieldIndex(ctx, curType, fname);
+            if (fi < 0) {
+                setD(ctx, "pos", fposs[i]);
+                fail(ctx, "struct '" + curType + "' has no field '" + fname + "'");
+            }
+            fIdxs[i] = fi;
+            parents[i] = cur;
+            if (i + 1 < count) {
+                let next = newReg(ctx);
+                emitOp(ctx, 24, next, cur, fi);
+                cur = next;
+                curType = structFieldType(ctx, curType, fname);
+            }
+        }
+        else {
+            setD(ctx, "pos", idxStarts[i]);
+            let idxReg = compileExpr(ctx);
+            expect(ctx, "]");
+            parents[i] = cur;
+            idxRegs[i] = idxReg;
+            if (i + 1 < count) {
+                let next = newReg(ctx);
+                emitOp(ctx, 21, next, cur, idxReg);
+                cur = next;
+                curType = elemTypeOf(curType);
+            }
+        }
+        i += 1;
+    }
+    let finalKind = kinds[count - 1];
+    let valueReg = 0;
+    setD(ctx, "pos", rhsPos);
+    if (op == "=") {
+        valueReg = compileExpr(ctx);
+    }
+    else {
+        let oldReg = newReg(ctx);
+        if (finalKind == "f") { emitOp(ctx, 24, oldReg, cur, fIdxs[count - 1]); }
+        else { emitOp(ctx, 21, oldReg, cur, idxRegs[count - 1]); }
+        let rhs = compileExpr(ctx);
+        let code = opCodeFor(op);
+        emitOp(ctx, code, oldReg, oldReg, rhs);
+        valueReg = oldReg;
+    }
+    if (finalKind == "f") { emitOp(ctx, 25, cur, fIdxs[count - 1], valueReg); }
+    else { emitOp(ctx, 22, cur, idxRegs[count - 1], valueReg); }
+    let inner = cur;
+    let k = count - 2;
+    while (k >= 0) {
+        if (kinds[k] == "f") { emitOp(ctx, 25, parents[k], fIdxs[k], inner); }
+        else { emitOp(ctx, 22, parents[k], idxRegs[k], inner); }
+        inner = parents[k];
+        k -= 1;
+    }
+    if (baseSlot >= 0) { emitOp(ctx, 4, rootReg, baseSlot, 0); }
+    else { emitOp(ctx, 62, baseUv, rootReg, 0); }
+    if (tkAt(ctx) == ";") { advance(ctx); }
+    regReset(ctx, baseNp);
+    return 0;
+}
