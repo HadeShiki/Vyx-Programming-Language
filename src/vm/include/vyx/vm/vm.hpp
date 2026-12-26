@@ -109,6 +109,7 @@ public:
 
     VyxGC* gc() const { return gc_; }
     VyxGCMode gcMode() const { return gcMode_; }
+    void setGcThreshold(std::uint64_t threshold) { gc_threshold_ = threshold; }
     std::optional<int> exitCode() const { return exitCode_; }
 
     /* Instructions executed since the last collection (diagnostics). */

@@ -1,0 +1,3 @@
+[vyx]
+gc_threshold = 50000
+search_paths = ["stdlib/", "lib/"]

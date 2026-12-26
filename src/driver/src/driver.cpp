@@ -17,6 +17,7 @@
 #include "vyx/support/diagnostic.hpp"
 #include "vyx/support/source.hpp"
 #include "vyx/support/version.hpp"
+#include "vyx/support/toml.hpp"
 #include "lsp.hpp"
 #include "dap.hpp"
 
@@ -145,10 +146,41 @@ bool hasSuffix(const std::string& text, const std::string& suffix) {
 }
 
 /* Resolver configured the same way for every source-level command. */
+/* vyx.toml configuration. Only the [vyx] table is read. */
+struct VyxConfig {
+    std::uint64_t gcThreshold = 10000;
+    std::vector<std::string> searchPaths;
+};
+
+VyxConfig loadVyxToml(const std::string& cwd) {
+    VyxConfig cfg;
+    auto text = readFileText(cwd + "/vyx.toml");
+    if (!text) return cfg;
+    TomlTable root = parseToml(*text);
+    auto it = root.find("vyx");
+    if (it == root.end() || it->second.type != TomlValue::Type::Table) return cfg;
+    const TomlTable& vyx = it->second.table;
+    auto git = vyx.find("gc_threshold");
+    if (git != vyx.end() && git->second.type == TomlValue::Type::String) {
+        try { cfg.gcThreshold = std::stoull(git->second.str); } catch (...) {}
+    }
+    auto sit = vyx.find("search_paths");
+    if (sit != vyx.end() && sit->second.type == TomlValue::Type::Table) {
+        for (const auto& [key, val] : sit->second.table) {
+            if (val.type == TomlValue::Type::String) cfg.searchPaths.push_back(val.str);
+        }
+    }
+    return cfg;
+}
+
+static VyxConfig gConfig;
+
 ModuleResolver makeResolver() {
+    gConfig = loadVyxToml(".");
     ModuleResolver resolver({"."});
     resolver.addSearchPath(".");
     resolver.addSearchPath("stdlib/");
+    for (const auto& p : gConfig.searchPaths) resolver.addSearchPath(p);
 
     resolver.registerNative("math_sqrt");
     resolver.registerNative("math_sin");
@@ -232,6 +264,7 @@ int commandRun(const std::string& path, const std::vector<std::string>& programA
         return 1;
     }
     vm::Vm vm(bytecode.gcMode);
+    vm.setGcThreshold(gConfig.gcThreshold);
     vm.setProgramArgs(programArgs);
     if (!vm.run(bytecode, error)) {
         reportError(error);
@@ -269,6 +302,7 @@ int commandRunBundle(const std::string& path, const std::vector<std::string>& pr
         return 1;
     }
     vm::Vm vm(module.gcMode);
+    vm.setGcThreshold(gConfig.gcThreshold);
     vm.setProgramArgs(programArgs);
     if (!vm.run(module, error)) {
         reportError(error);
