@@ -131,7 +131,7 @@ add_library(vyx-embedding
 target_include_directories(vyx-embedding PUBLIC
     src/runtime/include
 )
-target_link_libraries(vyx-embedding PRIVATE vyx::core vyxrt)
+target_link_libraries(vyx-embedding PUBLIC vyx::core vyxrt)
 add_library(vyx::embedding ALIAS vyx-embedding)
 
 if(VYX_BUILD_TESTS)
