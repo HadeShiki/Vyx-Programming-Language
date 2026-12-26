@@ -1,5 +1,7 @@
 fn compileLet(ctx: dict) {
     let letPos = dictGet(ctx, "pos");
+    let isConst = 0;
+    if (tkAt(ctx) == "const") { isConst = 1; }
     advance(ctx);
     let namePos = dictGet(ctx, "pos");
     let name = tsAt(ctx);
@@ -24,7 +26,7 @@ fn compileLet(ctx: dict) {
     }
     else {
         if (ann != "" && !isOptionalType(ann) && isStructName(ctx, ann)) {
-            let fields = dictGet(dictGet(ctx, "stMap"), baseTypeOf(ann));
+            let fields = dictGet(dictGet(ctx, "stMap"), genericBaseName(ann));
             let sizeReg = newReg(ctx);
             let ci = addConstInt(ctx, len(fields));
             emitOp(ctx, 1, sizeReg, ci, 0);
@@ -41,6 +43,7 @@ fn compileLet(ctx: dict) {
     }
     if (ann != "") { checkAssignCompat(ctx, name, ann, initType, letPos); }
     let slot = declareLocal(ctx, name);
+    if (isConst == 1) { setLocalConst(ctx, slot, 1); }
     if (ann != "") { setLocalType(ctx, slot, ann); }
     else { setLocalType(ctx, slot, initType); }
     emitOp(ctx, 4, reg, slot, 0);
