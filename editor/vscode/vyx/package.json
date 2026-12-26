@@ -11,19 +11,7 @@
   },
   "engines": { "vscode": "^1.80.0" },
   "categories": ["Programming Languages", "Linters"],
-  "activationEvents": [
-    "onLanguage:vyx",
-    "onCommand:vyx.runFile",
-    "onCommand:vyx.checkFile",
-    "onCommand:vyx.formatFile",
-    "onCommand:vyx.declareSymbol",
-    "onCommand:vyx.buildFile",
-    "onCommand:vyx.disasmFile",
-    "onCommand:vyx.statsFile",
-    "onCommand:vyx.emitLlvm",
-    "onCommand:vyx.runRepl",
-    "onCommand:vyx.buildSelfhost"
-  ],
+  "activationEvents": [],
   "main": "./out/extension.js",
   "contributes": {
     "configurationDefaults": {
