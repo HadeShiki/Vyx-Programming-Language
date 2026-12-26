@@ -341,6 +341,9 @@ fn compileCall(ctx: dict, name) {
         setD(ctx, "et", "string");
         return d;
     }
+    if (name == "map" || name == "filter" || name == "reduce" || name == "every" || name == "some") {
+        return compileHigherOrder(ctx, name, callPos);
+    }
     let fi = findFn(ctx, name);
     let genTpl = 0;
     if (fi >= 0) {
