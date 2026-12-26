@@ -50,6 +50,8 @@ add_library(vyx-core
     src/ir/src/ir_printer.cpp
     src/ir/src/lowering.cpp
     src/ir/src/passes.cpp
+    src/ir/src/passes_internal.cpp
+    src/ir/src/fold_constants.cpp
     src/vm/src/bytecode_emitter.cpp
     src/vm/src/vm.cpp
     src/vm/src/validate.cpp
