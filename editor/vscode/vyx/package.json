@@ -1,8 +1,8 @@
 {
   "name": "vyx",
   "displayName": "Vyx",
-  "description": "Language support for the Vyx programming language: diagnostics, snippet completion, auto-closing pairs, smart semicolons, hover, symbols, formatting, folding, go-to-definition, rename, signature help, code actions, and debug configuration.",
-  "version": "0.2.6",
+  "description": "Language support for the Vyx programming language: diagnostics, snippet completion, auto-closing pairs, smart semicolons, hover, symbols, formatting, folding, go-to-definition, rename, signature help, code actions, debug configuration, semantic tokens, code lens, selfhost integration.",
+  "version": "0.2.7",
   "publisher": "vyx",
   "icon": "icon/vyx.png",
   "repository": {
@@ -11,7 +11,19 @@
   },
   "engines": { "vscode": "^1.80.0" },
   "categories": ["Programming Languages", "Linters"],
-  "activationEvents": ["onLanguage:vyx", "onCommand:vyx.runFile", "onCommand:vyx.checkFile", "onCommand:vyx.formatFile", "onCommand:vyx.declareSymbol"],
+  "activationEvents": [
+    "onLanguage:vyx",
+    "onCommand:vyx.runFile",
+    "onCommand:vyx.checkFile",
+    "onCommand:vyx.formatFile",
+    "onCommand:vyx.declareSymbol",
+    "onCommand:vyx.buildFile",
+    "onCommand:vyx.disasmFile",
+    "onCommand:vyx.statsFile",
+    "onCommand:vyx.emitLlvm",
+    "onCommand:vyx.runRepl",
+    "onCommand:vyx.buildSelfhost"
+  ],
   "main": "./out/extension.js",
   "contributes": {
     "configurationDefaults": {
@@ -57,6 +69,12 @@
         "language": "vyx",
         "scopeName": "source.vyx",
         "path": "./syntaxes/vyx.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "vyx",
+        "path": "./snippets/vyx.json"
       }
     ],
     "problemMatchers": [
@@ -128,79 +146,55 @@
         "title": "Vyx: Open REPL",
         "icon": "$(terminal)",
         "enablement": "true"
-      }
-    ],
-  "menus": {
-    "editor/title": [
-      {
-        "command": "vyx.runFile",
-        "when": "editorLangId == vyx",
-        "group": "navigation"
       },
       {
-        "command": "vyx.checkFile",
-        "when": "editorLangId == vyx",
-        "group": "navigation"
+        "command": "vyx.runFileTerminal",
+        "title": "Vyx: Run Current File in Terminal",
+        "icon": "$(terminal)",
+        "enablement": "editorLangId == vyx"
       },
       {
-        "command": "vyx.buildFile",
-        "when": "editorLangId == vyx",
-        "group": "navigation"
+        "command": "vyx.detectBin",
+        "title": "Vyx: Detect Binary",
+        "icon": "$(search)",
+        "enablement": "true"
       },
       {
-        "command": "vyx.disasmFile",
-        "when": "editorLangId == vyx",
-        "group": "navigation"
-      }
-    ]
-  },
-    "configuration": {
-      "type": "object",
-      "title": "Vyx configuration",
-      "properties": {
-        "vyx.bin": {
-          "type": "string",
-          "default": "vyx",
-          "description": "Path or name of the vyx CLI binary"
-        }
-      }
-    },
-    "tasks": [
-      {
-        "label": "Vyx: Check current file",
-        "type": "shell",
-        "command": "vyx",
-        "args": ["check", "${file}"],
-        "problemMatcher": ["$vyx"],
-        "group": "build"
+        "command": "vyx.showBin",
+        "title": "Vyx: Show Resolved Binary",
+        "icon": "$(info)",
+        "enablement": "true"
       },
       {
-        "label": "Vyx: Build current file",
-        "type": "shell",
-        "command": "vyx",
-        "args": ["build", "${file}"],
-        "problemMatcher": ["$vyx"],
-        "group": "build"
-      },
-      {
-        "label": "Vyx: Format current file",
-        "type": "shell",
-        "command": "vyx",
-        "args": ["fmt", "${file}"],
-        "problemMatcher": ["$vyx"]
+        "command": "vyx.buildSelfhost",
+        "title": "Vyx: Build Selfhost Compiler",
+        "icon": "$(cpu)",
+        "enablement": "true"
       }
     ],
     "keybindings": [
       {
         "command": "vyx.runFile",
-        "key": "ctrl+f5",
+        "key": "f5",
         "mac": "cmd+f5",
         "when": "editorLangId == vyx"
       },
       {
         "command": "vyx.checkFile",
-        "key": "ctrl+shift+b",
-        "mac": "cmd+shift+b",
+        "key": "shift+f5",
+        "mac": "cmd+shift+f5",
+        "when": "editorLangId == vyx"
+      },
+      {
+        "command": "vyx.buildFile",
+        "key": "f6",
+        "mac": "cmd+f6",
+        "when": "editorLangId == vyx"
+      },
+      {
+        "command": "vyx.disasmFile",
+        "key": "f7",
+        "mac": "cmd+f7",
         "when": "editorLangId == vyx"
       },
       {
@@ -208,12 +202,94 @@
         "key": "shift+alt+f",
         "mac": "shift+option+f",
         "when": "editorLangId == vyx"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "vyx.runFile",
+          "when": "editorLangId == vyx",
+          "group": "navigation"
+        },
+        {
+          "command": "vyx.checkFile",
+          "when": "editorLangId == vyx",
+          "group": "navigation"
+        },
+        {
+          "command": "vyx.buildFile",
+          "when": "editorLangId == vyx",
+          "group": "navigation"
+        },
+        {
+          "command": "vyx.disasmFile",
+          "when": "editorLangId == vyx",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "type": "object",
+      "title": "Vyx configuration",
+      "properties": {
+        "vyx.bin": {
+          "type": "string",
+          "default": "vyx",
+          "description": "Path or name of the vyx CLI binary. If empty/unresolvable, the extension auto-discovers a local build (build/release/vyx.exe, ./vyx.exe, etc.). Use 'Vyx: Detect Binary' to check."
+        },
+        "vyx.selfhostBin": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the selfhosted vyx compiler binary (builds itself). Leave empty to use vyx.bin."
+        },
+        "vyx.autoCheckOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run `vyx check` automatically when saving a .vyx file"
+        },
+        "vyx.showOutputOnRun": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show Vyx output panel when running or building a file"
+        },
+        "vyx.replCommand": {
+          "type": "string",
+          "default": "vyx repl",
+          "description": "Command to start the Vyx REPL in an integrated terminal"
+        }
+      }
+    },
+    "tasks": [
+      {
+        "label": "Vyx: Check current file",
+        "type": "shell",
+        "command": "${config:vyx.bin}",
+        "args": ["check", "${file}"],
+        "problemMatcher": ["$vyx"],
+        "group": "build"
       },
       {
-        "command": "vyx.buildFile",
-        "key": "ctrl+shift+b",
-        "mac": "cmd+shift+b",
-        "when": "editorLangId == vyx && false"
+        "label": "Vyx: Build current file",
+        "type": "shell",
+        "command": "${config:vyx.bin}",
+        "args": ["build", "${file}"],
+        "problemMatcher": ["$vyx"],
+        "group": "build"
+      },
+      {
+        "label": "Vyx: Build selfhost compiler",
+        "type": "shell",
+        "command": "${config:vyx.bin}",
+        "args": ["build", "src/main.cpp", "-o", "${config:vyx.selfhostBin}"],
+        "problemMatcher": ["$vyx"],
+        "group": "build"
+      },
+      {
+        "label": "Vyx: Format current file",
+        "type": "shell",
+        "command": "${config:vyx.bin}",
+        "args": ["fmt", "${file}"],
+        "problemMatcher": ["$vyx"]
       }
     ],
     "debuggers": [
@@ -234,7 +310,7 @@
               "binary": {
                 "type": "string",
                 "description": "Path or name of the vyx CLI binary",
-                "default": "vyx"
+                "default": "${config:vyx.bin}"
               },
               "cwd": {
                 "type": "string",
@@ -243,6 +319,74 @@
               }
             }
           }
+        }
+      }
+    ],
+    "semanticTokens": [
+      {
+        "language": "vyx",
+        "legend": {
+          "tokenTypes": [
+            "function",
+            "method",
+            "struct",
+            "enum",
+            "class",
+            "interface",
+            "type",
+            "typeParameter",
+            "parameter",
+            "variable",
+            "enumMember",
+            "keyword",
+            "comment",
+            "string",
+            "number",
+            "operator",
+            "decorator",
+            "namespace",
+            "macro",
+            "property"
+          ],
+          "tokenModifiers": [
+            "declaration",
+            "documentation",
+            "readonly",
+            "static",
+            "abstract",
+            "async",
+            "deprecated",
+            "modification",
+            "defaultLibrary"
+          ]
+        },
+        "scope": "document"
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "language": "vyx",
+        "scopes": {
+          "keyword": ["keyword.control", "storage"],
+          "type": ["entity.name.type", "support.type"],
+          "struct": ["entity.name.type", "struct"],
+          "enum": ["entity.name.type", "enum"],
+          "function": ["entity.name.function", "support.function"],
+          "method": ["entity.name.function", "support.function"],
+          "parameter": ["variable.parameter"],
+          "variable": ["variable"],
+          "namespace": ["namespace"],
+          "property": ["property"],
+          "enumMember": ["variable.other.member"],
+          "decorator": ["entity.name.function", "meta.annotation"],
+          "string": ["string"],
+          "number": ["number"],
+          "operator": ["keyword.operator"],
+          "comment": ["comment"],
+          "class": ["entity.name.class"],
+          "interface": ["entity.name.interface"],
+          "typeParameter": ["entity.name.type-parameter"],
+          "macro": ["macro"]
         }
       }
     ]

@@ -1,5 +1,7 @@
 import * as cp from "child_process";
 import * as fs from "fs";
+import * as path from "path";
+import { vyxOutput } from "./output";
 
 export interface VyxDiagnostic {
     file: string;
@@ -30,19 +32,68 @@ export interface VyxBuildResult {
 }
 
 const VYX_BIN_DEFAULT = "vyx";
+const SELFHOST_CANDIDATES = [
+    "build/release/vyx.exe",
+    "build/release/vyx",
+    "build/debug/vyx.exe",
+    "build/debug/vyx",
+    "./vyx.exe",
+    "./vyx"
+];
 
 const locatedErrorRe = /^error:\s+(.*?):(\d+):(\d+):\s+(.*)$/s;
 
 export class VyxClient {
-    private readonly bin: string;
+    private readonly configuredBin: string;
+    private readonly selfhostBin: string;
+    private resolvedBin: string | null = null;
 
-    constructor(bin?: string) {
-        this.bin = bin ?? VYX_BIN_DEFAULT;
+    constructor(configuredBin?: string, selfhostBin?: string) {
+        this.configuredBin = configuredBin ?? VYX_BIN_DEFAULT;
+        this.selfhostBin = selfhostBin ?? "";
+    }
+
+    /**
+     * Resolve the effective vyx binary: selfhostBin > configuredBin > default.
+     * Caches the first working binary found.
+     */
+    async resolveBin(): Promise<string> {
+        if (this.resolvedBin) return this.resolvedBin;
+
+        const candidates: string[] = [];
+        if (this.selfhostBin) candidates.push(this.selfhostBin);
+        candidates.push(this.configuredBin);
+        candidates.push(...SELFHOST_CANDIDATES);
+
+        for (const bin of candidates) {
+            if (!bin) continue;
+            try {
+                const { code } = await this.runVersion(bin);
+                if (code === 0) {
+                    this.resolvedBin = bin;
+                    return bin;
+                }
+            } catch {
+                // binary not found or not executable, try next
+            }
+        }
+
+        this.resolvedBin = this.configuredBin;
+        return this.configuredBin;
+    }
+
+    private async runVersion(bin: string): Promise<{ code: number }> {
+        return new Promise((resolve) => {
+            cp.execFile(bin, ["--version"], { encoding: "utf8", timeout: 3000 }, (error) => {
+                resolve({ code: error ? (error.code as number) : 0 });
+            });
+        });
     }
 
     private run(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-        return new Promise((resolve, reject) => {
-            cp.execFile(this.bin, args, { encoding: "utf8" }, (error: Error | null, stdout: string, stderr: string) => {
+        return new Promise(async (resolve, reject) => {
+            const bin = await this.resolveBin();
+            cp.execFile(bin, args, { encoding: "utf8" }, (error: Error | null, stdout: string, stderr: string) => {
                 if (error && !("code" in error)) {
                     reject(error);
                     return;
@@ -93,6 +144,13 @@ export class VyxClient {
         return { ok: res.code === 0, output: res.stdout.trim() || null, stderr: res.stderr };
     }
 
+    async buildSelfhost(out?: string): Promise<{ ok: boolean; output: string | null; stderr: string }> {
+        const outPath = out || this.selfhostBin || path.join("build", "release", "vyx");
+        const args = ["build", "src/main.cpp", "-o", outPath];
+        const res = await this.run(args);
+        return { ok: res.code === 0, output: res.stdout.trim() || null, stderr: res.stderr };
+    }
+
     async disasm(file: string): Promise<{ code: number; stdout: string; stderr: string }> {
         return this.run(["disasm", file]);
     }
@@ -104,5 +162,13 @@ export class VyxClient {
     async emitLlvm(file: string, output?: string): Promise<{ code: number; stdout: string; stderr: string }> {
         const args = output ? ["--emit-llvm", file, "-o", output] : ["--emit-llvm", file];
         return this.run(args);
+    }
+
+    async runFile(file: string): Promise<{ code: number; stdout: string; stderr: string }> {
+        return this.run(["run", file]);
+    }
+
+    log(message: string): void {
+        vyxOutput.appendLine(message);
     }
 }

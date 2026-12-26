@@ -1,0 +1,137 @@
+{
+    "fn": {
+        "prefix": "fn",
+        "body": "fn ${1:name}(${2:args}) {\n\t$0\n}",
+        "description": "Vyx function definition"
+    },
+    "fn_export": {
+        "prefix": "fnx",
+        "body": "#[export]\nfn ${1:name}(${2:args}) {\n\t$0\n}",
+        "description": "Exported Vyx function"
+    },
+    "fn_pure": {
+        "prefix": "fnp",
+        "body": "#[pure]\nfn ${1:name}(${2:args}) {\n\t$0\n}",
+        "description": "Pure Vyx function"
+    },
+    "fn_inline": {
+        "prefix": "fni",
+        "body": "#[inline]\nfn ${1:name}(${2:args}) {\n\t$0\n}",
+        "description": "Inlined Vyx function"
+    },
+    "let": {
+        "prefix": "let",
+        "body": "let ${1:name} = ${2:value};",
+        "description": "Mutable variable declaration"
+    },
+    "const": {
+        "prefix": "const",
+        "body": "const ${1:name} = ${2:value};",
+        "description": "Immutable constant declaration"
+    },
+    "if": {
+        "prefix": "if",
+        "body": "if (${1:condition}) {\n\t$0\n}",
+        "description": "If statement"
+    },
+    "ifelse": {
+        "prefix": "ife",
+        "body": "if (${1:condition}) {\n\t$0\n} else {\n\t${2:}\n}",
+        "description": "If-else statement"
+    },
+    "else": {
+        "prefix": "else",
+        "body": "else {\n\t$0\n}",
+        "description": "Else block"
+    },
+    "while": {
+        "prefix": "while",
+        "body": "while (${1:condition}) {\n\t$0\n}",
+        "description": "While loop"
+    },
+    "for": {
+        "prefix": "for",
+        "body": "for (let ${1:i} = 0; ${1:i} < ${2:count}; ${1:i} += 1) {\n\t$0\n}",
+        "description": "For loop"
+    },
+    "do": {
+        "prefix": "do",
+        "body": "do {\n\t$0\n} while (${1:condition});",
+        "description": "Do-while loop"
+    },
+    "for_in": {
+        "prefix": "fori",
+        "body": "for (${1:item} in ${2:collection}) {\n\t$0\n}",
+        "description": "For-in loop"
+    },
+    "try": {
+        "prefix": "try",
+        "body": "try {\n\t$0\n} catch {\n\t${1:error}\n}",
+        "description": "Try-catch block"
+    },
+    "struct": {
+        "prefix": "struct",
+        "body": "struct ${1:Name} {\n\t${2:field}: ${3:i32}\n};",
+        "description": "Struct definition"
+    },
+    "enum": {
+        "prefix": "enum",
+        "body": "enum ${1:Name} {\n\t${2:First},\n\t${3:Second}\n};",
+        "description": "Enum definition"
+    },
+    "import": {
+        "prefix": "import",
+        "body": "import \"${1:path.vyx}\";",
+        "description": "Import statement"
+    },
+    "return": {
+        "prefix": "ret",
+        "body": "return ${1:value};",
+        "description": "Return statement"
+    },
+    "print": {
+        "prefix": "print",
+        "body": "print(${1:value});",
+        "description": "Print builtin"
+    },
+    "main": {
+        "prefix": "main",
+        "body": "fn main() {\n\t$0\n}",
+        "description": "Main entry point"
+    },
+    "main_export": {
+        "prefix": "mainx",
+        "body": "#[export]\nfn main() {\n\t$0\n}",
+        "description": "Exported main entry point"
+    },
+    "attr_inline": {
+        "prefix": "#[inline]",
+        "body": "#[inline]",
+        "description": "Inline attribute"
+    },
+    "attr_pure": {
+        "prefix": "#[pure]",
+        "body": "#[pure]",
+        "description": "Pure attribute"
+    },
+    "attr_export": {
+        "prefix": "#[export]",
+        "body": "#[export]",
+        "description": "Export attribute"
+    },
+    "attr_deprecated": {
+        "prefix": "#[deprecated]",
+        "body": "#[deprecated]",
+        "description": "Deprecated attribute"
+    },
+    "attr_noreturn": {
+        "prefix": "#[noreturn]",
+        "body": "#[noreturn]",
+        "description": "No-return attribute"
+    },
+    "attr_nocapture": {
+        "prefix": "#[nocapture]",
+        "body": "#[nocapture]",
+        "description": "No-capture attribute"
+    }
+}

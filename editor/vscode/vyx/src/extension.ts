@@ -1,6 +1,8 @@
 import * as vscode from "vscode";
+import * as path from "path";
 import { VyxClient } from "./client";
 import { VyxDiagnostics } from "./diagnostic";
+import { vyxOutput } from "./output";
 import {
     VyxCompletionProvider,
     VyxHoverProvider,
@@ -13,25 +15,67 @@ import {
 import { VyxRenameProvider } from "./providers/rename";
 import { VyxSignatureHelpProvider } from "./providers/signature";
 import { VyxCodeActionProvider } from "./providers/codeActions";
+import { VyxSemanticTokensProvider } from "./semanticTokens";
+import { VyxCodeLensProvider } from "./codeLens";
+import { VyxTaskProvider } from "./taskProvider";
+
+function requireEditor(): vscode.TextEditor | undefined {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.document.languageId !== "vyx") {
+        void vscode.window.showWarningMessage("Open a .vyx file first");
+        return undefined;
+    }
+    return editor;
+}
 
 export function activate(context: vscode.ExtensionContext): void {
-    const bin = vscode.workspace.getConfiguration("vyx").get<string>("bin", "vyx");
-    const client = new VyxClient(bin);
+    const client = new VyxClient(
+        vscode.workspace.getConfiguration("vyx").get<string>("bin", "vyx"),
+        vscode.workspace.getConfiguration("vyx").get<string>("selfhostBin", "")
+    );
     const diagnostics = new VyxDiagnostics(client);
+    const semanticTokens = new VyxSemanticTokensProvider();
+    const codeLens = new VyxCodeLensProvider();
+    const taskProvider = new VyxTaskProvider();
 
-    /* ---------- Status bar language indicator ---------- */
+    /* ---------- Status bar: resolved binary + language ---------- */
     const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
-    statusBar.text = "$(gear) Vyx";
-    statusBar.tooltip = "Vyx language server active";
-    statusBar.show();
+    statusBar.command = "vyx.showBin";
     context.subscriptions.push(statusBar);
-    const updateStatusBar = () => {
-        const file = vscode.window.activeTextEditor?.document;
-        statusBar.text = file?.languageId === "vyx" ? "$(gear) Vyx" : "$(gear) Vyx";
+    const updateStatusBar = async () => {
+        const doc = vscode.window.activeTextEditor?.document;
+        if (doc?.languageId !== "vyx") {
+            statusBar.text = "$(gear) Vyx";
+            statusBar.show();
+            return;
+        }
+        try {
+            const bin = await client.resolveBin();
+            statusBar.text = `$(gear) Vyx (${path.basename(bin)})`;
+        } catch {
+            statusBar.text = "$(gear) Vyx";
+        }
+        statusBar.show();
     };
     vscode.window.onDidChangeActiveTextEditor(updateStatusBar);
-    vscode.workspace.onDidSaveTextDocument(updateStatusBar);
+    vscode.workspace.onDidChangeConfiguration(updateStatusBar);
     updateStatusBar();
+
+    /* ---------- Semantic tokens ---------- */
+    const semanticTokensReg = vscode.languages.registerDocumentSemanticTokensProvider(
+        { language: "vyx", scheme: "file" },
+        semanticTokens,
+        semanticTokens.getLegend()
+    );
+
+    /* ---------- CodeLens ---------- */
+    const codeLensReg = vscode.languages.registerCodeLensProvider(
+        { language: "vyx", scheme: "file" },
+        codeLens
+    );
+
+    /* ---------- Task provider ---------- */
+    const taskReg = vscode.tasks.registerTaskProvider("vyx", taskProvider);
 
     /* ---------- Language feature providers ---------- */
     const completion = vscode.languages.registerCompletionItemProvider(
@@ -79,39 +123,101 @@ export function activate(context: vscode.ExtensionContext): void {
         { providedCodeActionKinds: VyxCodeActionProvider.providedCodeActionKinds }
     );
 
+    /* ---------- Helpers ---------- */
+    const logResult = (label: string, res: { ok: boolean; stdout?: string; output?: string | null; stderr: string }): boolean => {
+        vyxOutput.appendLine(`=== ${label} ===`);
+        const text = res.stdout ?? res.output ?? "";
+        if (text) vyxOutput.append(text);
+        if (res.stderr) vyxOutput.append(res.stderr);
+        vyxOutput.appendLine("");
+        return res.ok;
+    };
+
+    const showOutputIfErrors = (ok: boolean) => {
+        if (!ok) {
+            vyxOutput.show(true);
+        } else if (vscode.workspace.getConfiguration("vyx").get<boolean>("showOutputOnRun", true)) {
+            vyxOutput.show(false);
+        }
+    };
+
     /* ---------- Commands ---------- */
     const runFile = vscode.commands.registerCommand("vyx.runFile", async () => {
-        const editor = vscode.window.activeTextEditor;
-        if (!editor || editor.document.languageId !== "vyx") {
-            void vscode.window.showWarningMessage("Open a .vyx file first");
-            return;
-        }
-        const terminal = vscode.window.createTerminal("Vyx Run");
-        terminal.sendText(`vyx run "${editor.document.uri.fsPath}"`);
+        const editor = requireEditor();
+        if (!editor) return;
+        vyxOutput.show(true);
+        vyxOutput.appendLine(`\n> vyx run ${editor.document.uri.fsPath}`);
+        const bin = await client.resolveBin();
+        const res = await client.runFile(editor.document.uri.fsPath);
+        logResult("run", { ok: res.code === 0, stdout: res.stdout, stderr: res.stderr });
+        showOutputIfErrors(res.code === 0);
+    });
+
+    const runFileTerminal = vscode.commands.registerCommand("vyx.runFileTerminal", async () => {
+        const editor = requireEditor();
+        if (!editor) return;
+        const bin = await client.resolveBin();
+        const terminal = vscode.window.createTerminal("Vyx Run (terminal)");
+        terminal.sendText(`"${bin}" run "${editor.document.uri.fsPath}"`);
         terminal.show();
     });
 
-    const checkFile = vscode.commands.registerCommand("vyx.checkFile", async () => {
-        const editor = vscode.window.activeTextEditor;
-        if (!editor || editor.document.languageId !== "vyx") {
-            void vscode.window.showWarningMessage("Open a .vyx file first");
-            return;
+    const buildFile = vscode.commands.registerCommand("vyx.buildFile", async () => {
+        const editor = requireEditor();
+        if (!editor) return;
+        vyxOutput.show(true);
+        vyxOutput.appendLine(`\n> vyx build ${editor.document.uri.fsPath}`);
+        const res = await client.build(editor.document.uri.fsPath);
+        logResult("build", res);
+        if (!res.ok) vyxOutput.show(true);
+    });
+
+    const disasmFile = vscode.commands.registerCommand("vyx.disasmFile", async () => {
+        const editor = requireEditor();
+        if (!editor) return;
+        vyxOutput.show(true);
+        vyxOutput.appendLine(`\n> vyx disasm ${editor.document.uri.fsPath}`);
+        const res = await client.disasm(editor.document.uri.fsPath);
+        logResult("disasm", { ok: res.code === 0, stdout: res.stdout, stderr: res.stderr });
+    });
+
+    const statsFile = vscode.commands.registerCommand("vyx.statsFile", async () => {
+        const editor = requireEditor();
+        if (!editor) return;
+        vyxOutput.show(true);
+        vyxOutput.appendLine(`\n> vyx stats ${editor.document.uri.fsPath}`);
+        const res = await client.stats(editor.document.uri.fsPath);
+        logResult("stats", { ok: res.code === 0, stdout: res.stdout, stderr: res.stderr });
+    });
+
+    const emitLlvm = vscode.commands.registerCommand("vyx.emitLlvm", async () => {
+        const editor = requireEditor();
+        if (!editor) return;
+        vyxOutput.show(true);
+        vyxOutput.appendLine(`\n> vyx --emit-llvm ${editor.document.uri.fsPath}`);
+        const res = await client.emitLlvm(editor.document.uri.fsPath);
+        logResult("emit-llvm", { ok: res.code === 0, stdout: res.stdout, stderr: res.stderr });
+        if (res.code === 0) {
+            void vscode.window.showInformationMessage("Vyx: LLVM IR emitted");
+        } else {
+            vyxOutput.show(true);
         }
+    });
+
+    const checkFile = vscode.commands.registerCommand("vyx.checkFile", async () => {
+        const editor = requireEditor();
+        if (!editor) return;
         const result = await client.check(editor.document.uri.fsPath);
         if (result.ok) {
-            void vscode.window.showInformationMessage("Vyx: check passed");
+            vyxOutput.appendLine(`✓ ${editor.document.fileName}: check passed`);
         } else {
-            void vscode.window.showErrorMessage(`Vyx: ${result.diagnostics.length} issue(s)`);
+            vyxOutput.appendLine(`✗ ${editor.document.fileName}: ${result.diagnostics.length} issue(s)`);
+            vyxOutput.show(true);
         }
         diagnostics.checkEditor();
     });
 
     const fmtFile = vscode.commands.registerCommand("vyx.formatFile", async () => {
-        const editor = vscode.window.activeTextEditor;
-        if (!editor || editor.document.languageId !== "vyx") {
-            void vscode.window.showWarningMessage("Open a .vyx file first");
-            return;
-        }
         await vscode.commands.executeCommand("editor.action.documentFormat");
     });
 
@@ -129,66 +235,59 @@ export function activate(context: vscode.ExtensionContext): void {
         }
     );
 
-    const buildFile = vscode.commands.registerCommand("vyx.buildFile", async () => {
-        const editor = vscode.window.activeTextEditor;
-        if (!editor || editor.document.languageId !== "vyx") {
-            void vscode.window.showWarningMessage("Open a .vyx file first");
-            return;
-        }
-        const result = await client.build(editor.document.uri.fsPath);
-        if (result.ok) {
-            void vscode.window.showInformationMessage(`Vyx: built ${result.output ?? ""}`);
-        } else {
-            void vscode.window.showErrorMessage(`Vyx: build failed\n${result.stderr}`);
-        }
-    });
-
-    const disasmFile = vscode.commands.registerCommand("vyx.disasmFile", async () => {
-        const editor = vscode.window.activeTextEditor;
-        if (!editor || editor.document.languageId !== "vyx") {
-            void vscode.window.showWarningMessage("Open a .vyx file first");
-            return;
-        }
-        const result = await client.disasm(editor.document.uri.fsPath);
-        const channel = vscode.window.createOutputChannel("Vyx Disasm");
-        channel.appendLine(result.stdout || result.stderr);
-        channel.show();
-    });
-
-    const statsFile = vscode.commands.registerCommand("vyx.statsFile", async () => {
-        const editor = vscode.window.activeTextEditor;
-        if (!editor || editor.document.languageId !== "vyx") {
-            void vscode.window.showWarningMessage("Open a .vyx file first");
-            return;
-        }
-        const result = await client.stats(editor.document.uri.fsPath);
-        const channel = vscode.window.createOutputChannel("Vyx Stats");
-        channel.appendLine(result.stdout || result.stderr);
-        channel.show();
-    });
-
-    const emitLlvm = vscode.commands.registerCommand("vyx.emitLlvm", async () => {
-        const editor = vscode.window.activeTextEditor;
-        if (!editor || editor.document.languageId !== "vyx") {
-            void vscode.window.showWarningMessage("Open a .vyx file first");
-            return;
-        }
-        const result = await client.emitLlvm(editor.document.uri.fsPath);
-        if (result.code === 0) {
-            void vscode.window.showInformationMessage("Vyx: LLVM IR emitted");
-        } else {
-            void vscode.window.showErrorMessage(`Vyx: emit-llvm failed\n${result.stderr}`);
-        }
-    });
-
     const runRepl = vscode.commands.registerCommand("vyx.runRepl", async () => {
+        const bin = await client.resolveBin();
         const terminal = vscode.window.createTerminal("Vyx REPL");
-        terminal.sendText("vyx repl");
+        terminal.sendText(`"${bin}" repl`);
         terminal.show();
+    });
+
+    const buildSelfhost = vscode.commands.registerCommand("vyx.buildSelfhost", async () => {
+        vyxOutput.show(true);
+        vyxOutput.appendLine("\n> vyx build src/main.cpp (selfhost)");
+        const res = await client.buildSelfhost();
+        logResult("build-selfhost", res);
+        if (!res.ok) vyxOutput.show(true);
+    });
+
+    const detectBin = vscode.commands.registerCommand("vyx.detectBin", async () => {
+        vyxOutput.show(true);
+        vyxOutput.appendLine("\n=== Vyx binary detection ===");
+        const candidates = [
+            "vyx",
+            "build/release/vyx.exe",
+            "build/release/vyx",
+            "build/debug/vyx.exe",
+            "build/debug/vyx",
+            "./vyx.exe",
+            "./vyx"
+        ];
+        for (const c of candidates) {
+            vyxOutput.appendLine(`  ${c}`);
+        }
+        try {
+            const bin = await client.resolveBin();
+            vyxOutput.appendLine(`\nResolved: ${bin}`);
+        } catch {
+            vyxOutput.appendLine("\nNo vyx binary found. Set vyx.bin in settings.");
+        }
+    });
+
+    const showBin = vscode.commands.registerCommand("vyx.showBin", async () => {
+        try {
+            const bin = await client.resolveBin();
+            vyxOutput.show(true);
+            vyxOutput.appendLine(`Vyx binary: ${bin}`);
+        } catch {
+            void vscode.window.showErrorMessage("Vyx: no binary found; set vyx.bin");
+        }
     });
 
     context.subscriptions.push(
         diagnostics,
+        semanticTokensReg,
+        codeLensReg,
+        taskReg,
         completion,
         hover,
         symbols,
@@ -200,17 +299,22 @@ export function activate(context: vscode.ExtensionContext): void {
         signature,
         codeActions,
         runFile,
-        checkFile,
-        fmtFile,
-        declareSymbol,
+        runFileTerminal,
         buildFile,
         disasmFile,
         statsFile,
         emitLlvm,
-        runRepl
+        checkFile,
+        fmtFile,
+        declareSymbol,
+        runRepl,
+        buildSelfhost,
+        detectBin,
+        showBin
     );
 
     diagnostics.checkEditor();
+    updateStatusBar();
 }
 
 export function deactivate(): void {
