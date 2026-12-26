@@ -1,0 +1,16 @@
+struct Point { x: i32, y: i32 };
+
+fn work(n) {
+    let total = 0;
+    let i = 0;
+    while (i < n) {
+        let p: Point;
+        p.x = i;
+        p.y = i * 2;
+        total = total + p.x + p.y;
+        i = i + 1;
+    }
+    return total;
+}
+
+print(work(100000));

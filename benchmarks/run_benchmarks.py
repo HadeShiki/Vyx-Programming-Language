@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_BENCHMARKS = ["loops", "alloc", "calls", "live_memory"]
+DEFAULT_BENCHMARKS = ["loops", "alloc", "calls", "live_memory", "closures", "strings", "dicts", "structs", "recursion"]
 
 
 class LargeInteger(ctypes.Union):
