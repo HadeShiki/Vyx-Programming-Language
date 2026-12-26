@@ -63,6 +63,9 @@ add_library(vyx-core
     src/driver/src/driver_core.cpp
     src/driver/src/driver_pkg.cpp
     src/lsp/lsp.cpp
+    src/lsp/lsp_dispatch.cpp
+    src/lsp/lsp_features.cpp
+    src/lsp/lsp_diagnostics.cpp
     src/dap/dap.cpp
 )
 target_include_directories(vyx-core PUBLIC
