@@ -47,12 +47,7 @@ fn returnTypeAt(ctx: dict, fnStart) {
     if (i < nt && tk[i] == ":") {
         i += 1;
         if (i < nt && tk[i] == "id") {
-            let name = ts[i];
-            i += 1;
-            let optional = 0;
-            while (i < nt && tk[i] == "?") { optional = 1; i += 1; }
-            if (optional == 1) { return name + "?"; }
-            return name;
+            return scanTypeFrom(ctx, i);
         }
     }
     return "";
@@ -82,6 +77,19 @@ fn scanFunctions(ctx: dict) {
                 if (depth == 0 && k == "fn") {
                     if (i + 1 < nt && tk[i + 1] == "id") {
                         let name = ts[i + 1];
+                        let tf = dictGet(ctx, "tf");
+                        let dup = 0;
+                        if (!(name == "main" && tf[i + 1] != 0)) {
+                            let di = 0;
+                            while (di < count) {
+                                if (fName[di] == name) { dup = 1; di = count; }
+                                else { di += 1; }
+                            }
+                        }
+                        if (dup == 1) {
+                            setD(ctx, "pos", i + 1);
+                            fail(ctx, "duplicate function '" + name + "'");
+                        }
                         fName[count] = name;
                         fnTok[count] = i;
                         fParams[count] = countParamsAt(ctx, i);
@@ -149,7 +157,18 @@ fn expect(ctx: dict, kind) {
 
 fn skipType(ctx: dict) {
     if (tkAt(ctx) == "id") { advance(ctx); }
-    if (tkAt(ctx) == "?") { advance(ctx); }
+    if (tkAt(ctx) == "<") {
+        let depth = 0;
+        let done = 0;
+        while (tkAt(ctx) != "eof" && done == 0) {
+            let k = tkAt(ctx);
+            if (k == "<") { depth += 1; }
+            if (k == ">") { depth -= 1; }
+            advance(ctx);
+            if (depth == 0) { done = 1; }
+        }
+    }
+    while (tkAt(ctx) == "?") { advance(ctx); }
     return 0;
 }
 
