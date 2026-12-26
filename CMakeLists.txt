@@ -48,6 +48,7 @@ add_library(vyx-core
     src/sema/src/semantic.cpp
     src/sema/src/ast_clone.cpp
     src/sema/src/module_resolver.cpp
+    src/sema/src/module_cache.cpp
     src/ir/src/ir_printer.cpp
     src/ir/src/lowering.cpp
     src/ir/src/passes.cpp
