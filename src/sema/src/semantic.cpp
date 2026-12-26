@@ -6,6 +6,89 @@
 
 namespace vyx {
 
+namespace {
+
+struct TypeExpr {
+    std::string base;
+    std::vector<TypeExpr> args;
+    bool optional = false;
+};
+
+bool parseTypeExprAt(const std::string& text, std::size_t& pos, TypeExpr& out) {
+    while (pos < text.size() && std::isspace(static_cast<unsigned char>(text[pos]))) ++pos;
+    const std::size_t start = pos;
+    while (pos < text.size()) {
+        const unsigned char c = static_cast<unsigned char>(text[pos]);
+        if (std::isalnum(c) || c == '_') ++pos;
+        else break;
+    }
+    if (pos == start) return false;
+    out.base = text.substr(start, pos - start);
+    out.args.clear();
+    out.optional = false;
+    while (pos < text.size() && std::isspace(static_cast<unsigned char>(text[pos]))) ++pos;
+    if (pos < text.size() && text[pos] == '<') {
+        ++pos;
+        while (true) {
+            TypeExpr arg;
+            if (!parseTypeExprAt(text, pos, arg)) return false;
+            out.args.push_back(std::move(arg));
+            while (pos < text.size() && std::isspace(static_cast<unsigned char>(text[pos]))) ++pos;
+            if (pos < text.size() && text[pos] == ',') {
+                ++pos;
+                continue;
+            }
+            break;
+        }
+        if (pos >= text.size() || text[pos] != '>') return false;
+        ++pos;
+    }
+    while (pos < text.size() && text[pos] == '?') {
+        out.optional = true;
+        ++pos;
+    }
+    return true;
+}
+
+bool parseTypeExprText(const std::string& text, TypeExpr& out) {
+    std::size_t pos = 0;
+    if (!parseTypeExprAt(text, pos, out)) return false;
+    while (pos < text.size() && std::isspace(static_cast<unsigned char>(text[pos]))) ++pos;
+    return pos == text.size();
+}
+
+std::string renderTypeExpr(const TypeExpr& node) {
+    std::string out = node.base;
+    if (!node.args.empty()) {
+        out += '<';
+        for (std::size_t i = 0; i < node.args.size(); ++i) {
+            if (i > 0) out += ',';
+            out += renderTypeExpr(node.args[i]);
+        }
+        out += '>';
+    }
+    if (node.optional) out += '?';
+    return out;
+}
+
+TypeExpr substituteTypeExpr(TypeExpr node, const std::unordered_map<std::string, Type>& bindings) {
+    if (node.args.empty()) {
+        auto binding = bindings.find(node.base);
+        if (binding != bindings.end()) {
+            TypeExpr replacement;
+            if (parseTypeExprText(typeName(binding->second), replacement)) {
+                replacement.optional = replacement.optional || node.optional;
+                return replacement;
+            }
+        }
+    } else {
+        for (TypeExpr& arg : node.args) arg = substituteTypeExpr(std::move(arg), bindings);
+    }
+    return node;
+}
+
+}  // namespace
+
 SemanticAnalyzer::SemanticAnalyzer(DiagnosticEngine& diagnostics)
     : diagnostics_(diagnostics), currentModule_(nullptr) {}
 
@@ -21,33 +104,124 @@ Type SemanticAnalyzer::declaredTypeIn(const std::optional<std::string>& annotati
                                       const std::unordered_map<std::string, Type>& bindings,
                                       SourceLocation location) {
     if (!annotation) return Type{TypeKind::Unknown, "auto"};
-    std::string base = *annotation;
-    bool optional = false;
-    while (!base.empty() && base.back() == '?') {
-        optional = true;
-        base.pop_back();
+    {
+        std::string rawBase = *annotation;
+        bool rawOptional = false;
+        while (!rawBase.empty() && rawBase.back() == '?') {
+            rawOptional = true;
+            rawBase.pop_back();
+        }
+        auto binding = bindings.find(rawBase);
+        if (binding != bindings.end()) {
+            Type bound = binding->second;
+            if (rawOptional) bound.optional = true;
+            return bound;
+        }
     }
-    auto binding = bindings.find(base);
-    if (binding != bindings.end()) {
-        Type type = binding->second;
-        if (optional) type.optional = true;
-        return type;
-    }
-    Type type;
-    auto structIt = structs_.find(base);
-    auto enumIt = enums_.find(base);
-    if (structIt != structs_.end()) {
-        type = Type{TypeKind::Struct, base};
-    } else if (enumIt != enums_.end()) {
-        type = Type{TypeKind::Enum, base};
-    } else if (!isKnownTypeName(base) || base.empty()) {
+    TypeExpr node;
+    if (!parseTypeExprText(*annotation, node)) {
         diagnostics_.error(location, "unknown type '" + *annotation + "'");
         return Type{TypeKind::Unknown, *annotation};
-    } else {
-        type = typeFromName(base);
     }
-    type.optional = optional;
-    return type;
+    node = substituteTypeExpr(std::move(node), bindings);
+    const bool optional = node.optional;
+    node.optional = false;
+
+    if (node.args.empty()) {
+        auto genericStruct = genericStructs_.find(node.base);
+        if (genericStruct != genericStructs_.end()) {
+            diagnostics_.error(location, "generic struct '" + node.base + "' expects " +
+                                            std::to_string(genericStruct->second.typeParams.size()) +
+                                            " type argument(s)");
+            return Type{TypeKind::Unknown, renderTypeExpr(node)};
+        }
+        auto genericEnum = genericEnums_.find(node.base);
+        if (genericEnum != genericEnums_.end()) {
+            diagnostics_.error(location, "generic enum '" + node.base + "' expects " +
+                                            std::to_string(genericEnum->second.typeParams.size()) +
+                                            " type argument(s)");
+            return Type{TypeKind::Unknown, renderTypeExpr(node)};
+        }
+        Type type;
+        if (structs_.find(node.base) != structs_.end()) {
+            type = Type{TypeKind::Struct, node.base};
+        } else if (enums_.find(node.base) != enums_.end()) {
+            type = Type{TypeKind::Enum, node.base};
+        } else if (!isKnownTypeName(node.base) || node.base.empty()) {
+            diagnostics_.error(location, "unknown type '" + *annotation + "'");
+            return Type{TypeKind::Unknown, *annotation};
+        } else {
+            type = typeFromName(node.base);
+        }
+        type.optional = optional;
+        return type;
+    }
+
+    const std::string key = renderTypeExpr(node);
+    auto stIt = genericStructs_.find(node.base);
+    if (stIt != genericStructs_.end()) {
+        if (node.args.size() != stIt->second.typeParams.size()) {
+            diagnostics_.error(location, "generic struct '" + node.base + "' expects " +
+                                            std::to_string(stIt->second.typeParams.size()) +
+                                            " type argument(s), got " +
+                                            std::to_string(node.args.size()));
+            return Type{TypeKind::Unknown, key};
+        }
+        std::unordered_map<std::string, Type> argBindings;
+        for (std::size_t i = 0; i < node.args.size(); ++i) {
+            const std::string argText = renderTypeExpr(node.args[i]);
+            Type argType = declaredTypeIn(argText, {}, location);
+            argBindings[stIt->second.typeParams[i]] = argType;
+        }
+        if (structs_.find(key) == structs_.end()) {
+            StructType placeholder;
+            placeholder.name = key;
+            structs_[key] = placeholder;
+            StructType built;
+            built.name = key;
+            for (std::size_t i = 0; i < stIt->second.fieldNames.size(); ++i) {
+                Type fieldType = declaredTypeIn(stIt->second.fieldAnnotations[i], argBindings,
+                                                stIt->second.fieldLocations[i]);
+                built.fields.push_back(StructField{stIt->second.fieldNames[i], fieldType,
+                                                   static_cast<int>(i)});
+            }
+            structs_[key] = std::move(built);
+        }
+        Type result{TypeKind::Struct, key};
+        result.optional = optional;
+        return result;
+    }
+    auto enIt = genericEnums_.find(node.base);
+    if (enIt != genericEnums_.end()) {
+        if (node.args.size() != enIt->second.typeParams.size()) {
+            diagnostics_.error(location, "generic enum '" + node.base + "' expects " +
+                                            std::to_string(enIt->second.typeParams.size()) +
+                                            " type argument(s), got " +
+                                            std::to_string(node.args.size()));
+            return Type{TypeKind::Unknown, key};
+        }
+        for (const TypeExpr& arg : node.args) {
+            (void)declaredTypeIn(renderTypeExpr(arg), {}, location);
+        }
+        if (enums_.find(key) == enums_.end()) {
+            EnumType et;
+            et.name = key;
+            for (std::size_t i = 0; i < enIt->second.variants.size(); ++i) {
+                et.variants.push_back(EnumVariant{enIt->second.variants[i], static_cast<int>(i)});
+            }
+            enums_[key] = std::move(et);
+        }
+        Type result{TypeKind::Enum, key};
+        result.optional = optional;
+        return result;
+    }
+    if (structs_.find(node.base) != structs_.end() || enums_.find(node.base) != enums_.end() ||
+        isKnownTypeName(node.base)) {
+        diagnostics_.error(location, "type '" + node.base + "' is not generic");
+    } else {
+        diagnostics_.error(location, "unknown type '" + *annotation + "'");
+    }
+    return Type{TypeKind::Unknown, key};
 }
 
 void SemanticAnalyzer::checkAssignable(const Type& from, const Type& to, SourceLocation location, const std::string& what) {
@@ -296,6 +470,7 @@ std::unique_ptr<ast::BaseStmt> cloneStmt(const ast::BaseStmt& stmt) {
         auto copy = std::make_unique<ast::StructDecl>();
         copy->location = s->location;
         copy->name = s->name;
+        copy->typeParameters = s->typeParameters;
         copy->fields = s->fields;
         return copy;
     }
@@ -303,6 +478,7 @@ std::unique_ptr<ast::BaseStmt> cloneStmt(const ast::BaseStmt& stmt) {
         auto copy = std::make_unique<ast::EnumDecl>();
         copy->location = s->location;
         copy->name = s->name;
+        copy->typeParameters = s->typeParameters;
         copy->variants = s->variants;
         return copy;
     }
@@ -403,35 +579,77 @@ bool SemanticAnalyzer::analyze(ast::Module& module) {
         /* !allow takes any identifiers — no further validation needed */
     }
 
-    // Pass 0: collect struct declarations.
+    // Pass 0: collect struct/enum declarations. Generic declarations are
+    // stored as templates and instantiated on demand by declaredTypeIn().
+    std::unordered_set<std::string> seenStructs;
+    std::unordered_set<std::string> seenEnums;
+    std::vector<ast::StructDecl*> plainStructs;
+    std::vector<ast::EnumDecl*> plainEnums;
     for (auto& stmt : module.statements) {
         if (auto* structDecl = dynamic_cast<ast::StructDecl*>(stmt.get())) {
-            if (structs_.find(structDecl->name) != structs_.end()) {
+            if (!seenStructs.insert(structDecl->name).second) {
                 diagnostics_.error(structDecl->location, "duplicate struct '" + structDecl->name + "'");
                 continue;
             }
-            StructType st;
-            st.name = structDecl->name;
-            for (std::size_t i = 0; i < structDecl->fields.size(); ++i) {
-                auto& field = structDecl->fields[i];
-                Type fieldType = declaredType(field.annotation, field.location);
-                st.fields.push_back(StructField{field.name, fieldType, static_cast<int>(i)});
+            if (!structDecl->typeParameters.empty()) {
+                std::unordered_set<std::string> seenParams;
+                for (const std::string& param : structDecl->typeParameters) {
+                    if (!seenParams.insert(param).second) {
+                        diagnostics_.error(structDecl->location,
+                                           "duplicate type parameter '" + param + "'");
+                    }
+                }
+                GenericStructInfo info;
+                info.typeParams = structDecl->typeParameters;
+                for (const auto& field : structDecl->fields) {
+                    info.fieldNames.push_back(field.name);
+                    info.fieldAnnotations.push_back(field.annotation.value_or(""));
+                    info.fieldLocations.push_back(field.location);
+                }
+                genericStructs_[structDecl->name] = std::move(info);
+            } else {
+                plainStructs.push_back(structDecl);
             }
-            structs_[structDecl->name] = std::move(st);
         }
         if (auto* enumDecl = dynamic_cast<ast::EnumDecl*>(stmt.get())) {
-            if (enums_.find(enumDecl->name) != enums_.end()) {
+            if (!seenEnums.insert(enumDecl->name).second) {
                 diagnostics_.error(enumDecl->location, "duplicate enum '" + enumDecl->name + "'");
                 continue;
             }
-            EnumType et;
-            et.name = enumDecl->name;
-            for (std::size_t i = 0; i < enumDecl->variants.size(); ++i) {
-                auto& variant = enumDecl->variants[i];
-                et.variants.push_back(EnumVariant{variant.name, static_cast<int>(i)});
+            if (!enumDecl->typeParameters.empty()) {
+                std::unordered_set<std::string> seenParams;
+                for (const std::string& param : enumDecl->typeParameters) {
+                    if (!seenParams.insert(param).second) {
+                        diagnostics_.error(enumDecl->location,
+                                           "duplicate type parameter '" + param + "'");
+                    }
+                }
+                GenericEnumInfo info;
+                info.typeParams = enumDecl->typeParameters;
+                for (const auto& variant : enumDecl->variants) info.variants.push_back(variant.name);
+                genericEnums_[enumDecl->name] = std::move(info);
+            } else {
+                plainEnums.push_back(enumDecl);
             }
-            enums_[enumDecl->name] = std::move(et);
         }
+    }
+    for (ast::StructDecl* structDecl : plainStructs) {
+        StructType st;
+        st.name = structDecl->name;
+        for (std::size_t i = 0; i < structDecl->fields.size(); ++i) {
+            auto& field = structDecl->fields[i];
+            Type fieldType = declaredType(field.annotation, field.location);
+            st.fields.push_back(StructField{field.name, fieldType, static_cast<int>(i)});
+        }
+        structs_[structDecl->name] = std::move(st);
+    }
+    for (ast::EnumDecl* enumDecl : plainEnums) {
+        EnumType et;
+        et.name = enumDecl->name;
+        for (std::size_t i = 0; i < enumDecl->variants.size(); ++i) {
+            et.variants.push_back(EnumVariant{enumDecl->variants[i].name, static_cast<int>(i)});
+        }
+        enums_[enumDecl->name] = std::move(et);
     }
 
     // Pass 1: collect global function indices (main module first).
@@ -479,14 +697,68 @@ bool SemanticAnalyzer::analyze(ast::Module& module) {
                 diagnostics_.error(fn.location, "duplicate type parameter '" + param + "'");
             }
         }
+        auto validateTypeNode = [&](const auto& self, const TypeExpr& node,
+                                    SourceLocation location, const std::string& full) -> void {
+            if (node.args.empty()) {
+                if (seenParams.find(node.base) != seenParams.end()) return;
+                if (genericStructs_.find(node.base) != genericStructs_.end()) {
+                    diagnostics_.error(location, "generic struct '" + node.base + "' expects " +
+                                                    std::to_string(genericStructs_[node.base].typeParams.size()) +
+                                                    " type argument(s)");
+                    return;
+                }
+                if (genericEnums_.find(node.base) != genericEnums_.end()) {
+                    diagnostics_.error(location, "generic enum '" + node.base + "' expects " +
+                                                    std::to_string(genericEnums_[node.base].typeParams.size()) +
+                                                    " type argument(s)");
+                    return;
+                }
+                if (structs_.find(node.base) != structs_.end()) return;
+                if (enums_.find(node.base) != enums_.end()) return;
+                if (isKnownTypeName(node.base) && !node.base.empty()) return;
+                diagnostics_.error(location, "unknown type '" + full + "'");
+                return;
+            }
+            if (seenParams.find(node.base) != seenParams.end()) {
+                diagnostics_.error(location, "type parameter '" + node.base + "' takes no type arguments");
+                return;
+            }
+            auto gs = genericStructs_.find(node.base);
+            auto ge = genericEnums_.find(node.base);
+            if (gs != genericStructs_.end()) {
+                if (node.args.size() != gs->second.typeParams.size()) {
+                    diagnostics_.error(location, "generic struct '" + node.base + "' expects " +
+                                                    std::to_string(gs->second.typeParams.size()) +
+                                                    " type argument(s), got " +
+                                                    std::to_string(node.args.size()));
+                    return;
+                }
+            } else if (ge != genericEnums_.end()) {
+                if (node.args.size() != ge->second.typeParams.size()) {
+                    diagnostics_.error(location, "generic enum '" + node.base + "' expects " +
+                                                    std::to_string(ge->second.typeParams.size()) +
+                                                    " type argument(s), got " +
+                                                    std::to_string(node.args.size()));
+                    return;
+                }
+            } else if (structs_.find(node.base) != structs_.end() ||
+                       enums_.find(node.base) != enums_.end() ||
+                       (isKnownTypeName(node.base) && !node.base.empty())) {
+                diagnostics_.error(location, "type '" + node.base + "' is not generic");
+                return;
+            } else {
+                diagnostics_.error(location, "unknown type '" + full + "'");
+                return;
+            }
+            for (const TypeExpr& arg : node.args) self(self, arg, location, full);
+        };
         auto validateAnnotation = [&](const std::string& annotation, SourceLocation location) {
-            std::string base = annotation;
-            while (!base.empty() && base.back() == '?') base.pop_back();
-            if (seenParams.find(base) != seenParams.end()) return;
-            if (structs_.find(base) != structs_.end()) return;
-            if (enums_.find(base) != enums_.end()) return;
-            if (isKnownTypeName(base) && !base.empty()) return;
-            diagnostics_.error(location, "unknown type '" + annotation + "'");
+            TypeExpr node;
+            if (!parseTypeExprText(annotation, node)) {
+                diagnostics_.error(location, "unknown type '" + annotation + "'");
+                return;
+            }
+            validateTypeNode(validateTypeNode, node, location, annotation);
         };
         for (const ast::Parameter& parameter : fn.parameters) {
             if (parameter.annotation) validateAnnotation(*parameter.annotation, parameter.location);
@@ -577,26 +849,33 @@ Type SemanticAnalyzer::instantiateGenericCall(ast::CallExpr& call, int templateI
     auto isTypeParam = [&](const std::string& base) {
         return std::find(typeParams.begin(), typeParams.end(), base) != typeParams.end();
     };
-    auto splitAnnotation = [](const std::string& annotation, std::string& base, bool& optional) {
-        base = annotation;
-        optional = false;
-        while (!base.empty() && base.back() == '?') {
-            optional = true;
-            base.pop_back();
-        }
-    };
 
     std::unordered_map<std::string, Type> bindings;
+    auto unify = [&](const auto& self, const TypeExpr& param, const Type& arg,
+                     bool stripOptional) -> void {
+        if (arg.kind == TypeKind::Unknown) return;
+        if (param.args.empty() && isTypeParam(param.base)) {
+            if (bindings.find(param.base) != bindings.end()) return;
+            Type stored = arg;
+            if (param.optional || stripOptional) stored.optional = false;
+            bindings[param.base] = stored;
+            return;
+        }
+        if (param.args.empty()) return;
+        if (arg.kind != TypeKind::Struct && arg.kind != TypeKind::Enum) return;
+        TypeExpr argNode;
+        if (!parseTypeExprText(arg.name, argNode)) return;
+        if (argNode.base != param.base || argNode.args.size() != param.args.size()) return;
+        for (std::size_t j = 0; j < param.args.size(); ++j) {
+            Type argType = declaredTypeIn(renderTypeExpr(argNode.args[j]), {}, call.location);
+            self(self, param.args[j], argType, false);
+        }
+    };
     for (std::size_t i = 0; i < paramAnnotations.size(); ++i) {
         if (!paramAnnotations[i]) continue;
-        std::string base;
-        bool optional = false;
-        splitAnnotation(*paramAnnotations[i], base, optional);
-        if (!isTypeParam(base)) continue;
-        if (bindings.find(base) != bindings.end()) continue;
-        Type stored = argTypes[i];
-        if (optional) stored.optional = false;
-        bindings[base] = stored;
+        TypeExpr paramNode;
+        if (!parseTypeExprText(*paramAnnotations[i], paramNode)) continue;
+        unify(unify, paramNode, argTypes[i], paramNode.optional);
     }
 
     bool missingBinding = false;
@@ -1310,8 +1589,43 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
         return Type{TypeKind::Unknown, "auto"};
     }
     if (auto* fieldAccess = dynamic_cast<ast::FieldAccessExpr*>(&expr)) {
-        // Check if the object is an enum type name (e.g., Color.Red)
+        // Check if the object is an enum type name (e.g., Color.Red or Maybe<int>.Some)
         if (auto* ident = dynamic_cast<ast::IdentifierExpr*>(fieldAccess->object.get())) {
+            auto genericEnumIt = genericEnums_.find(ident->name);
+            if (genericEnumIt != genericEnums_.end()) {
+                fieldAccess->isEnumAccess = true;
+                int variantIdx = -1;
+                for (std::size_t i = 0; i < genericEnumIt->second.variants.size(); ++i) {
+                    if (genericEnumIt->second.variants[i] == fieldAccess->field) {
+                        variantIdx = static_cast<int>(i);
+                        break;
+                    }
+                }
+                if (variantIdx < 0) {
+                    diagnostics_.error(fieldAccess->fieldLocation,
+                                       "enum '" + ident->name + "' has no variant '" +
+                                           fieldAccess->field);
+                    return Type{TypeKind::Unknown, "auto"};
+                }
+                fieldAccess->resolvedFieldIndex = variantIdx;
+                ident->resolvedSlot = -1;
+                return Type{TypeKind::Enum, ident->name};
+            }
+            if (enums_.find(ident->name) == enums_.end() &&
+                ident->name.find('<') != std::string::npos) {
+                Type resolved = declaredTypeIn(ident->name, activeTypeBindings_,
+                                               fieldAccess->location);
+                if (resolved.kind == TypeKind::Enum) {
+                    fieldAccess->isEnumAccess = true;
+                    int variantIdx = resolveVariantIndex(resolved.name, fieldAccess->field,
+                                                         fieldAccess->fieldLocation);
+                    fieldAccess->resolvedFieldIndex = variantIdx;
+                    if (variantIdx < 0) return Type{TypeKind::Unknown, "auto"};
+                    ident->resolvedSlot = -1;
+                    resolved.optional = false;
+                    return resolved;
+                }
+            }
             auto enumIt = enums_.find(ident->name);
             if (enumIt != enums_.end()) {
                 fieldAccess->isEnumAccess = true;
