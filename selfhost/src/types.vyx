@@ -36,6 +36,136 @@ fn startsWith(s, p) {
     return true;
 }
 
+fn indexOfChar(s, ch) {
+    let i = 0;
+    let n = len(s);
+    while (i < n) {
+        if (strCharAt(s, i) == ch) { return i; }
+        i += 1;
+    }
+    return -1;
+}
+
+fn genericBaseName(t) {
+    let b = baseTypeOf(t);
+    let idx = indexOfChar(b, "<");
+    if (idx < 0) { return b; }
+    return strSubstr(b, 0, idx);
+}
+
+fn hasGenericArgs(t) {
+    let b = baseTypeOf(t);
+    return indexOfChar(b, "<") >= 0;
+}
+
+fn splitTypeArgs(inner) {
+    let out = newArray(33);
+    let n = len(inner);
+    if (n == 0) { out[0] = 0; return out; }
+    let count = 0;
+    let depth = 0;
+    let cur = "";
+    let i = 0;
+    while (i < n) {
+        let c = strCharAt(inner, i);
+        if (c == "<") {
+            depth += 1;
+            cur += c;
+        }
+        else {
+            if (c == ">") {
+                depth -= 1;
+                cur += c;
+            }
+            else {
+                if (c == "," && depth == 0) {
+                    count += 1;
+                    out[count] = cur;
+                    cur = "";
+                }
+                else { cur += c; }
+            }
+        }
+        i += 1;
+    }
+    count += 1;
+    out[count] = cur;
+    out[0] = count;
+    return out;
+}
+
+fn typeArgsOf(t) {
+    let b = baseTypeOf(t);
+    let idx = indexOfChar(b, "<");
+    if (idx < 0) {
+        let empty = newArray(33);
+        empty[0] = 0;
+        return empty;
+    }
+    let inner = strSubstr(b, idx + 1, len(b) - idx - 2);
+    return splitTypeArgs(inner);
+}
+
+fn scanTypeFrom(ctx: dict, start) {
+    let tk = dictGet(ctx, "tk");
+    let ts = dictGet(ctx, "ts");
+    let nt = dictGet(ctx, "nt");
+    let j = start;
+    let out = "";
+    if (j >= nt || tk[j] != "id") {
+        setD(ctx, "scanPos", j);
+        return "";
+    }
+    out = ts[j];
+    j += 1;
+    if (j < nt && tk[j] == "<") {
+        j += 1;
+        out += "<";
+        let first = 1;
+        while (j < nt && tk[j] != ">" && tk[j] != "eof") {
+            if (first == 0) { out += ","; }
+            let arg = scanTypeFrom(ctx, j);
+            j = dictGet(ctx, "scanPos");
+            out += arg;
+            first = 0;
+            if (j < nt && tk[j] == ",") { j += 1; }
+        }
+        if (j < nt && tk[j] == ">") { j += 1; }
+        out += ">";
+    }
+    while (j < nt && tk[j] == "?") {
+        out += "?";
+        j += 1;
+    }
+    setD(ctx, "scanPos", j);
+    return out;
+}
+
+fn parseTypeText(ctx: dict) {
+    if (tkAt(ctx) != "id") { fail(ctx, "expected a type name"); }
+    let out = tsAt(ctx);
+    advance(ctx);
+    if (tkAt(ctx) == "<") {
+        advance(ctx);
+        out += "<";
+        let first = 1;
+        while (tkAt(ctx) != ">" && tkAt(ctx) != "eof") {
+            if (first == 0) { out += ","; }
+            let arg = parseTypeText(ctx);
+            out += arg;
+            first = 0;
+            if (tkAt(ctx) == ",") { advance(ctx); }
+        }
+        expect(ctx, ">");
+        out += ">";
+    }
+    while (tkAt(ctx) == "?") {
+        out += "?";
+        advance(ctx);
+    }
+    return out;
+}
+
 fn isKnownTypeName(ctx: dict, t) {
     let b = baseTypeOf(t);
     if (b == "i8" || b == "i16" || b == "i32" || b == "i64") { return true; }
@@ -68,21 +198,177 @@ fn lookupTypeBinding(ctx: dict, t) {
     return "";
 }
 
+fn substTypeWith(t, names, types, count) {
+    let optional = isOptionalType(t);
+    let b = baseTypeOf(t);
+    let idx = indexOfChar(b, "<");
+    if (idx < 0) {
+        let i = 0;
+        while (i < count) {
+            if (names[i] == b) {
+                let v = types[i];
+                if (v == "") { v = "auto"; }
+                if (optional && !isOptionalType(v)) { v = v + "?"; }
+                return v;
+            }
+            i += 1;
+        }
+        return t;
+    }
+    let base = strSubstr(b, 0, idx);
+    let inner = strSubstr(b, idx + 1, len(b) - idx - 2);
+    let args = splitTypeArgs(inner);
+    let n = args[0];
+    let out = base + "<";
+    let j = 1;
+    while (j <= n) {
+        if (j > 1) { out += ","; }
+        out += substTypeWith(args[j], names, types, count);
+        j += 1;
+    }
+    out += ">";
+    if (optional) { out += "?"; }
+    return out;
+}
+
+fn substCurrentType(ctx: dict, t) {
+    let count = dictGet(ctx, "curBindLen");
+    if (count <= 0) { return t; }
+    let start = dictGet(ctx, "curBindStart");
+    let bindName = dictGet(ctx, "bindName");
+    let bindType = dictGet(ctx, "bindType");
+    let optional = isOptionalType(t);
+    let b = baseTypeOf(t);
+    let idx = indexOfChar(b, "<");
+    if (idx < 0) {
+        let i = 0;
+        while (i < count) {
+            if (bindName[start + i] == b) {
+                let v = bindType[start + i];
+                if (v == "") { v = "auto"; }
+                if (optional && !isOptionalType(v)) { v = v + "?"; }
+                return v;
+            }
+            i += 1;
+        }
+        return t;
+    }
+    let base = strSubstr(b, 0, idx);
+    let inner = strSubstr(b, idx + 1, len(b) - idx - 2);
+    let args = splitTypeArgs(inner);
+    let n = args[0];
+    let out = base + "<";
+    let j = 1;
+    while (j <= n) {
+        if (j > 1) { out += ","; }
+        out += substCurrentType(ctx, args[j]);
+        j += 1;
+    }
+    out += ">";
+    if (optional) { out += "?"; }
+    return out;
+}
+
+fn validateTypeName(ctx: dict, t, posTok) {
+    let b = baseTypeOf(t);
+    let idx = indexOfChar(b, "<");
+    let stParams = dictGet(ctx, "stParams");
+    let enParams = dictGet(ctx, "enParams");
+    if (idx < 0) {
+        if (dictHas(stParams, b)) {
+            setD(ctx, "pos", posTok);
+            let pArr = dictGet(stParams, b);
+            let pc = pArr[0];
+            fail(ctx, "generic struct '" + b + "' expects " + intStr(pc) + " type argument(s)");
+        }
+        if (dictHas(enParams, b)) {
+            setD(ctx, "pos", posTok);
+            let eArr = dictGet(enParams, b);
+            let epc = eArr[0];
+            fail(ctx, "generic enum '" + b + "' expects " + intStr(epc) + " type argument(s)");
+        }
+        if (!isKnownTypeName(ctx, b)) {
+            setD(ctx, "pos", posTok);
+            fail(ctx, "unknown type '" + t + "'");
+        }
+        return 0;
+    }
+    let base = strSubstr(b, 0, idx);
+    let inner = strSubstr(b, idx + 1, len(b) - idx - 2);
+    let args = splitTypeArgs(inner);
+    let expected = -1;
+    let kindName = "";
+    if (dictHas(stParams, base)) {
+        let spArr = dictGet(stParams, base);
+        expected = spArr[0];
+        kindName = "struct";
+    }
+    else {
+        if (dictHas(enParams, base)) {
+            let epArr = dictGet(enParams, base);
+            expected = epArr[0];
+            kindName = "enum";
+        }
+        else {
+            if (isKnownTypeName(ctx, base)) {
+                setD(ctx, "pos", posTok);
+                fail(ctx, "type '" + base + "' is not generic");
+            }
+            setD(ctx, "pos", posTok);
+            fail(ctx, "unknown type '" + t + "'");
+        }
+    }
+    if (args[0] != expected) {
+        setD(ctx, "pos", posTok);
+        fail(ctx, "generic " + kindName + " '" + base + "' expects " + intStr(expected) + " type argument(s), got " + intStr(args[0]));
+    }
+    let i = 1;
+    while (i <= args[0]) {
+        validateTypeName(ctx, args[i], posTok);
+        i += 1;
+    }
+    return 0;
+}
+
+fn looksLikeGenericEnumDot(ctx: dict) {
+    let tk = dictGet(ctx, "tk");
+    let nt = dictGet(ctx, "nt");
+    let start = dictGet(ctx, "pos") + 1;
+    if (start >= nt || tk[start] != "<") { return false; }
+    let j = start;
+    let depth = 0;
+    let saw = 0;
+    while (j < nt) {
+        let k = tk[j];
+        if (k == "<") { depth += 1; }
+        else {
+            if (k == ">") {
+                depth -= 1;
+                if (depth == 0) {
+                    if (j + 1 < nt && tk[j + 1] == ".") { return saw == 1; }
+                    return false;
+                }
+            }
+            else {
+                if (k == "id") { saw = 1; }
+                else {
+                    if (k != "," && k != "?") { return false; }
+                }
+            }
+        }
+        j += 1;
+    }
+    return false;
+}
+
 fn parseTypeName(ctx: dict) {
     if (tkAt(ctx) != "id") { fail(ctx, "expected a type name"); }
     let typePos = dictGet(ctx, "pos");
-    let raw = tsAt(ctx);
-    advance(ctx);
-    let optional = 0;
-    while (tkAt(ctx) == "?") { optional = 1; advance(ctx); }
-    let t = raw;
-    if (optional == 1) { t = t + "?"; }
-    let sub = lookupTypeBinding(ctx, t);
-    if (sub != "") { return sub; }
-    if (!isKnownTypeName(ctx, t)) {
-        setD(ctx, "pos", typePos);
-        fail(ctx, "unknown type '" + t + "'");
-    }
+    let raw = parseTypeText(ctx);
+    let direct = lookupTypeBinding(ctx, raw);
+    if (direct != "") { return direct; }
+    let t = substCurrentType(ctx, raw);
+    validateTypeName(ctx, t, typePos);
     return t;
 }
 
@@ -117,6 +403,13 @@ fn isAssignableCompat(ctx: dict, from, to) {
     }
     if (isOptionalType(from)) { return false; }
     if (fk == tk) { return true; }
+    if (startsWith(fk, "enum:") && startsWith(tk, "enum:")) {
+        let fb = genericBaseName(from);
+        let tb = genericBaseName(to);
+        if (fb == tb) {
+            if (!hasGenericArgs(from) || !hasGenericArgs(to)) { return true; }
+        }
+    }
     if (fk == "int" && tk == "float") { return true; }
     if (fk == "nil") {
         if (startsWith(tk, "struct:")) { return true; }
@@ -159,13 +452,38 @@ fn skipDecl(ctx: dict) {
     return 0;
 }
 
+fn scanTypeParamsAt(ctx: dict, start) {
+    let tk = dictGet(ctx, "tk");
+    let ts = dictGet(ctx, "ts");
+    let nt = dictGet(ctx, "nt");
+    let params = newArray(33);
+    let j = start;
+    let pc = 0;
+    if (j < nt && tk[j] == "<") {
+        j += 1;
+        while (j < nt && tk[j] != ">" && tk[j] != "eof") {
+            if (tk[j] == "id") {
+                pc += 1;
+                params[pc] = ts[j];
+            }
+            j += 1;
+        }
+        if (j < nt && tk[j] == ">") { j += 1; }
+    }
+    params[0] = pc;
+    setD(ctx, "scanPos", j);
+    return params;
+}
+
 fn scanTypes(ctx: dict) {
     let tk = dictGet(ctx, "tk");
     let ts = dictGet(ctx, "ts");
     let nt = dictGet(ctx, "nt");
     let stMap = dictGet(ctx, "stMap");
     let stTypes = dictGet(ctx, "stTypes");
+    let stParams = dictGet(ctx, "stParams");
     let enMap = dictGet(ctx, "enMap");
+    let enParams = dictGet(ctx, "enParams");
     let i = 0;
     let depth = 0;
     while (i < nt) {
@@ -192,10 +510,13 @@ fn scanTypes(ctx: dict) {
                         setD(ctx, "pos", declPos);
                         fail(ctx, "duplicate struct '" + name + "'");
                     }
+                    let params = scanTypeParamsAt(ctx, i + 2);
+                    let pc = params[0];
+                    if (pc > 0) { setD(stParams, name, params); }
                     let fields = newArray(64);
                     let ftypes = newArray(64);
                     let fc = 0;
-                    let j = i + 2;
+                    let j = dictGet(ctx, "scanPos");
                     if (j < nt && tk[j] == "{") { j += 1; }
                     while (j < nt && tk[j] != "}") {
                         if (tk[j] == "id") {
@@ -204,12 +525,8 @@ fn scanTypes(ctx: dict) {
                             if (j < nt && tk[j] == ":") {
                                 j += 1;
                                 if (j < nt && tk[j] == "id") {
-                                    ftypes[fc] = ts[j];
-                                    j += 1;
-                                    if (j < nt && tk[j] == "?") {
-                                        ftypes[fc] = ftypes[fc] + "?";
-                                        while (j < nt && tk[j] == "?") { j += 1; }
-                                    }
+                                    ftypes[fc] = scanTypeFrom(ctx, j);
+                                    j = dictGet(ctx, "scanPos");
                                 }
                                 else { ftypes[fc] = ""; }
                                 while (j < nt && tk[j] != "," && tk[j] != "}") { j += 1; }
@@ -238,9 +555,12 @@ fn scanTypes(ctx: dict) {
                             setD(ctx, "pos", declPos);
                             fail(ctx, "duplicate enum '" + name + "'");
                         }
+                        let params = scanTypeParamsAt(ctx, i + 2);
+                        let pc = params[0];
+                        if (pc > 0) { setD(enParams, name, params); }
                         let variants = newArray(64);
                         let vc = 0;
-                        let j = i + 2;
+                        let j = dictGet(ctx, "scanPos");
                         if (j < nt && tk[j] == "{") { j += 1; }
                         while (j < nt && tk[j] != "}") {
                             if (tk[j] == "id") {
@@ -262,16 +582,16 @@ fn scanTypes(ctx: dict) {
 }
 
 fn isStructName(ctx: dict, name) {
-    return dictHas(dictGet(ctx, "stMap"), baseTypeOf(name));
+    return dictHas(dictGet(ctx, "stMap"), genericBaseName(name));
 }
 
 fn isEnumName(ctx: dict, name) {
-    return dictHas(dictGet(ctx, "enMap"), baseTypeOf(name));
+    return dictHas(dictGet(ctx, "enMap"), genericBaseName(name));
 }
 
 fn structFieldIndex(ctx: dict, typeName, fieldName) {
     let stMap = dictGet(ctx, "stMap");
-    let fields = dictGet(stMap, baseTypeOf(typeName));
+    let fields = dictGet(stMap, genericBaseName(typeName));
     let i = 0;
     while (i < len(fields)) {
         if (fields[i] == fieldName) { return i; }
@@ -282,13 +602,31 @@ fn structFieldIndex(ctx: dict, typeName, fieldName) {
 
 fn structFieldType(ctx: dict, typeName, fieldName) {
     let stMap = dictGet(ctx, "stMap");
-    let base = baseTypeOf(typeName);
+    let base = genericBaseName(typeName);
     let fields = dictGet(stMap, base);
     let stTypes = dictGet(ctx, "stTypes");
     let types = dictGet(stTypes, base);
     let i = 0;
     while (i < len(fields)) {
-        if (fields[i] == fieldName) { return types[i]; }
+        if (fields[i] == fieldName) {
+            let raw = types[i];
+            if (raw == "") { return ""; }
+            let stParams = dictGet(ctx, "stParams");
+            if (!dictHas(stParams, base)) { return raw; }
+            let params = dictGet(stParams, base);
+            let pc = params[0];
+            let args = typeArgsOf(typeName);
+            if (args[0] < pc) { return raw; }
+            let names = newArray(32);
+            let vals = newArray(32);
+            let j = 0;
+            while (j < pc) {
+                names[j] = params[j + 1];
+                vals[j] = args[j + 1];
+                j += 1;
+            }
+            return substTypeWith(raw, names, vals, pc);
+        }
         i += 1;
     }
     return "";
@@ -296,7 +634,7 @@ fn structFieldType(ctx: dict, typeName, fieldName) {
 
 fn enumVariantIndex(ctx: dict, enumName, variantName) {
     let enMap = dictGet(ctx, "enMap");
-    let variants = dictGet(enMap, baseTypeOf(enumName));
+    let variants = dictGet(enMap, genericBaseName(enumName));
     let i = 0;
     while (i < len(variants)) {
         if (variants[i] == variantName) { return i; }
