@@ -158,6 +158,7 @@ struct StructField {
 
 struct StructDecl : BaseStmt {
     std::string name;
+    std::vector<std::string> typeParameters;
     std::vector<StructField> fields;
 };
 
@@ -202,6 +203,7 @@ struct EnumVariant {
 
 struct EnumDecl : BaseStmt {
     std::string name;
+    std::vector<std::string> typeParameters;
     std::vector<EnumVariant> variants;
 };
 
