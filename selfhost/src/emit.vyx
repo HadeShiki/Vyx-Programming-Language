@@ -2,9 +2,9 @@ fn initCtx(): dict {
     let ctx = dict();
     setD(ctx, "src", "");
     setD(ctx, "out", "");
-    setD(ctx, "tk", newArray(32768));
-    setD(ctx, "tn", newArray(32768));
-    setD(ctx, "ts", newArray(32768));
+    setD(ctx, "tk", newArray(131072));
+    setD(ctx, "tn", newArray(131072));
+    setD(ctx, "ts", newArray(131072));
     setD(ctx, "nt", 0);
     setD(ctx, "pos", 0);
     setD(ctx, "fName", newArray(1024));
@@ -20,30 +20,34 @@ fn initCtx(): dict {
     setD(ctx, "origN", 0);
     setD(ctx, "hasMain", 0);
     setD(ctx, "mainIdx", 0);
-    setD(ctx, "co", newArray(65536));
-    setD(ctx, "ca", newArray(65536));
-    setD(ctx, "cb", newArray(65536));
-    setD(ctx, "cc", newArray(65536));
-    setD(ctx, "ifile", newArray(65536));
-    setD(ctx, "iline", newArray(65536));
-    setD(ctx, "icol", newArray(65536));
+    setD(ctx, "co", newArray(131072));
+    setD(ctx, "ca", newArray(131072));
+    setD(ctx, "cb", newArray(131072));
+    setD(ctx, "cc", newArray(131072));
+    setD(ctx, "ifile", newArray(131072));
+    setD(ctx, "iline", newArray(131072));
+    setD(ctx, "icol", newArray(131072));
     setD(ctx, "nc", 0);
     setD(ctx, "ck", newArray(4096));
     setD(ctx, "cn", newArray(4096));
     setD(ctx, "cs", newArray(4096));
     setD(ctx, "nk", 0);
     setD(ctx, "ln", newArray(1024));
+    setD(ctx, "lc", newArray(1024));
     setD(ctx, "brk", newArray(256));
     setD(ctx, "cont", newArray(256));
     setD(ctx, "brkN", 0);
     setD(ctx, "contN", 0);
-    setD(ctx, "tp", newArray(32768));
-    setD(ctx, "tf", newArray(32768));
-    setD(ctx, "tl", newArray(32768));
-    setD(ctx, "tc", newArray(32768));
+    setD(ctx, "tp", newArray(131072));
+    setD(ctx, "tf", newArray(131072));
+    setD(ctx, "tl", newArray(131072));
+    setD(ctx, "tc", newArray(131072));
     setD(ctx, "stMap", dict());
     setD(ctx, "stTypes", dict());
+    setD(ctx, "stParams", dict());
     setD(ctx, "enMap", dict());
+    setD(ctx, "enParams", dict());
+    setD(ctx, "scanPos", 0);
     setD(ctx, "lt", newArray(1024));
     setD(ctx, "et", "");
     setD(ctx, "fRet", newArray(1024));
@@ -65,11 +69,13 @@ fn initCtx(): dict {
     setD(ctx, "pLocName", newArray(65536));
     setD(ctx, "pLocSlot", newArray(65536));
     setD(ctx, "pLocType", newArray(65536));
+    setD(ctx, "pLocConst", newArray(65536));
     setD(ctx, "pLocN", 0);
     setD(ctx, "uvName", newArray(8192));
     setD(ctx, "uvLocal", newArray(8192));
     setD(ctx, "uvSlot", newArray(8192));
     setD(ctx, "uvType", newArray(8192));
+    setD(ctx, "uvConst", newArray(8192));
     setD(ctx, "uvN", 0);
     setD(ctx, "exTok", newArray(1024));
     setD(ctx, "exIdx", newArray(1024));
@@ -79,6 +85,8 @@ fn initCtx(): dict {
     setD(ctx, "capType", "");
     setD(ctx, "mName", newArray(256));
     setD(ctx, "mSrc", newArray(256));
+    setD(ctx, "loadStack", newArray(256));
+    setD(ctx, "loadDepth", 0);
     setD(ctx, "mn", 0);
     setD(ctx, "curMod", 0);
     setD(ctx, "sb", 0);
@@ -89,11 +97,24 @@ fn declareLocal(ctx: dict, name) {
     let ns = dictGet(ctx, "ns");
     let ln = dictGet(ctx, "ln");
     let lt = dictGet(ctx, "lt");
+    let lc = dictGet(ctx, "lc");
     ln[ns] = name;
     lt[ns] = "";
+    lc[ns] = 0;
     setD(ctx, "ns", ns + 1);
     if (ns + 1 > dictGet(ctx, "ms")) { setD(ctx, "ms", ns + 1); }
     return ns;
+}
+
+fn localConst(ctx: dict, slot) {
+    let lc = dictGet(ctx, "lc");
+    return lc[slot];
+}
+
+fn setLocalConst(ctx: dict, slot, v) {
+    let lc = dictGet(ctx, "lc");
+    lc[slot] = v;
+    return 0;
 }
 
 fn lookupLocal(ctx: dict, name) {
