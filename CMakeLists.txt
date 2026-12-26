@@ -42,6 +42,7 @@ add_library(vyx-core
     src/frontend/src/lexer.cpp
     src/frontend/src/parser.cpp
     src/frontend/src/ast_printer.cpp
+    src/frontend/src/ast_fmt.cpp
     src/sema/src/type.cpp
     src/sema/src/symbol_table.cpp
     src/sema/src/semantic.cpp
