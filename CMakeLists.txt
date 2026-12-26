@@ -60,7 +60,8 @@ add_library(vyx-core
     src/vm/src/disasm.cpp
     src/vm/src/bundle.cpp
     src/llvm/src/llvm_emitter.cpp
-    src/driver/src/driver.cpp
+    src/driver/src/driver_core.cpp
+    src/driver/src/driver_pkg.cpp
     src/lsp/lsp.cpp
     src/dap/dap.cpp
 )
