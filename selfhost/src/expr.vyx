@@ -499,6 +499,29 @@ fn compilePrimary(ctx: dict) {
         let namePos = dictGet(ctx, "pos");
         let name = tsAt(ctx);
         if (nextKind(ctx) == "(") { return compileCall(ctx, name); }
+        if (nextKind(ctx) == "<" && looksLikeGenericEnumDot(ctx)) {
+            let fullType = parseTypeText(ctx);
+            validateTypeName(ctx, fullType, namePos);
+            if (!isEnumName(ctx, fullType)) {
+                setD(ctx, "pos", namePos);
+                fail(ctx, "type '" + genericBaseName(fullType) + "' is not an enum");
+            }
+            expect(ctx, ".");
+            if (tkAt(ctx) != "id") { fail(ctx, "expected variant name after '.'"); }
+            let variantPos = dictGet(ctx, "pos");
+            let vname = tsAt(ctx);
+            let vi = enumVariantIndex(ctx, fullType, vname);
+            if (vi < 0) {
+                setD(ctx, "pos", variantPos);
+                fail(ctx, "enum '" + genericBaseName(fullType) + "' has no variant '" + vname + "'");
+            }
+            advance(ctx);
+            let r = newReg(ctx);
+            let ci = addConstInt(ctx, vi);
+            emitOp(ctx, 1, r, ci, 0);
+            setD(ctx, "et", fullType);
+            return r;
+        }
         if (nextKind(ctx) == "." && isEnumName(ctx, name)) {
             advance(ctx);
             advance(ctx);
@@ -551,6 +574,10 @@ fn compilePrimary(ctx: dict) {
 
 fn compileVarAssign(ctx: dict, slot, name) {
     let namePos = dictGet(ctx, "pos");
+    if (localConst(ctx, slot) == 1) {
+        setD(ctx, "pos", namePos);
+        fail(ctx, "cannot assign to const variable '" + name + "'");
+    }
     advance(ctx);
     let op = tkAt(ctx);
     advance(ctx);
@@ -576,6 +603,10 @@ fn compileVarAssign(ctx: dict, slot, name) {
 fn compileUpvalueAssign(ctx: dict, uv) {
     let namePos = dictGet(ctx, "pos");
     let name = upvalueName(ctx, uv);
+    if (upvalueConst(ctx, uv) == 1) {
+        setD(ctx, "pos", namePos);
+        fail(ctx, "cannot assign to const variable '" + name + "'");
+    }
     advance(ctx);
     let op = tkAt(ctx);
     advance(ctx);
