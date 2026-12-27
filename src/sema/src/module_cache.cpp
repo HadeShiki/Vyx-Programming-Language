@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -23,14 +24,34 @@ namespace vyx {
 CompileProfiler g_profile;
 
 void CompileProfiler::enable() {
-    enabled_ = true;
+    enabled_ = false;
     const char* v = std::getenv("VYX_PROFILE_COMPILE");
     enabled_ = v && std::string(v) == "1";
+    if (!enabled_) return;
+    t0_ = std::chrono::steady_clock::now();
+    total_ns_ = 0;
+    std::cerr << "\n=== Vyx compile profile ===\n";
 }
 
 void CompileProfiler::mark(const std::string& stage) {
     if (!enabled_) return;
-    t0_ = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now - t0_).count();
+    total_ns_ += ns;
+    std::cerr << "  " << std::left << std::setw(44) << stage
+              << std::fixed << std::setprecision(2)
+              << static_cast<double>(ns) / 1e6 << " ms\n";
+    t0_ = now;
+}
+
+void CompileProfiler::total() {
+    if (!enabled_) return;
+    const auto now = std::chrono::steady_clock::now();
+    const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now - t0_).count();
+    total_ns_ += ns;
+    std::cerr << "  " << std::left << std::setw(44) << "TOTAL"
+              << std::fixed << std::setprecision(2)
+              << static_cast<double>(total_ns_) / 1e6 << " ms\n\n";
 }
 
 /* --- Incremental compilation: per-module lowered-IR cache. --- */

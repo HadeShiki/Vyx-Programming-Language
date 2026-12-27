@@ -70,9 +70,10 @@ public:
 
     /* Compile a whole program to optimised, verified IR. `mainIndex` is set.
        If `gcModeOut` is non-null, it receives the GC mode from ![gc(...)] on the
-       main module. */
+       main module. When `printTotal` is true a TOTAL line is printed at the end
+       (requires VYX_PROFILE_COMPILE=1). */
     bool loadIrProgram(const std::string& mainPath, ir::Module& out, std::string& error,
-                       VyxGCMode* gcModeOut = nullptr);
+                       VyxGCMode* gcModeOut = nullptr, bool printTotal = true);
 
     bool hasCircularImport(const std::string& path) const;
     void markLoading(const std::string& path);

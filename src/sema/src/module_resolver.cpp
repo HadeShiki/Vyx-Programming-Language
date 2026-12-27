@@ -136,9 +136,7 @@ bool ModuleResolver::parseSource(const std::string& sourcePath, SourceModule& ou
     /* The engine points into `out.source`, so the buffer must outlive it. */
     DiagnosticEngine diagnostics(&out.source);
     Lexer lexer(out.source, diagnostics);
-    g_profile.mark("lex " + sourcePath);
     std::vector<Token> tokens = lexer.scanAll();
-    g_profile.mark("scanAll done " + sourcePath);
     Parser parser(std::move(tokens), diagnostics);
     out.ast = parser.parseModule();
 
@@ -367,7 +365,9 @@ void ModuleResolver::collectSources(const std::string& path, const std::string& 
 }
 
 bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
-                                   std::string& error, VyxGCMode* gcModeOut) {
+                                   std::string& error, VyxGCMode* gcModeOut,
+                                   bool printTotal) {
+    g_profile.enable();
     std::vector<SourceModule> modules;
     std::unordered_set<std::string> visited;
     std::vector<std::string> stack;
@@ -390,7 +390,7 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
     }
 
     const std::string mainResolved = modules[0].path;
-    g_profile.mark("collectSources (parse all)");
+    g_profile.mark("collect sources");
     const std::string cacheDir = ensureCacheDir(mainPath);
 
     /* Extract GC mode from the main module's ![gc(...)] attribute. */
@@ -425,14 +425,17 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
         return combined;
     };
     const std::uint64_t combinedHash = computeCombinedHash();
+    g_profile.mark("prepare cache");
     {
         ir::Module merged;
         if (loadModuleCache(cacheDir + "/merged.cache", combinedHash, merged)) {
             out = std::move(merged);
             g_profile.mark("merged cache hit");
+            if (printTotal) g_profile.total();
             return true;
         }
     }
+    g_profile.mark("cache miss");
 
     support::Arena arena;
     std::vector<ir::Module, support::ArenaAllocator<ir::Module>> lowered{
@@ -472,7 +475,7 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
         (void)saveModuleCache(moduleCache, loweredModule, hash);
         lowered.push_back(std::move(loweredModule));
     }
-    g_profile.mark("per-module sema+lower (incremental)");
+    g_profile.mark("per-module sema+lower");
 
     out = ir::Module{};
     std::unordered_map<std::string, int> indexByName;
@@ -503,7 +506,6 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
     g_profile.mark("retargetCalls");
     lastStats_ = ir::optimizeModule(out);
     g_profile.mark("optimizeModule");
-    g_profile.mark("optimizeModule done");
 
     std::string verifyError;
     if (!ir::verifyModule(out, &verifyError)) {
@@ -512,20 +514,18 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
     }
     g_profile.mark("verifyModule");
     (void)saveModuleCache(cacheDir + "/merged.cache", out, combinedHash);
+    if (printTotal) g_profile.total();
     return true;
 }
 
 vm::BytecodeModule ModuleResolver::loadProgram(const std::string& mainPath, std::string& error) {
-    g_profile.enable();
-    g_profile.mark("start");
-
     ir::Module module;
     VyxGCMode gcMode = VYX_GC_MODE_TRACING;
-    if (!loadIrProgram(mainPath, module, error, &gcMode)) return {};
-    g_profile.mark("loadIrProgram (parse+sema+lower+merge)");
+    if (!loadIrProgram(mainPath, module, error, &gcMode, /*printTotal=*/false)) return {};
     vm::BytecodeModule bytecode = emitBytecode(module);
     bytecode.gcMode = gcMode;
-    g_profile.mark("emitBytecode");
+    g_profile.mark("emit bytecode");
+    g_profile.total();
     return bytecode;
 }
 

@@ -10,12 +10,16 @@
 
 namespace vyx {
 
-/* Optional compile-stage profiling, enabled with VYX_PROFILE_COMPILE=1. */
+/* Optional compile-stage profiling, enabled with VYX_PROFILE_COMPILE=1.
+   mark(stage) prints the elapsed ms for `stage` (work since the previous
+   mark) and accumulates a running total; total() prints the cumulative. */
 struct CompileProfiler {
     bool enabled_ = false;
     std::chrono::steady_clock::time_point t0_;
+    std::uint64_t total_ns_ = 0;
     void enable();
     void mark(const std::string& stage);
+    void total();
 };
 extern CompileProfiler g_profile;
 
