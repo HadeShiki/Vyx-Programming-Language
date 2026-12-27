@@ -1557,16 +1557,56 @@ void draw_d3d_gpu_mesh(GfxApp* app, const Camera* camera, GpuMesh* gpu_mesh,
     ID3D11DeviceContext_DrawIndexed(app->context, gpu_mesh->index_count, 0, 0);
 }
 
+#if defined(_WIN32)
+static void d3d_begin_frame(GfxApp* app) {
+    pump_d3d_messages(app);
+    app->ui_batch_count = 0;
+    app->instance_count = 0;
+    app->instance_mesh_handle = 0;
+    app->instance_camera_handle = 0;
+    if (!app->context || !app->rtv) return;
+    D3D11_VIEWPORT viewport;
+    memset(&viewport, 0, sizeof(viewport));
+    viewport.Width = (float)app->width;
+    viewport.Height = (float)app->height;
+    viewport.MaxDepth = 1.0f;
+    ID3D11DeviceContext_RSSetViewports(app->context, 1, &viewport);
+    ID3D11DeviceContext_OMSetRenderTargets(app->context, 1, &app->rtv, app->dsv);
+    if (app->depth_state) ID3D11DeviceContext_OMSetDepthStencilState(app->context, app->depth_state, 0);
+    if (app->rasterizer_state) ID3D11DeviceContext_RSSetState(app->context, app->rasterizer_state);
+    if (app->dsv) ID3D11DeviceContext_ClearDepthStencilView(app->context, app->dsv, D3D11_CLEAR_DEPTH,
+                                                             1.0f, 0);
+}
+
+static void d3d_clear(GfxApp* app, double red, double green, double blue, double alpha) {
+    flush_ui_batch(app);
+    flush_instances(app);
+    if (!app->context || !app->rtv) return;
+    const float color[4] = {
+        color_channel(red), color_channel(green), color_channel(blue), color_channel(alpha),
+    };
+    ID3D11DeviceContext_ClearRenderTargetView(app->context, app->rtv, color);
+}
+
+static void d3d_end_frame(GfxApp* app) {
+    flush_ui_batch(app);
+    flush_instances(app);
+    if (!app->swap_chain) return;
+    const HRESULT hr = IDXGISwapChain_Present(app->swap_chain, 1, 0);
+    if (FAILED(hr)) set_error_hr("cannot present frame (", hr);
+}
+
 const GfxBackend gfx_d3d11_backend_ops = {
     "d3d11",
     create_d3d_app,
     release_d3d,
-    NULL, /* begin_frame: inline in core until extracted next */
-    NULL,
-    NULL,
+    d3d_begin_frame,
+    d3d_clear,
+    d3d_end_frame,
 };
 
 const GfxBackend* gfx_d3d11_backend(void) { return &gfx_d3d11_backend_ops; }
+#endif
 
 int create_d3d_app(int width, int height, const char* title) {
     HINSTANCE instance = GetModuleHandleW(NULL);
@@ -1581,7 +1621,9 @@ int create_d3d_app(int width, int height, const char* title) {
         return 0;
     }
     app->backend = kBackendD3d11;
+#if defined(_WIN32)
     app->ops = gfx_d3d11_backend();
+#endif
     app->width = width;
     app->height = height;
     app->open = 1;
