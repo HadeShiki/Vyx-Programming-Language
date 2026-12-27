@@ -19,10 +19,13 @@ import { VyxSemanticTokensProvider } from "./semanticTokens";
 import { VyxCodeLensProvider } from "./codeLens";
 import { VyxTaskProvider } from "./taskProvider";
 
+const VYXS = ["vyx", "vyx-pkg"] as const;
+const isRunnable = (lang: string): boolean => lang === "vyx";
+
 function requireEditor(): vscode.TextEditor | undefined {
     const editor = vscode.window.activeTextEditor;
-    if (!editor || editor.document.languageId !== "vyx") {
-        void vscode.window.showWarningMessage("Open a .vyx file first");
+    if (!editor || (editor.document.languageId !== "vyx" && editor.document.languageId !== "vyx-pkg")) {
+        void vscode.window.showWarningMessage("Open a .vyx or vyx.pkg file first");
         return undefined;
     }
     return editor;
@@ -44,14 +47,16 @@ export function activate(context: vscode.ExtensionContext): void {
     context.subscriptions.push(statusBar);
     const updateStatusBar = async () => {
         const doc = vscode.window.activeTextEditor?.document;
-        if (doc?.languageId !== "vyx") {
+        if (!doc || (doc.languageId !== "vyx" && doc.languageId !== "vyx-pkg")) {
             statusBar.text = "$(gear) Vyx";
             statusBar.show();
             return;
         }
         try {
             const bin = await client.resolveBin();
-            statusBar.text = `$(gear) Vyx (${path.basename(bin)})`;
+            statusBar.text = doc.languageId === "vyx-pkg"
+                ? `$(package) Vyx pkg (${path.basename(bin)})`
+                : `$(gear) Vyx (${path.basename(bin)})`;
         } catch {
             statusBar.text = "$(gear) Vyx";
         }
@@ -67,8 +72,13 @@ export function activate(context: vscode.ExtensionContext): void {
         semanticTokens,
         semanticTokens.getLegend()
     );
+    const semanticTokensPkgReg = vscode.languages.registerDocumentSemanticTokensProvider(
+        { language: "vyx-pkg", scheme: "file" },
+        semanticTokens,
+        semanticTokens.getLegend()
+    );
 
-    /* ---------- CodeLens ---------- */
+    /* ---------- CodeLens (vyx sources only; manifests aren't runnable) ---------- */
     const codeLensReg = vscode.languages.registerCodeLensProvider(
         { language: "vyx", scheme: "file" },
         codeLens
@@ -77,51 +87,42 @@ export function activate(context: vscode.ExtensionContext): void {
     /* ---------- Task provider ---------- */
     const taskReg = vscode.tasks.registerTaskProvider("vyx", taskProvider);
 
-    /* ---------- Language feature providers ---------- */
-    const completion = vscode.languages.registerCompletionItemProvider(
-        { language: "vyx", scheme: "file" },
-        new VyxCompletionProvider(),
-        ".", "(", " "
-    );
-    const hover = vscode.languages.registerHoverProvider(
-        { language: "vyx", scheme: "file" },
-        new VyxHoverProvider()
-    );
-    const symbols = vscode.languages.registerDocumentSymbolProvider(
-        { language: "vyx", scheme: "file" },
-        new VyxDocumentSymbolProvider()
-    );
-    const format = vscode.languages.registerDocumentFormattingEditProvider(
-        { language: "vyx", scheme: "file" },
-        new VyxDocumentFormatProvider(client)
-    );
-    const editing = vscode.languages.registerOnTypeFormattingEditProvider(
-        { language: "vyx", scheme: "file" },
-        new VyxEditingProvider(),
-        ";"
-    );
-    const folding = vscode.languages.registerFoldingRangeProvider(
-        { language: "vyx", scheme: "file" },
-        new VyxFoldingRangeProvider()
-    );
-    const definition = vscode.languages.registerDefinitionProvider(
-        { language: "vyx", scheme: "file" },
-        new VyxDefinitionProvider()
-    );
-    const rename = vscode.languages.registerRenameProvider(
-        { language: "vyx", scheme: "file" },
-        new VyxRenameProvider()
-    );
-    const signature = vscode.languages.registerSignatureHelpProvider(
-        { language: "vyx", scheme: "file" },
-        new VyxSignatureHelpProvider(),
-        "(", ","
-    );
-    const codeActions = vscode.languages.registerCodeActionsProvider(
-        { language: "vyx", scheme: "file" },
+    /* ---------- Language feature providers (vyx + vyx-pkg) ---------- */
+    const regBoth = <T>(register: (lang: string) => vscode.Disposable): vscode.Disposable[] =>
+        VYXS.map(register);
+
+    const completion = regBoth((lang) => vscode.languages.registerCompletionItemProvider(
+        { language: lang, scheme: "file" }, new VyxCompletionProvider(), ".", "(", " "
+    ));
+    const hover = regBoth((lang) => vscode.languages.registerHoverProvider(
+        { language: lang, scheme: "file" }, new VyxHoverProvider()
+    ));
+    const symbols = regBoth((lang) => vscode.languages.registerDocumentSymbolProvider(
+        { language: lang, scheme: "file" }, new VyxDocumentSymbolProvider()
+    ));
+    const format = regBoth((lang) => vscode.languages.registerDocumentFormattingEditProvider(
+        { language: lang, scheme: "file" }, new VyxDocumentFormatProvider(client)
+    ));
+    const editing = regBoth((lang) => vscode.languages.registerOnTypeFormattingEditProvider(
+        { language: lang, scheme: "file" }, new VyxEditingProvider(), ";"
+    ));
+    const folding = regBoth((lang) => vscode.languages.registerFoldingRangeProvider(
+        { language: lang, scheme: "file" }, new VyxFoldingRangeProvider()
+    ));
+    const definition = regBoth((lang) => vscode.languages.registerDefinitionProvider(
+        { language: lang, scheme: "file" }, new VyxDefinitionProvider()
+    ));
+    const rename = regBoth((lang) => vscode.languages.registerRenameProvider(
+        { language: lang, scheme: "file" }, new VyxRenameProvider()
+    ));
+    const signature = regBoth((lang) => vscode.languages.registerSignatureHelpProvider(
+        { language: lang, scheme: "file" }, new VyxSignatureHelpProvider(), "(", ","
+    ));
+    const codeActions = regBoth((lang) => vscode.languages.registerCodeActionsProvider(
+        { language: lang, scheme: "file" },
         new VyxCodeActionProvider(client),
         { providedCodeActionKinds: VyxCodeActionProvider.providedCodeActionKinds }
-    );
+    ));
 
     /* ---------- Helpers ---------- */
     const logResult = (label: string, res: { ok: boolean; stdout?: string; output?: string | null; stderr: string }): boolean => {
@@ -145,6 +146,10 @@ export function activate(context: vscode.ExtensionContext): void {
     const runFile = vscode.commands.registerCommand("vyx.runFile", async () => {
         const editor = requireEditor();
         if (!editor) return;
+        if (!isRunnable(editor.document.languageId)) {
+            void vscode.window.showWarningMessage("Vyx: manifests (vyx.pkg) are not runnable");
+            return;
+        }
         vyxOutput.show(true);
         vyxOutput.appendLine(`\n> vyx run ${editor.document.uri.fsPath}`);
         const bin = await client.resolveBin();
@@ -165,6 +170,10 @@ export function activate(context: vscode.ExtensionContext): void {
     const buildFile = vscode.commands.registerCommand("vyx.buildFile", async () => {
         const editor = requireEditor();
         if (!editor) return;
+        if (!isRunnable(editor.document.languageId)) {
+            void vscode.window.showWarningMessage("Vyx: manifests (vyx.pkg) have no buildable entry point");
+            return;
+        }
         vyxOutput.show(true);
         vyxOutput.appendLine(`\n> vyx build ${editor.document.uri.fsPath}`);
         const res = await client.build(editor.document.uri.fsPath);
@@ -175,6 +184,10 @@ export function activate(context: vscode.ExtensionContext): void {
     const disasmFile = vscode.commands.registerCommand("vyx.disasmFile", async () => {
         const editor = requireEditor();
         if (!editor) return;
+        if (!isRunnable(editor.document.languageId)) {
+            void vscode.window.showWarningMessage("Vyx: manifests (vyx.pkg) are not disassemblable");
+            return;
+        }
         vyxOutput.show(true);
         vyxOutput.appendLine(`\n> vyx disasm ${editor.document.uri.fsPath}`);
         const res = await client.disasm(editor.document.uri.fsPath);
@@ -184,6 +197,10 @@ export function activate(context: vscode.ExtensionContext): void {
     const statsFile = vscode.commands.registerCommand("vyx.statsFile", async () => {
         const editor = requireEditor();
         if (!editor) return;
+        if (!isRunnable(editor.document.languageId)) {
+            void vscode.window.showWarningMessage("Vyx: manifests (vyx.pkg) have no statistics");
+            return;
+        }
         vyxOutput.show(true);
         vyxOutput.appendLine(`\n> vyx stats ${editor.document.uri.fsPath}`);
         const res = await client.stats(editor.document.uri.fsPath);
@@ -193,6 +210,10 @@ export function activate(context: vscode.ExtensionContext): void {
     const emitLlvm = vscode.commands.registerCommand("vyx.emitLlvm", async () => {
         const editor = requireEditor();
         if (!editor) return;
+        if (!isRunnable(editor.document.languageId)) {
+            void vscode.window.showWarningMessage("Vyx: manifests (vyx.pkg) cannot emit LLVM IR");
+            return;
+        }
         vyxOutput.show(true);
         vyxOutput.appendLine(`\n> vyx --emit-llvm ${editor.document.uri.fsPath}`);
         const res = await client.emitLlvm(editor.document.uri.fsPath);
@@ -286,18 +307,19 @@ export function activate(context: vscode.ExtensionContext): void {
     context.subscriptions.push(
         diagnostics,
         semanticTokensReg,
+        semanticTokensPkgReg,
         codeLensReg,
         taskReg,
-        completion,
-        hover,
-        symbols,
-        format,
-        editing,
-        folding,
-        definition,
-        rename,
-        signature,
-        codeActions,
+        ...completion,
+        ...hover,
+        ...symbols,
+        ...format,
+        ...editing,
+        ...folding,
+        ...definition,
+        ...rename,
+        ...signature,
+        ...codeActions,
         runFile,
         runFileTerminal,
         buildFile,
