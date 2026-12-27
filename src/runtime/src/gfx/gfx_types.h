@@ -29,6 +29,7 @@
 enum {
     kBackendSoftware = 1,
     kBackendD3d11 = 2,
+    kBackendVulkan = 3,
     kUiBatchCapacity = 4096,
     kInstanceBatchCapacity = 4096,
     kGfxKeyLeft = 128,

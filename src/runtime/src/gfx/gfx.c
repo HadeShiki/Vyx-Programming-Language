@@ -789,7 +789,8 @@ int vyx_gfx_create(int width, int height, const char* title, const char* backend
     const int automatic = strcmp(backend_name, "auto") == 0;
     const int want_d3d11 = strcmp(backend_name, "d3d11") == 0;
     const int want_software = strcmp(backend_name, "software") == 0;
-    if (!automatic && !want_d3d11 && !want_software) {
+    const int want_vulkan = strcmp(backend_name, "vulkan") == 0;
+    if (!automatic && !want_d3d11 && !want_software && !want_vulkan) {
         set_error_text("unsupported graphics backend '", backend_name);
         char* joined = (char*)malloc(strlen(last_error_text ? last_error_text : "") + 2);
         if (joined) {
@@ -811,6 +812,12 @@ int vyx_gfx_create(int width, int height, const char* title, const char* backend
             return 0;
         }
 #endif
+    }
+    if (want_vulkan || automatic) {
+        int handle = create_vulkan_app(width, height, title);
+        if (handle != 0) return handle;
+        if (want_vulkan) return 0;
+        clear_error();
     }
     return create_software_app(width, height, title);
 }

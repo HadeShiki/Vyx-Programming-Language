@@ -118,4 +118,6 @@ void d3d_begin_frame(GfxApp* app);
 void d3d_clear(GfxApp* app, double red, double green, double blue, double alpha);
 void d3d_end_frame(GfxApp* app);
 const GfxBackend* gfx_d3d11_backend(void);
+const GfxBackend* gfx_vulkan_backend(void);
+int create_vulkan_app(int width, int height, const char* title);
 
