@@ -205,3 +205,40 @@ if(VYX_BUILD_TESTS)
     add_test(NAME hello-vm COMMAND vyx run ${CMAKE_CURRENT_SOURCE_DIR}/examples/hello.vyx)
     set_tests_properties(hello-vm PROPERTIES PASS_REGULAR_EXPRESSION "42")
 endif()
+
+# Minimal standalone runner: VM + runtime only (no compiler/frontend/driver).
+add_executable(vyx-run
+    src/vm/src/vm.cpp
+    src/vm/src/bundle.cpp
+    src/vm/src/validate.cpp
+    src/ir/src/ir_printer.cpp
+    src/runner/main.cpp
+)
+target_include_directories(vyx-run PRIVATE
+    src/vm/include
+    src/ir/include
+    src/runtime/include
+    src/support/include
+)
+target_compile_definitions(vyx-run PRIVATE VYX_GC=$<BOOL:${VYX_GC}>)
+list(APPEND CMAKE_LIBRARY_PATH ${CMAKE_CXX_IMPLICIT_LINK_DIRECTORIES})
+set(_vyx_run_suffixes ${CMAKE_FIND_LIBRARY_SUFFIXES})
+set(CMAKE_FIND_LIBRARY_SUFFIXES .a)
+find_library(VYXZ_STATIC_ZSTD NAMES zstd)
+set(CMAKE_FIND_LIBRARY_SUFFIXES ${_vyx_run_suffixes})
+if(VYXZ_STATIC_ZSTD)
+    target_compile_definitions(vyx-run PRIVATE VYX_HAS_ZSTD=1)
+    target_link_libraries(vyx-run PRIVATE ${VYXZ_STATIC_ZSTD})
+elseif(zstd_FOUND)
+    target_compile_definitions(vyx-run PRIVATE VYX_HAS_ZSTD=1)
+    target_link_libraries(vyx-run PRIVATE zstd::libzstd)
+elseif(ZSTD_LIBRARY)
+    target_compile_definitions(vyx-run PRIVATE VYX_HAS_ZSTD=1)
+    target_include_directories(vyx-run PRIVATE ${ZSTD_INCLUDE_DIR})
+    target_link_libraries(vyx-run PRIVATE ${ZSTD_LIBRARY})
+endif()
+target_link_libraries(vyx-run PRIVATE vyxrt)
+if(NOT MSVC)
+    target_compile_options(vyx-run PRIVATE -O3)
+    target_link_options(vyx-run PRIVATE -static)
+endif()

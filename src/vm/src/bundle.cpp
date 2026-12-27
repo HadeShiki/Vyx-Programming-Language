@@ -256,11 +256,7 @@ bool saveBundle(const BytecodeModule& module, const std::string& path, std::stri
     return static_cast<bool>(out);
 }
 
-bool loadBundle(const std::string& path, BytecodeModule& module, std::string& error) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) { error = "cannot open '" + path + "' for reading"; return false; }
-    std::vector<char> file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    in.close();
+static bool parseBundleBytes(const std::string& file, BytecodeModule& module, std::string& error) {
     std::string raw;
     if (file.size() >= 4 && std::memcmp(file.data(), "VYXZ", 4) == 0) {
 #if defined(VYX_HAS_ZSTD)
@@ -357,8 +353,19 @@ bool loadBundle(const std::string& path, BytecodeModule& module, std::string& er
         }
         module.functions.push_back(std::move(proto));
     }
-    if(!validateBytecode(module,error)){ error="'"+path+"': "+error; module.functions.clear(); return false; }
+    if(!validateBytecode(module,error)){ error="invalid bundle: "+error; module.functions.clear(); return false; }
     return true;
+}
+
+bool loadBundle(const std::string& path, BytecodeModule& module, std::string& error) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) { error = "cannot open '" + path + "' for reading"; return false; }
+    std::string file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return parseBundleBytes(file, module, error);
+}
+
+bool loadBundleFromMemory(const std::string& bytes, BytecodeModule& module, std::string& error) {
+    return parseBundleBytes(bytes, module, error);
 }
 
 }  // namespace vyx::vm
