@@ -503,6 +503,7 @@ bool dictStoreValue(VyxGC* gc, Value& dictVal, const Value& key, const Value& va
     return true;
 }
 
+#ifdef VYX_WITH_GFX
 Value nativeGfxCreate(int argc, const Value* argv) {
     double width = 0;
     double height = 0;
@@ -925,6 +926,7 @@ Value nativeGfxMap(VyxGC* gc, int argc, const Value* argv) {
     }
     return Value(result);
 }
+#endif
 
 }  // namespace
 
@@ -1052,6 +1054,7 @@ Vm::Vm(VyxGCMode mode) : gcMode_(mode) {
         vyx_gc_free_raw(gc_, reinterpret_cast<void*>(static_cast<std::intptr_t>(std::get<std::int64_t>(argv[0]))));
         return Value{std::monostate{}};
     });
+#ifdef VYX_WITH_GFX
     registerNative("gfx_create", nativeGfxCreate);
     registerNative("gfx_begin_frame", nativeGfxBeginFrame);
     registerNative("gfx_clear", nativeGfxClear);
@@ -1096,10 +1099,13 @@ Vm::Vm(VyxGCMode mode) : gcMode_(mode) {
         return nativeGfxMap(gc_, argc, argv);
     });
     registerNative("gfx_destroy", nativeGfxDestroy);
+#endif
 }
 
 Vm::~Vm() {
+#ifdef VYX_WITH_GFX
     vyx::gfx::shutdown();
+#endif
 #if defined(_WIN32)
     for (void* mod : loadedModules_) FreeLibrary(static_cast<HMODULE>(mod));
 #else
