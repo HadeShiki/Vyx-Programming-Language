@@ -24,13 +24,13 @@ export class VyxDiagnostics {
 
     checkEditor(): void {
         const editor = vscode.window.activeTextEditor;
-        if (editor && editor.document.languageId === "vyx") {
+        if (editor && (editor.document.languageId === "vyx" || editor.document.languageId === "vyx-pkg")) {
             this.checkDocument(editor.document);
         }
     }
 
     checkDocument(doc: vscode.TextDocument): void {
-        if (doc.languageId !== "vyx") return;
+        if (doc.languageId !== "vyx" && doc.languageId !== "vyx-pkg") return;
         const uri = doc.uri.toString();
         const t = this.timers.get(uri);
         if (t) clearTimeout(t);
