@@ -114,3 +114,8 @@ extern size_t camera_count;
 extern size_t camera_capacity;
 extern int shape_mesh_handles[VYX_GFX_SHAPE_COUNT];
 
+void d3d_begin_frame(GfxApp* app);
+void d3d_clear(GfxApp* app, double red, double green, double blue, double alpha);
+void d3d_end_frame(GfxApp* app);
+const GfxBackend* gfx_d3d11_backend(void);
+

@@ -8,6 +8,7 @@ add_library(vyxrt STATIC
     src/gfx/2d/gfx_2d.c
     src/gfx/3d/gfx_3d.c
     src/gfx/software/software_backend.c
+    src/gfx/d3d11/d3d11_backend.c
 )
 target_include_directories(vyxrt PUBLIC include)
 target_compile_definitions(vyxrt PUBLIC VYX_GC=$<BOOL:${VYX_GC}>)
