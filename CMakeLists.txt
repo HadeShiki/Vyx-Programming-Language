@@ -81,6 +81,7 @@ target_include_directories(vyx-core PUBLIC
     src/dap
 )
 target_compile_features(vyx-core PUBLIC cxx_std_20)
+target_compile_definitions(vyx-core PUBLIC VYX_WITH_GFX=1)
 target_compile_definitions(vyx-core PUBLIC VYX_GC=$<BOOL:${VYX_GC}>)
 find_package(zstd CONFIG QUIET)
 if(zstd_FOUND)
