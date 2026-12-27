@@ -135,6 +135,8 @@ typedef struct GpuMesh {
 
 typedef struct SdlPresenter SdlPresenter;
 
+typedef struct GfxBackend GfxBackend;
+
 typedef struct GfxApp {
     int backend;
     int width;
@@ -187,6 +189,7 @@ typedef struct GfxApp {
     size_t gpu_mesh_count;
     size_t gpu_mesh_capacity;
 #endif
+    const GfxBackend* ops;
 } GfxApp;
 
 static const double kPi = 3.14159265358979323846;
@@ -217,4 +220,12 @@ typedef struct SdlApi {
     int (*update_window_surface)(void* window);
     int (*poll_event)(void* event);
 } SdlApi;
+
+typedef struct SdlPresenter {
+    SdlApi api;
+    void* window;
+    void* frame_surface;
+} SdlPresenter;
+
+typedef struct GfxBackend GfxBackend;
 
