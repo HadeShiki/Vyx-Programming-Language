@@ -2,7 +2,7 @@
   "name": "vyx",
   "displayName": "Vyx",
   "description": "Language support for the Vyx programming language: diagnostics, snippet completion, auto-closing pairs, smart semicolons, hover, symbols, formatting, folding, go-to-definition, rename, signature help, code actions, debug configuration, semantic tokens, code lens, selfhost integration.",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "publisher": "vyx",
   "icon": "icon/vyx.png",
   "repository": {
@@ -29,6 +29,14 @@
           ["[", "]"],
           ["{", "}"]
         ]
+      },
+      "[vyx-pkg]": {
+        "editor.tabSize": 4,
+        "editor.insertSpaces": true,
+        "editor.autoIndent": "full",
+        "editor.autoClosingBrackets": "languageDefined",
+        "editor.autoClosingQuotes": "languageDefined",
+        "editor.autoSurround": "languageDefined"
       }
     },
     "languages": [
@@ -40,6 +48,15 @@
         "icon": {
           "light": "icon/vyx.png",
           "dark": "icon/vyx.png"
+        }
+      },
+      {
+        "id": "vyx-pkg",
+        "aliases": ["Vyx Package", "vyx pkg"],
+        "filenamePatterns": ["vyx.pkg"],
+        "icon": {
+          "light": "icon/pkg.png",
+          "dark": "icon/pkg.png"
         }
       },
       {
@@ -57,11 +74,20 @@
         "language": "vyx",
         "scopeName": "source.vyx",
         "path": "./syntaxes/vyx.tmLanguage.json"
+      },
+      {
+        "language": "vyx-pkg",
+        "scopeName": "source.vyx",
+        "path": "./syntaxes/vyx.tmLanguage.json"
       }
     ],
     "snippets": [
       {
         "language": "vyx",
+        "path": "./snippets/vyx.json"
+      },
+      {
+        "language": "vyx-pkg",
         "path": "./snippets/vyx.json"
       }
     ],
@@ -92,7 +118,7 @@
         "command": "vyx.checkFile",
         "title": "Vyx: Check Current File",
         "icon": "$(check)",
-        "enablement": "editorLangId == vyx"
+        "enablement": "editorLangId == vyx || editorLangId == vyx-pkg"
       },
       {
         "command": "vyx.formatFile",
@@ -349,11 +375,75 @@
           ]
         },
         "scope": "document"
+      },
+      {
+        "language": "vyx-pkg",
+        "legend": {
+          "tokenTypes": [
+            "function",
+            "method",
+            "struct",
+            "enum",
+            "class",
+            "interface",
+            "type",
+            "typeParameter",
+            "parameter",
+            "variable",
+            "enumMember",
+            "keyword",
+            "comment",
+            "string",
+            "number",
+            "operator",
+            "decorator",
+            "namespace",
+            "macro",
+            "property"
+          ],
+          "tokenModifiers": [
+            "declaration",
+            "documentation",
+            "readonly",
+            "static",
+            "abstract",
+            "async",
+            "deprecated",
+            "modification",
+            "defaultLibrary"
+          ]
+        },
+        "scope": "document"
       }
     ],
     "semanticTokenScopes": [
       {
         "language": "vyx",
+        "scopes": {
+          "keyword": ["keyword.control", "storage"],
+          "type": ["entity.name.type", "support.type"],
+          "struct": ["entity.name.type", "struct"],
+          "enum": ["entity.name.type", "enum"],
+          "function": ["entity.name.function", "support.function"],
+          "method": ["entity.name.function", "support.function"],
+          "parameter": ["variable.parameter"],
+          "variable": ["variable"],
+          "namespace": ["namespace"],
+          "property": ["property"],
+          "enumMember": ["variable.other.member"],
+          "decorator": ["entity.name.function", "meta.annotation"],
+          "string": ["string"],
+          "number": ["number"],
+          "operator": ["keyword.operator"],
+          "comment": ["comment"],
+          "class": ["entity.name.class"],
+          "interface": ["entity.name.interface"],
+          "typeParameter": ["entity.name.type-parameter"],
+          "macro": ["macro"]
+        }
+      },
+      {
+        "language": "vyx-pkg",
         "scopes": {
           "keyword": ["keyword.control", "storage"],
           "type": ["entity.name.type", "support.type"],
