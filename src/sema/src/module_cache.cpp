@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -143,50 +144,57 @@ bool writeInst(std::ostream& os, const ir::Inst& inst) {
     return os.good();
 }
 
-bool saveModuleCache(const std::string& path, const ir::Module& module,
-                     std::uint64_t hash) {
+/* Serialize a lowered module to its cache byte format (no file I/O), so the
+   bytes can be written to disk on a background thread. */
+std::string serializeModuleToBytes(const ir::Module& module, std::uint64_t hash) {
+    std::ostringstream os;
+    os.write(kCacheMagic, 4);
+    std::uint32_t ver = kCacheVersion;
+    os.write(reinterpret_cast<const char*>(&ver), 4);
+    os.write(reinterpret_cast<const char*>(&hash), 8);
+    std::uint32_t n = static_cast<std::uint32_t>(module.functions.size());
+    os.write(reinterpret_cast<const char*>(&n), 4);
+    std::int32_t mainIndex = module.mainIndex;
+    os.write(reinterpret_cast<const char*>(&mainIndex), 4);
+    for (const auto& fn : module.functions) {
+        writeStr(os, fn.name);
+        std::int32_t pc = fn.paramCount, lc = fn.localCount;
+        os.write(reinterpret_cast<const char*>(&pc), 4);
+        os.write(reinterpret_cast<const char*>(&lc), 4);
+        unsigned char ih = fn.inlineHint ? 1 : 0, p = fn.pure ? 1 : 0,
+                      e = fn.exported ? 1 : 0;
+        os.write(reinterpret_cast<const char*>(&ih), 1);
+        os.write(reinterpret_cast<const char*>(&p), 1);
+        os.write(reinterpret_cast<const char*>(&e), 1);
+        std::uint32_t nc = static_cast<std::uint32_t>(fn.constants.size());
+        os.write(reinterpret_cast<const char*>(&nc), 4);
+        for (const auto& c : fn.constants) writeConstant(os, c);
+        std::uint32_t nu = static_cast<std::uint32_t>(fn.upvalues.size());
+        os.write(reinterpret_cast<const char*>(&nu), 4);
+        for (const auto& u : fn.upvalues) {
+            std::int32_t index = u.index;
+            unsigned char isLocal = u.isLocal ? 1 : 0;
+            std::int32_t regOrSlot = u.regOrSlot, typeKind = u.typeKind;
+            os.write(reinterpret_cast<const char*>(&index), 4);
+            os.write(reinterpret_cast<const char*>(&isLocal), 1);
+            os.write(reinterpret_cast<const char*>(&regOrSlot), 4);
+            os.write(reinterpret_cast<const char*>(&typeKind), 4);
+        }
+        std::uint32_t ncode = static_cast<std::uint32_t>(fn.code.size());
+        os.write(reinterpret_cast<const char*>(&ncode), 4);
+        for (const auto& inst : fn.code) writeInst(os, inst);
+    }
+    return os.str();
+}
+
+/* Write bytes to `path` atomically (write tmp, rename). The cache is
+   rebuildable, so a lost/partial write just forces a recompile. */
+static bool writeFileAtomic(const std::string& path, const std::string& bytes) {
     const std::string tmp = path + ".tmp";
     {
         std::ofstream os(tmp, std::ios::binary);
         if (!os) return false;
-        os.write(kCacheMagic, 4);
-        std::uint32_t ver = kCacheVersion;
-        os.write(reinterpret_cast<const char*>(&ver), 4);
-        os.write(reinterpret_cast<const char*>(&hash), 8);
-        std::uint32_t n = static_cast<std::uint32_t>(module.functions.size());
-        os.write(reinterpret_cast<const char*>(&n), 4);
-        std::int32_t mainIndex = module.mainIndex;
-        os.write(reinterpret_cast<const char*>(&mainIndex), 4);
-        for (const auto& fn : module.functions) {
-            if (!writeStr(os, fn.name)) return false;
-            std::int32_t pc = fn.paramCount, lc = fn.localCount;
-            os.write(reinterpret_cast<const char*>(&pc), 4);
-            os.write(reinterpret_cast<const char*>(&lc), 4);
-            unsigned char ih = fn.inlineHint ? 1 : 0, p = fn.pure ? 1 : 0,
-                          e = fn.exported ? 1 : 0;
-            os.write(reinterpret_cast<const char*>(&ih), 1);
-            os.write(reinterpret_cast<const char*>(&p), 1);
-            os.write(reinterpret_cast<const char*>(&e), 1);
-            std::uint32_t nc = static_cast<std::uint32_t>(fn.constants.size());
-            os.write(reinterpret_cast<const char*>(&nc), 4);
-            for (const auto& c : fn.constants)
-                if (!writeConstant(os, c)) return false;
-            std::uint32_t nu = static_cast<std::uint32_t>(fn.upvalues.size());
-            os.write(reinterpret_cast<const char*>(&nu), 4);
-            for (const auto& u : fn.upvalues) {
-                std::int32_t index = u.index;
-                unsigned char isLocal = u.isLocal ? 1 : 0;
-                std::int32_t regOrSlot = u.regOrSlot, typeKind = u.typeKind;
-                os.write(reinterpret_cast<const char*>(&index), 4);
-                os.write(reinterpret_cast<const char*>(&isLocal), 1);
-                os.write(reinterpret_cast<const char*>(&regOrSlot), 4);
-                os.write(reinterpret_cast<const char*>(&typeKind), 4);
-            }
-            std::uint32_t ncode = static_cast<std::uint32_t>(fn.code.size());
-            os.write(reinterpret_cast<const char*>(&ncode), 4);
-            for (const auto& inst : fn.code) if (!writeInst(os, inst)) return false;
-        }
-        os.flush();
+        os.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
         if (!os.good()) return false;
     }
     std::error_code ec;
@@ -196,6 +204,53 @@ bool saveModuleCache(const std::string& path, const ir::Module& module,
         return false;
     }
     return true;
+}
+
+bool saveModuleCache(const std::string& path, const ir::Module& module,
+                     std::uint64_t hash) {
+    return writeFileAtomic(path, serializeModuleToBytes(module, hash));
+}
+
+AsyncModuleCacheWriter::AsyncModuleCacheWriter() = default;
+AsyncModuleCacheWriter::~AsyncModuleCacheWriter() { finish(); }
+
+void AsyncModuleCacheWriter::submit(std::string path, std::string bytes) {
+    {
+        std::lock_guard<std::mutex> lk(mutex_);
+        if (!started_) {
+            started_ = true;
+            thread_ = std::thread(&AsyncModuleCacheWriter::run, this);
+        }
+        queue_.push_back(Job{std::move(path), std::move(bytes)});
+    }
+    cv_.notify_one();
+}
+
+void AsyncModuleCacheWriter::finish() {
+    if (!started_) return;
+    {
+        std::lock_guard<std::mutex> lk(mutex_);
+        stop_ = true;
+    }
+    cv_.notify_all();
+    if (thread_.joinable()) thread_.join();
+}
+
+void AsyncModuleCacheWriter::run() {
+    for (;;) {
+        std::deque<Job> batch;
+        {
+            std::unique_lock<std::mutex> lk(mutex_);
+            cv_.wait(lk, [this] { return stop_ || !queue_.empty(); });
+            if (queue_.empty()) {
+                if (stop_) return;
+                continue;
+            }
+            batch = std::move(queue_);
+            queue_.clear();
+        }
+        for (auto& job : batch) (void)writeFileAtomic(job.path, job.bytes);
+    }
 }
 
 bool readExact(std::istream& is, void* dst, std::size_t n) {

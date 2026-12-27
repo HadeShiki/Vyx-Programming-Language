@@ -443,6 +443,7 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
     lowered.reserve(modules.size());
     std::vector<char> fromCache(modules.size(), 0);
     std::uint64_t sema_ns = 0, lower_ns = 0, prep_ns = 0, save_ns = 0;
+    AsyncModuleCacheWriter cacheWriter;  // per-module writes off the critical path
 
     for (std::size_t mi = 0; mi < modules.size(); ++mi) {
         SourceModule& unit = modules[mi];
@@ -483,7 +484,7 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
         lower_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(
                         std::chrono::steady_clock::now() - lowerStart).count();
         const auto saveStart = std::chrono::steady_clock::now();
-        (void)saveModuleCache(moduleCache, loweredModule, hash);
+        cacheWriter.submit(moduleCache, serializeModuleToBytes(loweredModule, hash));
         save_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(
                        std::chrono::steady_clock::now() - saveStart).count();
         lowered.push_back(std::move(loweredModule));
@@ -493,7 +494,7 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
         g_profile.note("  sema (non-cached modules)", std::chrono::nanoseconds(sema_ns));
         g_profile.note("  lower (non-cached modules)", std::chrono::nanoseconds(lower_ns));
         g_profile.note("  prep: localNames+registerExt", std::chrono::nanoseconds(prep_ns));
-        g_profile.note("  saveModuleCache (I/O)", std::chrono::nanoseconds(save_ns));
+        g_profile.note("  serialize per-module (CPU; disk deferred)", std::chrono::nanoseconds(save_ns));
     }
 
     out = ir::Module{};

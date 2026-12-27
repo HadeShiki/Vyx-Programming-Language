@@ -3,9 +3,13 @@
 #include "vyx/ir/ir.hpp"
 
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
+#include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 
 namespace vyx {
@@ -34,6 +38,31 @@ bool saveModuleCache(const std::string& path, const ir::Module& module,
                      std::uint64_t hash);
 bool loadModuleCache(const std::string& path, std::uint64_t hash,
                      ir::Module& out);
+
+/* Serialize a lowered module to its cache byte format (no file I/O), so the
+   bytes can be written to disk on a background thread. */
+std::string serializeModuleToBytes(const ir::Module& module, std::uint64_t hash);
+
+/* Writes per-module caches to disk on a background thread so the compile
+   critical path does not block on their I/O. The caches are derived and
+   rebuildable, and finish() (run by the destructor) joins the writer before
+   the enclosing operation returns, so caches are still flushed before use. */
+class AsyncModuleCacheWriter {
+public:
+    AsyncModuleCacheWriter();
+    ~AsyncModuleCacheWriter();
+    void submit(std::string path, std::string bytes);
+    void finish();
+private:
+    struct Job { std::string path; std::string bytes; };
+    void run();
+    std::thread thread_;
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    std::deque<Job> queue_;
+    bool stop_ = false;
+    bool started_ = false;
+};
 bool retargetCalls(ir::Module& module,
                    const std::unordered_map<std::string, int>& indexByName,
                    std::string& error);
