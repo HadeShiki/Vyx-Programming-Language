@@ -279,6 +279,7 @@ fn isNativeName(name) {
     if (name == "random_seed" || name == "random_int" || name == "random_double") { return true; }
     if (len(name) >= 4 && strSubstr(name, 0, 4) == "gfx_") { return true; }
     if (len(name) >= 3 && strSubstr(name, 0, 3) == "gc_") { return true; }
+    if (name == "pack_standalone") { return true; }
     return false;
 }
 

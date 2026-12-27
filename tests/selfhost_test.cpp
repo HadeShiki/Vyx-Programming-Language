@@ -51,7 +51,7 @@ std::string readBytes(const std::filesystem::path& path) {
 void registerCompilerNatives(ModuleResolver& resolver) {
     static const char* const natives[] = {
         "str_chr", "str_ord", "arg_count", "arg_at",
-        "fs_exists", "fs_read_file", "fs_write_file", "fs_list_dir", "fs_remove",
+        "fs_exists", "fs_read_file", "fs_write_file", "fs_list_dir", "fs_remove", "pack_standalone",
     };
     for (const char* native : natives) resolver.registerNative(native);
 }

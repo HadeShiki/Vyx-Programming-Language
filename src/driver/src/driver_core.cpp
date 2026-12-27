@@ -19,6 +19,7 @@
 #include "vyx/support/version.hpp"
 #include "vyx/support/toml.hpp"
 #include "vyx/support/package.hpp"
+#include "vyx/support/pack.hpp"
 #include "lsp.hpp"
 #include "dap.hpp"
 
@@ -234,6 +235,7 @@ ModuleResolver makeResolver() {
     resolver.registerNative("fs_read_file");
     resolver.registerNative("fs_write_file");
     resolver.registerNative("fs_remove");
+    resolver.registerNative("pack_standalone");
     resolver.registerNative("str_chr");
     resolver.registerNative("str_ord");
     resolver.registerNative("arg_count");
@@ -322,6 +324,38 @@ int commandBuild(const std::string& path, const std::optional<std::string>& outp
         return 1;
     }
     std::cout << "wrote " << outPath << '\n';
+    return 0;
+}
+
+int commandBuildStandalone(const std::string& path, const std::optional<std::string>& output) {
+    ModuleResolver resolver = makeResolver();
+    std::string error;
+    vm::BytecodeModule bytecode = resolver.loadProgram(path, error);
+    if (bytecode.functions.empty() && !error.empty()) {
+        reportError(error);
+        return 1;
+    }
+    std::string exe = output.value_or("");
+    if (exe.empty()) {
+        exe = path;
+        const std::size_t dot = exe.find_last_of('.');
+        if (dot != std::string::npos) exe = exe.substr(0, dot);
+        exe += ".exe";
+    }
+    const std::string tmp = exe + ".tmp.vxx";
+    if (!vm::saveBundle(bytecode, tmp, error)) {
+        reportError(error);
+        return 1;
+    }
+    if (!vyx::support::packStandalone(tmp, exe, error)) {
+        std::error_code ec;
+        std::filesystem::remove(tmp, ec);
+        reportError(error);
+        return 1;
+    }
+    std::error_code ec;
+    std::filesystem::remove(tmp, ec);
+    std::cout << "wrote " << exe << "\n";
     return 0;
 }
 
@@ -746,7 +780,15 @@ int runDriver(const std::vector<std::string>& args) {
         std::vector<std::string> programArgs(args.begin() + 3, args.end());
         return commandRun(args[2], programArgs);
     }
-    if (command == "build" && args.size() >= 3) return commandBuild(args[2], optionValue(args, "-o"));
+    if (command == "build" && args.size() >= 3) {
+        const auto output = optionValue(args, "-o");
+        bool standalone = false;
+        for (std::size_t i = 3; i < args.size(); ++i) {
+            if (args[i] == "--standalone") standalone = true;
+        }
+        if (standalone) return commandBuildStandalone(args[2], output);
+        return commandBuild(args[2], output);
+    }
     if (command == "run-bundle" && args.size() >= 3) {
         std::vector<std::string> programArgs(args.begin() + 3, args.end());
         return commandRunBundle(args[2], programArgs);

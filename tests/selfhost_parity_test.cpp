@@ -118,7 +118,7 @@ void registerNatives(ModuleResolver& resolver) {
         "gfx_set_light_color", "gfx_set_light_direction", "gfx_shape", "gfx_should_close",
         "gfx_tri", "gfx_width", "math_abs", "math_ceil", "math_cos", "math_floor",
         "math_pow", "math_sin", "math_sqrt", "random_double", "random_int", "random_seed",
-        "str_chr", "str_ord", "time_now", "time_sleep_ms",
+        "str_chr", "str_ord", "time_now", "time_sleep_ms", "pack_standalone",
     };
     for (const char* native : natives) resolver.registerNative(native);
 }

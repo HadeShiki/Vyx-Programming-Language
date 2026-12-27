@@ -27,5 +27,18 @@ scanFunctions(ctx);
 scanFunctionExprs(ctx);
 scanTypes(ctx);
 compileProgram(ctx);
-writeBundle(ctx, outputPath);
-print("wrote " + outputPath);
+if (len(outputPath) >= 4 && strSubstr(outputPath, len(outputPath) - 4, 4) == ".exe") {
+    let tmp = outputPath + ".tmp.vxx";
+    writeBundle(ctx, tmp);
+    let ok = pack_standalone(tmp, outputPath);
+    fs_remove(tmp);
+    if (ok == 1) {
+        print("wrote " + outputPath);
+    } else {
+        print("error: failed to pack standalone executable");
+        exit(1);
+    }
+} else {
+    writeBundle(ctx, outputPath);
+    print("wrote " + outputPath);
+}

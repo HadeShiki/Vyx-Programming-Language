@@ -5,6 +5,7 @@
 #include "vyx/embedding.h"
 #include "vyx/gc.h"
 #include "vyx/native_abi.h"
+#include "vyx/support/pack.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -952,6 +953,15 @@ Vm::Vm(VyxGCMode mode) : gcMode_(mode) {
     registerNative("fs_read_file", nativeFsReadFile);
     registerNative("fs_write_file", nativeFsWriteFile);
     registerNative("fs_remove", nativeFsRemove);
+    registerNative("pack_standalone", [](int argc, const Value* argv) {
+        if (argc != 2) return Value{std::monostate{}};
+        if (!std::holds_alternative<std::string>(argv[0]) || !std::holds_alternative<std::string>(argv[1]))
+            return Value{std::monostate{}};
+        std::string error;
+        if (vyx::support::packStandalone(std::get<std::string>(argv[0]), std::get<std::string>(argv[1]), error))
+            return Value(static_cast<std::int64_t>(1));
+        return Value(static_cast<std::int64_t>(0));
+    });
     registerNative("str_chr", nativeStrChr);
     registerNative("str_ord", nativeStrOrd);
     registerNative("arg_count", [this](int argc, const Value* argv) {
