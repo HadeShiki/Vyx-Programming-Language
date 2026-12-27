@@ -1,0 +1,30 @@
+import "gfx_lib.vyx";
+
+fn main() {
+    let app = GfxApp_create(800, 600, "Vyx gfx_lib package demo", "auto");
+
+    while (!GfxApp_should_close(app)) {
+        GfxApp_poll(app);
+        GfxApp_begin_frame(app);
+        GfxApp_clear(app, color_black());
+
+        // Animated background bands
+        let t = gfx_elapsed(GfxApp_handle(app));
+        let band = 40.0 + 20.0 * math_sin(t);
+
+        gfx2d_rect(GfxApp_handle(app), 0.0, 0.0, 200.0, band, color_blue());
+        gfx2d_rect(GfxApp_handle(app), 200.0, 0.0, 200.0, band * 1.5, color_green());
+        gfx2d_rect(GfxApp_handle(app), 400.0, 0.0, 200.0, band * 0.8, color_red());
+        gfx2d_rect(GfxApp_handle(app), 600.0, 0.0, 200.0, band * 1.2, color_yellow());
+
+        // Moving circle
+        let cx = 400.0 + 150.0 * math_sin(t);
+        let cy = 300.0 + 100.0 * math_cos(t);
+        gfx2d_circle(GfxApp_handle(app), cx, cy, 40.0, color_cyan());
+        gfx2d_ring(GfxApp_handle(app), cx, cy, 30.0, 45.0, color_white());
+
+        GfxApp_end_frame(app);
+    }
+
+    GfxApp_destroy(app);
+}
