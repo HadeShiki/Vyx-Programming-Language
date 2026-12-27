@@ -1,0 +1,46 @@
+// examples/gfx_lib_3d.vyx — 3D demo using gfx_lib.vyx (100% Vyx)
+import "gfx_lib.vyx";
+
+fn main() {
+    let app = GfxApp_create(960, 600, "Vyx 3D Demo", "auto");
+
+    let cam = Camera_create(60.0, 0.1, 100.0, 2.4, 1.8, -3.6, 0.0, 0.0, 0.0);
+    gfx3d_light_direction(GfxApp_handle(app), 0.5, 0.9, -0.6);
+    gfx3d_light_color(GfxApp_handle(app), 1.0, 0.96, 0.9);
+
+    let t = 0.0;
+
+    while (!GfxApp_should_close(app)) {
+        GfxApp_poll(app);
+
+        // Orbit camera slowly
+        let angle = t * 0.5;
+        let ex = 3.0 * math_sin(angle);
+        let ez = 3.0 * math_cos(angle);
+        Camera_look_at(Camera_handle(cam), ex, 1.5, ez, 0.0, 0.0, 0.0);
+
+        GfxApp_begin_frame(app);
+        GfxApp_clear(app, color_black());
+
+        // Rotating cube
+        let cube_t = t;
+        let rx = math_sin(cube_t) * 0.5;
+        let ry = math_cos(cube_t) * 0.5;
+        gfx3d_cube(GfxApp_handle(app), Camera_handle(cam), 0.0, 0.0, 0.0, 1.0, 0.85, 0.35, 0.2);
+
+        // Stationary sphere
+        gfx3d_sphere(GfxApp_handle(app), Camera_handle(cam), -2.0, 0.0, 0.0, 0.6, 0.3, 0.7, 0.9);
+
+        // Stationary cylinder
+        gfx3d_cylinder(GfxApp_handle(app), Camera_handle(cam), 2.0, 0.0, 0.0, 0.5, 0.9, 0.7, 0.3);
+
+        // Floor plane
+        gfx3d_plane(GfxApp_handle(app), Camera_handle(cam), 0.0, -1.0, 0.0, 4.0, 0.2, 0.2, 0.25);
+
+        GfxApp_end_frame(app);
+
+        t = t + gfx_delta_time(GfxApp_handle(app));
+    }
+
+    GfxApp_destroy(app);
+}

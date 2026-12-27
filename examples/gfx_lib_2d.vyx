@@ -1,0 +1,44 @@
+// examples/gfx_lib_2d.vyx — 2D demo using gfx_lib.vyx (100% Vyx)
+import "gfx_lib.vyx";
+
+fn main() {
+    let app = GfxApp_create(800, 600, "Vyx 2D Demo", "auto");
+
+    while (!GfxApp_should_close(app)) {
+        GfxApp_poll(app);
+        GfxApp_begin_frame(app);
+        GfxApp_clear(app, color_black());
+
+        // Animated background gradient bands
+        let t = gfx_elapsed(GfxApp_handle(app));
+        let band = 40.0 + 20.0 * math_sin(t);
+
+        gfx2d_rect(GfxApp_handle(app), 0.0, 0.0, 200.0, band, color_blue());
+        gfx2d_rect(GfxApp_handle(app), 200.0, 0.0, 200.0, band * 1.5, color_green());
+        gfx2d_rect(GfxApp_handle(app), 400.0, 0.0, 200.0, band * 0.8, color_red());
+        gfx2d_rect(GfxApp_handle(app), 600.0, 0.0, 200.0, band * 1.2, color_yellow());
+
+        // Moving circle
+        let cx = 400.0 + 150.0 * math_sin(t);
+        let cy = 300.0 + 100.0 * math_cos(t);
+        gfx2d_circle(GfxApp_handle(app), cx, cy, 40.0, color_cyan());
+        gfx2d_ring(GfxApp_handle(app), cx, cy, 30.0, 45.0, color_white());
+
+        // Outline box
+        gfx2d_outline(GfxApp_handle(app), 50.0, 450.0, 120.0, 80.0, 4.0, color_magenta());
+
+        // Pixel art style square
+        gfx2d_square(GfxApp_handle(app), 250.0, 450.0, 60.0, color_yellow());
+
+        // Lines
+        gfx2d_line(GfxApp_handle(app), 50.0, 100.0, 150.0, 200.0, color_white());
+        gfx2d_line(GfxApp_handle(app), 150.0, 100.0, 50.0, 200.0, color_white());
+
+        // Triangle
+        gfx2d_tri(GfxApp_handle(app), 600.0, 400.0, 650.0, 450.0, 550.0, 450.0, color_red());
+
+        GfxApp_end_frame(app);
+    }
+
+    GfxApp_destroy(app);
+}

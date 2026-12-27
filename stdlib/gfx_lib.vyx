@@ -1,0 +1,701 @@
+// gfx_lib.vyx — 100% Vyx graphics library (2D & 3D)
+// Built entirely in Vyx on top of the low-level gfx.vyx stdlib bindings.
+//
+// Usage:
+//   import "gfx_lib.vyx";
+//   let app = GfxApp_create(960, 600, "My Game", "auto");
+//   ...
+
+import "gfx.vyx";
+import "math.vyx";
+
+// ============================================================================
+// Math types (Vyx structs)
+// Structs are constructed field-by-field; no struct literal syntax.
+// ============================================================================
+
+struct Vec2 { x: float, y: float };
+struct Vec3 { x: float, y: float, z: float };
+struct Vec4 { x: float, y: float, z: float, w: float };
+struct Color { r: float, g: float, b: float, a: float };
+struct Mat4 { m0: float, m1: float, m2: float, m3: float, m4: float, m5: float, m6: float, m7: float, m8: float, m9: float, m10: float, m11: float, m12: float, m13: float, m14: float, m15: float };
+
+// --- Vec2 ---
+
+fn vec2(x: float, y: float): Vec2 {
+    let v: Vec2;
+    v.x = x;
+    v.y = y;
+    return v;
+}
+
+fn vec2_add(a: Vec2, b: Vec2): Vec2 {
+    let v: Vec2;
+    v.x = a.x + b.x;
+    v.y = a.y + b.y;
+    return v;
+}
+
+fn vec2_sub(a: Vec2, b: Vec2): Vec2 {
+    let v: Vec2;
+    v.x = a.x - b.x;
+    v.y = a.y - b.y;
+    return v;
+}
+
+fn vec2_mul(a: Vec2, s: float): Vec2 {
+    let v: Vec2;
+    v.x = a.x * s;
+    v.y = a.y * s;
+    return v;
+}
+
+fn vec2_len(a: Vec2): float {
+    return math_sqrt(a.x * a.x + a.y * a.y);
+}
+
+fn vec2_normalize(a: Vec2): Vec2 {
+    let l = vec2_len(a);
+    let v: Vec2;
+    if (l == 0.0) {
+        v.x = 0.0;
+        v.y = 0.0;
+        return v;
+    }
+    v.x = a.x / l;
+    v.y = a.y / l;
+    return v;
+}
+
+fn vec2_distance(a: Vec2, b: Vec2): float {
+    return vec2_len(vec2_sub(a, b));
+}
+
+// --- Vec3 ---
+
+fn vec3(x: float, y: float, z: float): Vec3 {
+    let v: Vec3;
+    v.x = x;
+    v.y = y;
+    v.z = z;
+    return v;
+}
+
+fn vec3_add(a: Vec3, b: Vec3): Vec3 {
+    let v: Vec3;
+    v.x = a.x + b.x;
+    v.y = a.y + b.y;
+    v.z = a.z + b.z;
+    return v;
+}
+
+fn vec3_sub(a: Vec3, b: Vec3): Vec3 {
+    let v: Vec3;
+    v.x = a.x - b.x;
+    v.y = a.y - b.y;
+    v.z = a.z - b.z;
+    return v;
+}
+
+fn vec3_mul(a: Vec3, s: float): Vec3 {
+    let v: Vec3;
+    v.x = a.x * s;
+    v.y = a.y * s;
+    v.z = a.z * s;
+    return v;
+}
+
+fn vec3_dot(a: Vec3, b: Vec3): float {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+fn vec3_cross(a: Vec3, b: Vec3): Vec3 {
+    let v: Vec3;
+    v.x = a.y * b.z - a.z * b.y;
+    v.y = a.z * b.x - a.x * b.z;
+    v.z = a.x * b.y - a.y * b.x;
+    return v;
+}
+
+fn vec3_len(a: Vec3): float {
+    return math_sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
+}
+
+fn vec3_normalize(a: Vec3): Vec3 {
+    let l = vec3_len(a);
+    let v: Vec3;
+    if (l == 0.0) {
+        v.x = 0.0;
+        v.y = 0.0;
+        v.z = 0.0;
+        return v;
+    }
+    v.x = a.x / l;
+    v.y = a.y / l;
+    v.z = a.z / l;
+    return v;
+}
+
+fn vec3_distance(a: Vec3, b: Vec3): float {
+    return vec3_len(vec3_sub(a, b));
+}
+
+// --- Vec4 ---
+
+fn vec4(x: float, y: float, z: float, w: float): Vec4 {
+    let v: Vec4;
+    v.x = x;
+    v.y = y;
+    v.z = z;
+    v.w = w;
+    return v;
+}
+
+// --- Color ---
+
+fn color(r: float, g: float, b: float): Color {
+    let c: Color;
+    c.r = r;
+    c.g = g;
+    c.b = b;
+    c.a = 1.0;
+    return c;
+}
+
+fn color_rgba(r: float, g: float, b: float, a: float): Color {
+    let c: Color;
+    c.r = r;
+    c.g = g;
+    c.b = b;
+    c.a = a;
+    return c;
+}
+
+fn color_white(): Color {
+    let c: Color;
+    c.r = 1.0; c.g = 1.0; c.b = 1.0; c.a = 1.0;
+    return c;
+}
+
+fn color_black(): Color {
+    let c: Color;
+    c.r = 0.0; c.g = 0.0; c.b = 0.0; c.a = 1.0;
+    return c;
+}
+
+fn color_red(): Color {
+    let c: Color;
+    c.r = 1.0; c.g = 0.0; c.b = 0.0; c.a = 1.0;
+    return c;
+}
+
+fn color_green(): Color {
+    let c: Color;
+    c.r = 0.0; c.g = 1.0; c.b = 0.0; c.a = 1.0;
+    return c;
+}
+
+fn color_blue(): Color {
+    let c: Color;
+    c.r = 0.0; c.g = 0.0; c.b = 1.0; c.a = 1.0;
+    return c;
+}
+
+fn color_yellow(): Color {
+    let c: Color;
+    c.r = 1.0; c.g = 1.0; c.b = 0.0; c.a = 1.0;
+    return c;
+}
+
+fn color_cyan(): Color {
+    let c: Color;
+    c.r = 0.0; c.g = 1.0; c.b = 1.0; c.a = 1.0;
+    return c;
+}
+
+fn color_magenta(): Color {
+    let c: Color;
+    c.r = 1.0; c.g = 0.0; c.b = 1.0; c.a = 1.0;
+    return c;
+}
+
+// --- Mat4 ---
+
+fn mat4_identity(): Mat4 {
+    let m: Mat4;
+    m.m0 = 1.0; m.m1 = 0.0; m.m2 = 0.0; m.m3 = 0.0;
+    m.m4 = 0.0; m.m5 = 1.0; m.m6 = 0.0; m.m7 = 0.0;
+    m.m8 = 0.0; m.m9 = 0.0; m.m10 = 1.0; m.m11 = 0.0;
+    m.m12 = 0.0; m.m13 = 0.0; m.m14 = 0.0; m.m15 = 1.0;
+    return m;
+}
+
+fn mat4_translate(x: float, y: float, z: float): Mat4 {
+    let m: Mat4;
+    m.m0 = 1.0; m.m1 = 0.0; m.m2 = 0.0; m.m3 = x;
+    m.m4 = 0.0; m.m5 = 1.0; m.m6 = 0.0; m.m7 = y;
+    m.m8 = 0.0; m.m9 = 0.0; m.m10 = 1.0; m.m11 = z;
+    m.m12 = 0.0; m.m13 = 0.0; m.m14 = 0.0; m.m15 = 1.0;
+    return m;
+}
+
+fn mat4_scale(sx: float, sy: float, sz: float): Mat4 {
+    let m: Mat4;
+    m.m0 = sx; m.m1 = 0.0; m.m2 = 0.0; m.m3 = 0.0;
+    m.m4 = 0.0; m.m5 = sy; m.m6 = 0.0; m.m7 = 0.0;
+    m.m8 = 0.0; m.m9 = 0.0; m.m10 = sz; m.m11 = 0.0;
+    m.m12 = 0.0; m.m13 = 0.0; m.m14 = 0.0; m.m15 = 1.0;
+    return m;
+}
+
+fn mat4_rotate_x(angle_rad: float): Mat4 {
+    let c = math_cos(angle_rad);
+    let s = math_sin(angle_rad);
+    let m: Mat4;
+    m.m0 = 1.0; m.m1 = 0.0; m.m2 = 0.0; m.m3 = 0.0;
+    m.m4 = 0.0; m.m5 = c; m.m6 = -s; m.m7 = 0.0;
+    m.m8 = 0.0; m.m9 = s; m.m10 = c; m.m11 = 0.0;
+    m.m12 = 0.0; m.m13 = 0.0; m.m14 = 0.0; m.m15 = 1.0;
+    return m;
+}
+
+fn mat4_rotate_y(angle_rad: float): Mat4 {
+    let c = math_cos(angle_rad);
+    let s = math_sin(angle_rad);
+    let m: Mat4;
+    m.m0 = c; m.m1 = 0.0; m.m2 = s; m.m3 = 0.0;
+    m.m4 = 0.0; m.m5 = 1.0; m.m6 = 0.0; m.m7 = 0.0;
+    m.m8 = -s; m.m9 = 0.0; m.m10 = c; m.m11 = 0.0;
+    m.m12 = 0.0; m.m13 = 0.0; m.m14 = 0.0; m.m15 = 1.0;
+    return m;
+}
+
+fn mat4_rotate_z(angle_rad: float): Mat4 {
+    let c = math_cos(angle_rad);
+    let s = math_sin(angle_rad);
+    let m: Mat4;
+    m.m0 = c; m.m1 = -s; m.m2 = 0.0; m.m3 = 0.0;
+    m.m4 = s; m.m5 = c; m.m6 = 0.0; m.m7 = 0.0;
+    m.m8 = 0.0; m.m9 = 0.0; m.m10 = 1.0; m.m11 = 0.0;
+    m.m12 = 0.0; m.m13 = 0.0; m.m14 = 0.0; m.m15 = 1.0;
+    return m;
+}
+
+fn mat4_mul(a: Mat4, b: Mat4): Mat4 {
+    let r00 = a.m0 * b.m0  + a.m4 * b.m1  + a.m8 * b.m2  + a.m12 * b.m3;
+    let r01 = a.m1 * b.m0  + a.m5 * b.m1  + a.m9 * b.m2  + a.m13 * b.m3;
+    let r02 = a.m2 * b.m0  + a.m6 * b.m1  + a.m10 * b.m2 + a.m14 * b.m3;
+    let r03 = a.m3 * b.m0  + a.m7 * b.m1  + a.m11 * b.m2 + a.m15 * b.m3;
+
+    let r10 = a.m0 * b.m4  + a.m4 * b.m5  + a.m8 * b.m6  + a.m12 * b.m7;
+    let r11 = a.m1 * b.m4  + a.m5 * b.m5  + a.m9 * b.m6  + a.m13 * b.m7;
+    let r12 = a.m2 * b.m4  + a.m6 * b.m5  + a.m10 * b.m6 + a.m14 * b.m7;
+    let r13 = a.m3 * b.m4  + a.m7 * b.m5  + a.m11 * b.m6 + a.m15 * b.m7;
+
+    let r20 = a.m0 * b.m8  + a.m4 * b.m9  + a.m8 * b.m10 + a.m12 * b.m11;
+    let r21 = a.m1 * b.m8  + a.m5 * b.m9  + a.m9 * b.m10 + a.m13 * b.m11;
+    let r22 = a.m2 * b.m8  + a.m6 * b.m9  + a.m10 * b.m10 + a.m14 * b.m11;
+    let r23 = a.m3 * b.m8  + a.m7 * b.m9  + a.m11 * b.m10 + a.m15 * b.m11;
+
+    let r30 = a.m0 * b.m12 + a.m4 * b.m13 + a.m8 * b.m14 + a.m12 * b.m15;
+    let r31 = a.m1 * b.m12 + a.m5 * b.m13 + a.m9 * b.m14 + a.m13 * b.m15;
+    let r32 = a.m2 * b.m12 + a.m6 * b.m13 + a.m10 * b.m14 + a.m14 * b.m15;
+    let r33 = a.m3 * b.m12 + a.m7 * b.m13 + a.m11 * b.m14 + a.m15 * b.m15;
+
+    let m: Mat4;
+    m.m0 = r00; m.m1 = r01; m.m2 = r02; m.m3 = r03;
+    m.m4 = r10; m.m5 = r11; m.m6 = r12; m.m7 = r13;
+    m.m8 = r20; m.m9 = r21; m.m10 = r22; m.m11 = r23;
+    m.m12 = r30; m.m13 = r31; m.m14 = r32; m.m15 = r33;
+    return m;
+}
+
+fn mat4_perspective(fov_deg: float, aspect: float, near: float, far: float): Mat4 {
+    let half_fov_rad = fov_deg * 0.5 * pi() / 180.0;
+    let f = math_cos(half_fov_rad) / math_sin(half_fov_rad);
+    let nf = 1.0 / (near - far);
+    let m: Mat4;
+    m.m0 = f / aspect; m.m1 = 0.0; m.m2 = 0.0; m.m3 = 0.0;
+    m.m4 = 0.0; m.m5 = f; m.m6 = 0.0; m.m7 = 0.0;
+    m.m8 = 0.0; m.m9 = 0.0; m.m10 = (far + near) * nf; m.m11 = -1.0;
+    m.m12 = 0.0; m.m13 = 0.0; m.m14 = 2.0 * far * near * nf; m.m15 = 0.0;
+    return m;
+}
+
+fn mat4_look_at(eye_x: float, eye_y: float, eye_z: float,
+                target_x: float, target_y: float, target_z: float,
+                up_x: float, up_y: float, up_z: float): Mat4 {
+    let zx = eye_x - target_x;
+    let zy = eye_y - target_y;
+    let zz = eye_z - target_z;
+    let zl = math_sqrt(zx * zx + zy * zy + zz * zz);
+    if (zl == 0.0) { zl = 1.0; }
+    let z_axis_x = zx / zl;
+    let z_axis_y = zy / zl;
+    let z_axis_z = zz / zl;
+
+    let x_axis_x = up_y * z_axis_z - up_z * z_axis_y;
+    let x_axis_y = up_z * z_axis_x - up_x * z_axis_z;
+    let x_axis_z = up_x * z_axis_y - up_y * z_axis_x;
+    let xl = math_sqrt(x_axis_x * x_axis_x + x_axis_y * x_axis_y + x_axis_z * x_axis_z);
+    if (xl == 0.0) { xl = 1.0; }
+    x_axis_x = x_axis_x / xl;
+    x_axis_y = x_axis_y / xl;
+    x_axis_z = x_axis_z / xl;
+
+    let y_axis_x = z_axis_y * x_axis_z - z_axis_z * x_axis_y;
+    let y_axis_y = z_axis_z * x_axis_x - z_axis_x * x_axis_z;
+    let y_axis_z = z_axis_x * x_axis_y - z_axis_y * x_axis_x;
+
+    let m: Mat4;
+    m.m0 = x_axis_x; m.m1 = y_axis_x; m.m2 = z_axis_x; m.m3 = 0.0;
+    m.m4 = x_axis_y; m.m5 = y_axis_y; m.m6 = z_axis_y; m.m7 = 0.0;
+    m.m8 = x_axis_z; m.m9 = y_axis_z; m.m10 = z_axis_z; m.m11 = 0.0;
+    m.m12 = -(x_axis_x * eye_x + x_axis_y * eye_y + x_axis_z * eye_z);
+    m.m13 = -(y_axis_x * eye_x + y_axis_y * eye_y + y_axis_z * eye_z);
+    m.m14 = -(z_axis_x * eye_x + z_axis_y * eye_y + z_axis_z * eye_z);
+    m.m15 = 1.0;
+    return m;
+}
+
+// ============================================================================
+// App / Window wrapper (i32 handles; 0 = invalid)
+// ============================================================================
+
+struct GfxApp { handle: i32, width: i32, height: i32, title: string };
+
+fn GfxApp_create(width: i32, height: i32, title: string, backend: string): GfxApp {
+    let h = gfx_create(width, height, title, backend);
+    if (h == 0) {
+        print("gfx_create failed: " + gfx_last_error());
+        exit(1);
+    }
+    let app: GfxApp;
+    app.handle = h;
+    app.width = width;
+    app.height = height;
+    app.title = title;
+    return app;
+}
+
+fn GfxApp_destroy(app: GfxApp) {
+    gfx_destroy(app.handle);
+}
+
+fn GfxApp_should_close(app: GfxApp): bool {
+    return gfx_should_close(app.handle) != 0;
+}
+
+fn GfxApp_poll(app: GfxApp) {
+    gfx_poll(app.handle);
+}
+
+fn GfxApp_begin_frame(app: GfxApp) {
+    gfx_begin_frame(app.handle);
+}
+
+fn GfxApp_end_frame(app: GfxApp) {
+    gfx_end_frame(app.handle);
+}
+
+fn GfxApp_clear(app: GfxApp, c: Color) {
+    gfx_clear(app.handle, c.r, c.g, c.b, c.a);
+}
+
+fn GfxApp_width(app: GfxApp): i32 {
+    return gfx_width(app.handle);
+}
+
+fn GfxApp_height(app: GfxApp): i32 {
+    return gfx_height(app.handle);
+}
+
+fn GfxApp_backend(app: GfxApp): string {
+    return gfx_backend(app.handle);
+}
+
+fn GfxApp_handle(app: GfxApp): i32 {
+    return app.handle;
+}
+
+// ============================================================================
+// Camera
+// ============================================================================
+
+struct Camera { handle: i32, fov: float, near: float, far: float, position: Vec3, target: Vec3, up: Vec3, aspect: float };
+
+fn Camera_create(fov: float, near: float, far: float,
+                 eye_x: float, eye_y: float, eye_z: float,
+                 target_x: float, target_y: float, target_z: float): Camera {
+    let h = gfx_camera(fov, near, far);
+    if (h == 0) {
+        print("gfx_camera failed: " + gfx_last_error());
+        exit(1);
+    }
+    gfx_camera_look_at(h, eye_x, eye_y, eye_z, target_x, target_y, target_z);
+    let cam: Camera;
+    cam.handle = h;
+    cam.fov = fov;
+    cam.near = near;
+    cam.far = far;
+    cam.position = vec3(eye_x, eye_y, eye_z);
+    cam.target = vec3(target_x, target_y, target_z);
+    cam.up = vec3(0.0, 1.0, 0.0);
+    cam.aspect = 1.0;
+    return cam;
+}
+
+fn Camera_look_at(handle: i32, eye_x: float, eye_y: float, eye_z: float,
+                  target_x: float, target_y: float, target_z: float) {
+    gfx_camera_look_at(handle, eye_x, eye_y, eye_z, target_x, target_y, target_z);
+}
+
+fn Camera_set_aspect(handle: i32, aspect: float) {
+    // aspect is used by the user when building projection matrices
+}
+
+fn Camera_handle(cam: Camera): i32 {
+    return cam.handle;
+}
+
+// ============================================================================
+// Mesh
+// ============================================================================
+
+struct Mesh { handle: i32 };
+
+fn Mesh_cube(size: float): Mesh {
+    let h = gfx_mesh_cube(size);
+    if (h == 0) {
+        print("gfx_mesh_cube failed: " + gfx_last_error());
+        exit(1);
+    }
+    let m: Mesh;
+    m.handle = h;
+    return m;
+}
+
+fn Mesh_destroy(mesh: Mesh) {
+    gfx_mesh_destroy(mesh.handle);
+}
+
+// ============================================================================
+// Material
+// ============================================================================
+
+struct Material { handle: i32 };
+
+fn Material_lit(r: float, g: float, b: float): Material {
+    let h = gfx_material_lit(r, g, b);
+    if (h == 0) {
+        print("gfx_material_lit failed: " + gfx_last_error());
+        exit(1);
+    }
+    let m: Material;
+    m.handle = h;
+    return m;
+}
+
+fn Material_unlit(r: float, g: float, b: float): Material {
+    let h = gfx_material_unlit(r, g, b);
+    if (h == 0) {
+        print("gfx_material_unlit failed: " + gfx_last_error());
+        exit(1);
+    }
+    let m: Material;
+    m.handle = h;
+    return m;
+}
+
+fn Material_destroy(mat: Material) {
+    gfx_material_destroy(mat.handle);
+}
+
+// ============================================================================
+// 2D Drawing API (screen space, immediate mode)
+// ============================================================================
+
+fn gfx2d_rect(app: i32, x: float, y: float, w: float, h: float, c: Color) {
+    gfx_rect(app, x, y, w, h, c.r, c.g, c.b);
+}
+
+fn gfx2d_line(app: i32, x1: float, y1: float, x2: float, y2: float, c: Color) {
+    gfx_line(app, x1, y1, x2, y2, c.r, c.g, c.b);
+}
+
+fn gfx2d_tri(app: i32, x1: float, y1: float, x2: float, y2: float,
+             x3: float, y3: float, c: Color) {
+    gfx_tri(app, x1, y1, x2, y2, x3, y3, c.r, c.g, c.b);
+}
+
+fn gfx2d_circle(app: i32, cx: float, cy: float, radius: float, c: Color) {
+    gfx_circle(app, cx, cy, radius, c.r, c.g, c.b);
+}
+
+fn gfx2d_ring(app: i32, cx: float, cy: float, inner: float, outer: float, c: Color) {
+    gfx_ring(app, cx, cy, inner, outer, c.r, c.g, c.b);
+}
+
+fn gfx2d_pixel(app: i32, x: float, y: float, c: Color) {
+    gfx_rect(app, x, y, 1.0, 1.0, c.r, c.g, c.b);
+}
+
+fn gfx2d_square(app: i32, x: float, y: float, size: float, c: Color) {
+    gfx_rect(app, x, y, size, size, c.r, c.g, c.b);
+}
+
+fn gfx2d_outline(app: i32, x: float, y: float, w: float, h: float,
+                 thickness: float, c: Color) {
+    gfx_rect(app, x, y, w, thickness, c.r, c.g, c.b);
+    gfx_rect(app, x, y + h - thickness, w, thickness, c.r, c.g, c.b);
+    gfx_rect(app, x, y, thickness, h, c.r, c.g, c.b);
+    gfx_rect(app, x + w - thickness, y, thickness, h, c.r, c.g, c.b);
+}
+
+fn gfx2d_disk(app: i32, cx: float, cy: float, radius: float, c: Color) {
+    gfx_circle(app, cx, cy, radius, c.r, c.g, c.b);
+}
+
+// ============================================================================
+// 3D Drawing API
+// ============================================================================
+
+fn gfx3d_draw(app: i32, cam: i32, mesh: i32, mat: i32,
+              x: float, y: float, z: float) {
+    gfx_draw(app, cam, mesh, mat, x, y, z);
+}
+
+fn gfx3d_cube(app: i32, cam: i32, x: float, y: float, z: float,
+              size: float, r: float, g: float, b: float) {
+    let mesh: Mesh;
+    mesh = Mesh_cube(size);
+    let mat: Material;
+    mat = Material_lit(r, g, b);
+    gfx_draw(app, cam, mesh.handle, mat.handle, x, y, z);
+    Mesh_destroy(mesh);
+    Material_destroy(mat);
+}
+
+fn gfx3d_plane(app: i32, cam: i32, x: float, y: float, z: float,
+               size: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, 0, x, y, z, 0.0, 0.0, 0.0, size, r, g, b);
+}
+
+fn gfx3d_sphere(app: i32, cam: i32, x: float, y: float, z: float,
+                size: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, 2, x, y, z, 0.0, 0.0, 0.0, size, r, g, b);
+}
+
+fn gfx3d_cylinder(app: i32, cam: i32, x: float, y: float, z: float,
+                  size: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, 3, x, y, z, 0.0, 0.0, 0.0, size, r, g, b);
+}
+
+fn gfx3d_cone(app: i32, cam: i32, x: float, y: float, z: float,
+              size: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, 4, x, y, z, 0.0, 0.0, 0.0, size, r, g, b);
+}
+
+fn gfx3d_torus(app: i32, cam: i32, x: float, y: float, z: float,
+               size: float, r: float, g: float, b: float) {
+    gfx_shape(app, cam, 5, x, y, z, 0.0, 0.0, 0.0, size, r, g, b);
+}
+
+// ============================================================================
+// Lighting helpers
+// ============================================================================
+
+fn gfx3d_light_direction(app: i32, x: float, y: float, z: float) {
+    gfx_set_light_direction(app, x, y, z);
+}
+
+fn gfx3d_light_color(app: i32, r: float, g: float, b: float) {
+    gfx_set_light_color(app, r, g, b);
+}
+
+// ============================================================================
+// Input helpers
+// ============================================================================
+
+fn gfx3d_key_down(app: i32, key: string): bool {
+    return gfx_key_down(app, key) != 0;
+}
+
+fn gfx3d_key_pressed(app: i32, key: string): bool {
+    return gfx_key_pressed(app, key) != 0;
+}
+
+fn gfx3d_mouse_x(app: i32): float {
+    return gfx_mouse_x(app);
+}
+
+fn gfx3d_mouse_y(app: i32): float {
+    return gfx_mouse_y(app);
+}
+
+// ============================================================================
+// Entity / Scene (retained-mode, simple)
+// ============================================================================
+
+struct Entity { name: string, position: Vec3, rotation: Vec3, scale: Vec3, mesh_handle: i32, mat_handle: i32, visible: bool };
+
+fn Entity_create(name: string): Entity {
+    let e: Entity;
+    e.name = name;
+    e.position = vec3(0.0, 0.0, 0.0);
+    e.rotation = vec3(0.0, 0.0, 0.0);
+    e.scale = vec3(1.0, 1.0, 1.0);
+    e.mesh_handle = 0;
+    e.mat_handle = 0;
+    e.visible = true;
+    return e;
+}
+
+fn Entity_set_mesh(ent: Entity, mesh: Mesh) {
+    ent.mesh_handle = mesh.handle;
+}
+
+fn Entity_set_material(ent: Entity, mat: Material) {
+    ent.mat_handle = mat.handle;
+}
+
+fn Entity_draw(ent: Entity, app: i32, cam: i32) {
+    if (!ent.visible || ent.mesh_handle == 0 || ent.mat_handle == 0) { return; }
+    gfx_draw(app, cam, ent.mesh_handle, ent.mat_handle,
+             ent.position.x, ent.position.y, ent.position.z);
+}
+
+struct Scene { clear_color: Color, cam_handle: i32 };
+
+fn Scene_create(): Scene {
+    let s: Scene;
+    let c: Color;
+    c.r = 0.08; c.g = 0.10; c.b = 0.14; c.a = 1.0;
+    s.clear_color = c;
+    s.cam_handle = 0;
+    return s;
+}
+
+fn Scene_set_camera(scene: Scene, cam: i32) {
+    scene.cam_handle = cam;
+}
+
+fn Scene_set_clear_color(scene: Scene, c: Color) {
+    scene.clear_color = c;
+}
+
+fn Scene_begin(scene: Scene, app: i32) {
+    if (scene.cam_handle == 0) { return; }
+    gfx_begin_frame(app);
+    gfx_clear(app, scene.clear_color.r, scene.clear_color.g,
+              scene.clear_color.b, scene.clear_color.a);
+}
+
+fn Scene_end(app: i32) {
+    gfx_end_frame(app);
+}
+
+fn Scene_draw_entity(scene: Scene, ent: Entity, app: i32) {
+    if (scene.cam_handle == 0) { return; }
+    Entity_draw(ent, app, scene.cam_handle);
+}
