@@ -191,6 +191,7 @@ typedef struct GfxApp {
     size_t gpu_mesh_capacity;
 #endif
     const GfxBackend* ops;
+    void* vk_state;
 } GfxApp;
 
 static const double kPi = 3.14159265358979323846;
