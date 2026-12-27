@@ -1,8 +1,5 @@
-import "src/core/util.vyx";
-import "src/core/path.vyx";
-import "src/core/float.vyx";
-import "src/lex/lexer.vyx";
-import "src/lex/token.vyx";
+import "src/core/core.vyx";
+import "src/lex/lex.vyx";
 import "src/emit/emit.vyx";
 import "src/emit/emit_const.vyx";
 import "src/emit/closure.vyx";
