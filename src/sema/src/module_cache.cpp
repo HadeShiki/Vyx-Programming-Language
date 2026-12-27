@@ -54,6 +54,13 @@ void CompileProfiler::total() {
               << static_cast<double>(total_ns_) / 1e6 << " ms\n\n";
 }
 
+void CompileProfiler::note(const std::string& label, std::chrono::nanoseconds ns) {
+    if (!enabled_) return;
+    std::cerr << "  " << std::left << std::setw(44) << label
+              << std::fixed << std::setprecision(2)
+              << static_cast<double>(ns.count()) / 1e6 << " ms\n";
+}
+
 /* --- Incremental compilation: per-module lowered-IR cache. --- */
 
 constexpr char kCacheMagic[4] = { 'V', 'Y', 'X', 'C' };

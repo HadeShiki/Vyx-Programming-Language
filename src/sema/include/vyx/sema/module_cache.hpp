@@ -20,6 +20,9 @@ struct CompileProfiler {
     void enable();
     void mark(const std::string& stage);
     void total();
+    /* Print an informational sub-timestamp without affecting the running
+       total or clock (used for intra-phase breakdowns). */
+    void note(const std::string& label, std::chrono::nanoseconds ns);
 };
 extern CompileProfiler g_profile;
 

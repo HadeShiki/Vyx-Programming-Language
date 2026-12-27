@@ -442,6 +442,7 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
         support::ArenaAllocator<ir::Module>(&arena)};
     lowered.reserve(modules.size());
     std::vector<char> fromCache(modules.size(), 0);
+    std::uint64_t sema_ns = 0, lower_ns = 0, prep_ns = 0, save_ns = 0;
 
     for (std::size_t mi = 0; mi < modules.size(); ++mi) {
         SourceModule& unit = modules[mi];
@@ -454,6 +455,7 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
             continue;
         }
 
+        const auto prepStart = std::chrono::steady_clock::now();
         std::unordered_set<std::string> localNames;
         localNames.reserve(unit.ast.functions.size());
         for (const auto& fn : unit.ast.functions) localNames.insert(fn.name);
@@ -466,16 +468,33 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
                 analyzer.registerExternalFunction(name, 0);
             }
         }
+        prep_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(
+                       std::chrono::steady_clock::now() - prepStart).count();
 
+        const auto semaStart = std::chrono::steady_clock::now();
         if (!analyzer.analyze(unit.ast)) {
             error = diagnostics.render();
             return false;
         }
+        sema_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(
+                       std::chrono::steady_clock::now() - semaStart).count();
+        const auto lowerStart = std::chrono::steady_clock::now();
         ir::Module loweredModule = lowerToIr(unit.ast, nativeFunctions_, nullptr, unit.path);
+        lower_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        std::chrono::steady_clock::now() - lowerStart).count();
+        const auto saveStart = std::chrono::steady_clock::now();
         (void)saveModuleCache(moduleCache, loweredModule, hash);
+        save_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(
+                       std::chrono::steady_clock::now() - saveStart).count();
         lowered.push_back(std::move(loweredModule));
     }
     g_profile.mark("per-module sema+lower");
+    if (sema_ns || lower_ns || prep_ns || save_ns) {
+        g_profile.note("  sema (non-cached modules)", std::chrono::nanoseconds(sema_ns));
+        g_profile.note("  lower (non-cached modules)", std::chrono::nanoseconds(lower_ns));
+        g_profile.note("  prep: localNames+registerExt", std::chrono::nanoseconds(prep_ns));
+        g_profile.note("  saveModuleCache (I/O)", std::chrono::nanoseconds(save_ns));
+    }
 
     out = ir::Module{};
     std::unordered_map<std::string, int> indexByName;
