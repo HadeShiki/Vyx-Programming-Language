@@ -1,8 +1,6 @@
 import "src/core/core.vyx";
 import "src/lex/lex.vyx";
 import "src/emit/emit.vyx";
-import "src/emit/emit_const.vyx";
-import "src/emit/closure.vyx";
 import "src/types/types.vyx";
 import "src/types/type_parse.vyx";
 import "src/types/generic.vyx";
