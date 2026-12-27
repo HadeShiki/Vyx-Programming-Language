@@ -5,6 +5,7 @@
 #include "vyx/ir/lowering.hpp"
 #include "vyx/ir/passes.hpp"
 #include "vyx/sema/semantic.hpp"
+#include "vyx/support/package.hpp"
 #include "vyx/vm/bytecode_emitter.hpp"
 #include "vyx/vm/bundle.hpp"
 
@@ -40,7 +41,7 @@ void ModuleResolver::registerNative(const std::string& name) {
 }
 
 std::string ModuleResolver::resolveSource(const std::string& importPath,
-                                          const std::string& importerPath) const {
+                                          const std::string& importerPath) {
     auto resolveOne = [](const std::string& candidate) -> std::string {
         std::ifstream direct(candidate);
         if (static_cast<bool>(direct)) return candidate;
@@ -69,6 +70,27 @@ std::string ModuleResolver::resolveSource(const std::string& importPath,
         const std::string resolved = resolveOne(candidate);
         if (!resolved.empty()) return resolved;
     }
+
+    /* Package resolution: treat `importPath` as a package name. Resolve the
+       package (and transitive deps) into the content-addressed store, then
+       return the path to its entry module (<hash>/src/<name>.vyx). */
+    if (!importPath.empty() && importPath[0] != '.' &&
+        importPath.find(':') == std::string::npos &&
+        importPath.find("\\/") == std::string::npos) {
+        std::string pkgStore = resolvePackage(importPath,
+                                              importerPath.empty() ? "."
+                                                                 : importerPath.substr(0,
+                                                                                         importerPath.find_last_of("\\/") + 1));
+        if (!pkgStore.empty()) {
+            std::string entry = pkgStore + "/src/" + importPath + ".vyx";
+            std::ifstream test(entry);
+            if (static_cast<bool>(test)) return entry;
+            entry = pkgStore + "/" + importPath + ".vyx";
+            std::ifstream test2(entry);
+            if (static_cast<bool>(test2)) return entry;
+        }
+    }
+
     for (const std::string& root : packageRoots_) {
         std::error_code ec;
         for (const auto& entry : std::filesystem::directory_iterator(root, ec)) {
@@ -298,7 +320,7 @@ void ModuleResolver::collectSources(const std::string& path, const std::string& 
                                     std::vector<SourceModule>& out,
                                     std::unordered_set<std::string>& visited,
                                     std::vector<std::string>& stack, std::string& error,
-                                    bool isRoot) const {
+                                     bool isRoot) {
     std::string resolved;
     if (isRoot) {
         std::ifstream test(path);
@@ -517,6 +539,131 @@ void ModuleResolver::markLoading(const std::string& path) {
 
 void ModuleResolver::unmarkLoading(const std::string& path) {
     loading_.erase(path);
+}
+
+std::string ModuleResolver::resolvePackage(const std::string& name,
+                                           const std::string& importerDir) {
+    /* Cache hit. */
+    auto it = resolvedPackages_.find(name);
+    if (it != resolvedPackages_.end()) return storePath(it->second);
+
+    /* Look for vyx.pkg in search paths relative to importerDir.
+       A package `foo` has its manifest at <searchPath>/foo/vyx.pkg or
+       <importerDir>/foo/vyx.pkg. */
+    std::string pkgSource;
+    for (const std::string& sp : searchPaths_) {
+        /* Direct: <sp>/vyx.pkg (for root-level packages) */
+        std::string manifestPath = sp + "/vyx.pkg";
+        std::ifstream test(manifestPath);
+        if (static_cast<bool>(test)) {
+            pkgSource = manifestPath;
+            break;
+        }
+        /* Namespaced: <sp>/<name>/vyx.pkg */
+        manifestPath = sp + "/" + name + "/vyx.pkg";
+        std::ifstream test2(manifestPath);
+        if (static_cast<bool>(test2)) {
+            pkgSource = manifestPath;
+            break;
+        }
+    }
+    if (pkgSource.empty() && !importerDir.empty()) {
+        /* Also check relative to the importing file's directory. */
+        std::string manifestPath = importerDir + name + "/vyx.pkg";
+        std::ifstream test(manifestPath);
+        if (static_cast<bool>(test)) {
+            pkgSource = manifestPath;
+        }
+    }
+    if (pkgSource.empty()) return "";
+
+    /* Parse the manifest. */
+    auto text = readFileText(pkgSource);
+    if (text.empty()) return "";
+    auto manifest = parseVyxPkg(text, pkgSource);
+    if (!manifest) return "";
+
+    /* Compute content hash. */
+    std::string hash = pkgHash(manifest->name, manifest->version, manifest->dependencies);
+    resolvedPackages_[name] = hash;
+
+    /* If not already in store, copy from source. */
+    std::string storePkg = storePath(hash);
+    if (!pkgInStore(hash)) {
+        /* Determine source directory: the directory containing vyx.pkg. */
+        std::string srcDir = pkgSource;
+        auto slash = srcDir.find_last_of("\\/");
+        if (slash != std::string::npos) srcDir = srcDir.substr(0, slash);
+        storePackage(hash, srcDir);
+    }
+
+    /* Resolve transitive dependencies. */
+    std::string err;
+    if (!resolvePackageDeps(*manifest, storePkg, err)) {
+        /* Deps resolution failed but the package itself is stored; proceed. */
+        (void)err;
+    }
+
+    return storePkg;
+}
+
+bool ModuleResolver::resolvePackageDeps(const PackageManifest& manifest,
+                                        const std::string& packageStorePath,
+                                        std::string& error) {
+    for (const auto& [depName, depVer] : manifest.dependencies) {
+        /* Skip if already resolved. */
+        if (resolvedPackages_.find(depName) != resolvedPackages_.end()) continue;
+
+        /* Look for the dependency's vyx.pkg in search paths. */
+        std::string depManifest;
+        for (const std::string& sp : searchPaths_) {
+            std::string path = sp + "/" + depName + "/vyx.pkg";
+            std::ifstream test(path);
+            if (static_cast<bool>(test)) {
+                depManifest = path;
+                break;
+            }
+        }
+        if (depManifest.empty()) {
+            error = "dependency '" + depName + "' not found";
+            return false;
+        }
+
+        auto text = readFileText(depManifest);
+        if (text.empty()) {
+            error = "cannot read dependency manifest '" + depManifest + "'";
+            return false;
+        }
+        auto depManifestParsed = parseVyxPkg(text, depManifest);
+        if (!depManifestParsed) {
+            error = "invalid dependency manifest '" + depManifest + "'";
+            return false;
+        }
+
+        /* Version check: if a specific version is requested, match it. */
+        if (depVer != "*" && depManifestParsed->version != depVer) {
+            error = "dependency '" + depName + "' requires version '" + depVer +
+                    "', found '" + depManifestParsed->version + "'";
+            return false;
+        }
+
+        std::string hash = pkgHash(depManifestParsed->name, depManifestParsed->version,
+                                   depManifestParsed->dependencies);
+        resolvedPackages_[depName] = hash;
+
+        std::string depStorePath = storePath(hash);
+        if (!pkgInStore(hash)) {
+            auto slash = depManifest.find_last_of("\\/");
+            std::string depSrcDir = (slash != std::string::npos)
+                                        ? depManifest.substr(0, slash)
+                                        : ".";
+            storePackage(hash, depSrcDir);
+        }
+
+        /* Recurse into transitive deps. */
+        if (!resolvePackageDeps(*depManifestParsed, depStorePath, error)) return false;
+    }
+    return true;
 }
 
 }  // namespace vyx

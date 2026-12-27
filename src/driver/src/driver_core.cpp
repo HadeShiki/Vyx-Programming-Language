@@ -214,7 +214,7 @@ ModuleResolver makeResolver() {
 
     if (const char* pkgEnv = std::getenv("VYX_PACKAGES_DIR")) resolver.addPackageRoot(pkgEnv);
     else if (const char* home = std::getenv("HOME")) resolver.addPackageRoot(std::string(home) + "/.vyx/packages");
-    else resolver.addPackageRoot(".vyx-packages");
+    else resolver.addPackageRoot(".vyx-store");
 
     resolver.registerNative("math_sqrt");
     resolver.registerNative("math_sin");

@@ -5,6 +5,7 @@
 #include "vyx/ir/ir.hpp"
 #include "vyx/ir/passes.hpp"
 #include "vyx/support/diagnostic.hpp"
+#include "vyx/support/package.hpp"
 #include "vyx/support/source.hpp"
 #include "vyx/vm/bytecode.hpp"
 
@@ -22,21 +23,30 @@ namespace vyx {
    lowered independently, then the per-module IR is concatenated into one
    module and optimised as a whole. Merging at the IR level means call targets
    are ordinary function indices, so cross-module calls need no fixups beyond
-   a name table lookup. */
+   a name table lookup.
+
+   Package resolution: `import "foo"` first searches local search paths. If not
+   found, it is treated as a package name: vyx.pkg is located, parsed, and the
+   package (plus transitive deps) is stored in the content-addressed store
+   (.vyx-store/<hash>/) on first use. There is no separate install step. */
 class ModuleResolver {
 public:
     explicit ModuleResolver(std::vector<std::string> searchPaths);
 
     void addSearchPath(std::string path);
 
-    /* Roots containing installed packages, laid out as <root>/<name>/<version>/.
-       Used to resolve imports by package name. */
+    /* Legacy: roots containing installed packages. Kept for backward
+       compatibility; new code uses the content-addressed store. */
     void addPackageRoot(std::string path);
 
     void registerNative(const std::string& name);
 
+    /* Resolve an import path to a source file path. For package imports,
+       resolves the package (and deps) into the store and returns the path to
+       the package's entry module. Non-const because resolving may write to
+       the store. */
     std::string resolveSource(const std::string& importPath,
-                              const std::string& importerPath) const;
+                              const std::string& importerPath);
 
     std::string cachePathFor(const std::string& sourcePath) const;
 
@@ -80,6 +90,19 @@ private:
         std::string parseError;
     };
 
+    /* Resolve a package by name. Looks for vyx.pkg in search paths relative
+       to `importerDir`, parses it, stores the package in the content-addressed
+       store if not already present, resolves transitive dependencies, and
+       returns the store path of the package root. */
+    std::string resolvePackage(const std::string& name,
+                               const std::string& importerDir);
+
+    /* Resolve all transitive dependencies of a package manifest. Returns
+       false if any dependency cannot be found. */
+    bool resolvePackageDeps(const PackageManifest& manifest,
+                            const std::string& packageStorePath,
+                            std::string& error);
+
     bool sourceNewerThanCache(const std::string& sourcePath,
                               const std::string& cachePath) const;
 
@@ -96,12 +119,14 @@ private:
                         std::vector<SourceModule>& out,
                         std::unordered_set<std::string>& visited,
                         std::vector<std::string>& stack, std::string& error,
-                        bool isRoot) const;
+                        bool isRoot);
 
     std::string readFileText(const std::string& path) const;
 
     std::vector<std::string> searchPaths_;
     std::vector<std::string> packageRoots_;
+    /* Package name -> content hash (store key). */
+    std::unordered_map<std::string, std::string> resolvedPackages_;
     std::unordered_set<std::string> loading_;
     std::unordered_set<std::string> nativeFunctions_;
     ir::PassStats lastStats_;

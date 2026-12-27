@@ -1,0 +1,6 @@
+let name = "gfx_lib_demo"
+let version = "0.0.1"
+let deps = {
+    "gfx_lib" = "0.0.1"
+}
+let sources = ["src"]
