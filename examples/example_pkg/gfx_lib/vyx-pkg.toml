@@ -1,8 +1,9 @@
 [package]
-name = "gfx_lib"
+name = "gfx_lib_demo"
 version = "0.0.1"
 
 [dependencies]
+gfx_lib = "0.0.1"
 
 [sources]
 paths = ["src"]

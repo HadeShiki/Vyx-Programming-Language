@@ -1,4 +1,4 @@
-import "gfx_lib.vyx";
+import "gfx_lib";
 
 fn main() {
     let app = GfxApp_create(800, 600, "Vyx gfx_lib package demo", "auto");

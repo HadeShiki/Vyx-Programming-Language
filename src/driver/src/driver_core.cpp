@@ -34,6 +34,10 @@
 #include <variant>
 #include <vector>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include "vyx/driver/driver_core.hpp"
 #include "vyx/driver/driver_pkg.hpp"
 namespace vyx {
@@ -110,6 +114,38 @@ struct Pipeline {
         : source(std::move(name), std::move(text)), diagnostics(&source) {}
 };
 
+std::string exeDir() {
+#ifdef _WIN32
+    char buf[MAX_PATH];
+    DWORD len = GetModuleFileNameA(nullptr, buf, MAX_PATH);
+    if (len == 0 || len == MAX_PATH) return ".";
+    std::string path(buf, len);
+    auto pos = path.find_last_of("\\/");
+    if (pos == std::string::npos) return ".";
+    return path.substr(0, pos);
+#else
+    try {
+        auto p = std::filesystem::read_symlink("/proc/self/exe");
+        return p.parent_path().string();
+    } catch (...) {
+        return ".";
+    }
+#endif
+}
+
+std::string findStdlibDir() {
+    std::filesystem::path dir = exeDir();
+    while (true) {
+        std::error_code ec;
+        if (std::filesystem::exists(dir / "stdlib", ec) && !ec) {
+            return (dir / "stdlib").string() + "/";
+        }
+        if (!dir.has_parent_path() || dir.parent_path() == dir) break;
+        dir = dir.parent_path();
+    }
+    return "stdlib/";
+}
+
 std::optional<Pipeline> runFrontEnd(const std::string& path, bool withSema) {
     auto text = readFileText(path);
     if (!text) {
@@ -173,7 +209,7 @@ ModuleResolver makeResolver() {
     gConfig = loadVyxToml(".");
     ModuleResolver resolver({"."});
     resolver.addSearchPath(".");
-    resolver.addSearchPath("stdlib/");
+    resolver.addSearchPath(findStdlibDir());
     for (const auto& p : gConfig.searchPaths) resolver.addSearchPath(p);
 
     if (const char* pkgEnv = std::getenv("VYX_PACKAGES_DIR")) resolver.addPackageRoot(pkgEnv);
