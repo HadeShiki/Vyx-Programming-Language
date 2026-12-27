@@ -2,6 +2,7 @@
 #include "vyx/driver/driver_pkg.hpp"
 #include "vyx/support/package.hpp"
 
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -204,8 +205,125 @@ int commandPkgInstall() {
     return 0;
 }
 
+namespace {
+
+bool isGitUrl(const std::string& url) {
+    std::string lower = url;
+    for (auto& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, ".git") == 0) return true;
+    if (lower.find("github.com") != std::string::npos) return true;
+    if (lower.rfind("git@", 0) == 0) return true;
+    if (lower.rfind("git://", 0) == 0) return true;
+    if (lower.find("gitlab.com") != std::string::npos) return true;
+    if (lower.find("bitbucket.org") != std::string::npos) return true;
+    /* Local filesystem paths that git can clone from. */
+    if (lower.rfind("file://", 0) == 0) return true;
+    std::error_code ec;
+    if (std::filesystem::is_directory(url, ec)) return true;
+    return false;
+}
+
+std::string repoNameFromUrl(const std::string& url) {
+    std::string name = url;
+    auto atPos = name.find_last_of('@');
+    if (atPos != std::string::npos) name = name.substr(atPos + 1);
+    if (name.size() >= 4 && name.compare(name.size() - 4, 4, ".git") == 0)
+        name = name.substr(0, name.size() - 4);
+    auto lastSlash = name.find_last_of("\\/");
+    if (lastSlash != std::string::npos) name = name.substr(lastSlash + 1);
+    return name;
+}
+
+int cloneUrlToPackages(const std::string& url, const std::string& packagesDir,
+                       std::string& targetDir, std::string& error) {
+    std::string dirName = repoNameFromUrl(url);
+    if (dirName.empty()) {
+        error = "cannot derive directory name from URL '" + url + "'";
+        return 1;
+    }
+    targetDir = packagesDir + "/" + dirName;
+    std::string cmd = "git clone --depth 1 \"" + url + "\" \"" + targetDir + "\"";
+    if (std::system(cmd.c_str()) != 0) {
+        error = "git clone failed for '" + url + "'";
+        return 1;
+    }
+    return 0;
+}
+
+}  // namespace
+
+int commandPkgInstallFromUrl(const std::string& url) {
+    if (!isGitUrl(url)) {
+        reportError("unsupported URL scheme (only git URLs supported): '" + url + "'");
+        return 1;
+    }
+
+    std::string packagesDir = "packages";
+    std::error_code ec;
+    if (!std::filesystem::exists(packagesDir, ec)) {
+        std::filesystem::create_directories(packagesDir, ec);
+    }
+
+    /* Fast path: if the repo already exists under its repo name and is in the
+       store, skip cloning entirely. */
+    std::string repoDir = packagesDir + "/" + repoNameFromUrl(url);
+    std::string existingManifestPath = repoDir + "/vyx.pkg";
+    {
+        auto existing = loadVyxPkg(existingManifestPath);
+        if (existing) {
+            std::string hash = pkgHash(existing->name, existing->version, existing->dependencies);
+            if (pkgInStore(hash)) {
+                std::cout << "already in store " << existing->name << " " << existing->version
+                          << " (" << hash << ")\n";
+                return 0;
+            }
+        }
+    }
+
+    std::string targetDir;
+    std::string cloneError;
+    if (cloneUrlToPackages(url, packagesDir, targetDir, cloneError) != 0) {
+        reportError(cloneError);
+        return 1;
+    }
+
+    std::string manifestPath = targetDir + "/vyx.pkg";
+    auto manifest = loadVyxPkg(manifestPath);
+    if (!manifest) {
+        reportError("no vyx.pkg found in '" + url + "'");
+        return 1;
+    }
+
+    /* Rename the clone to the package's declared name so the resolver can find
+       it via <packages>/<name>/vyx.pkg. */
+    if (manifest->name != repoNameFromUrl(url)) {
+        std::string desiredDir = packagesDir + "/" + manifest->name;
+        std::error_code renameEc;
+        std::filesystem::rename(targetDir, desiredDir, renameEc);
+        if (!renameEc) targetDir = desiredDir;
+    }
+
+    std::string hash = pkgHash(manifest->name, manifest->version, manifest->dependencies);
+    if (!pkgInStore(hash)) {
+        std::string stored = storePackage(hash, targetDir);
+        if (stored.empty()) {
+            reportError("failed to store package '" + manifest->name + "'");
+            return 1;
+        }
+        std::cout << "installed " << manifest->name << " " << manifest->version
+                  << " from " << url << " (" << hash << ")\n";
+    } else {
+        std::cout << "already in store " << manifest->name << " " << manifest->version
+                  << " (" << hash << ")\n";
+    }
+    return 0;
+}
+
 int commandPkg() {
-    std::cout << "vyx pkg <init|add|remove|list|install>\n";
+    std::cout << "vyx pkg <init|add|remove|list|install>\n"
+              << "  vyx pkg install <url>  install from a git URL (cloned into packages/, "
+                 "content-added to .vyx-store)\n"
+              << "  vyx pkg install        install deps from vyx.pkg into .vyx-store\n";
     return 0;
 }
 

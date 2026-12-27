@@ -209,6 +209,7 @@ ModuleResolver makeResolver() {
     gConfig = loadVyxToml(".");
     ModuleResolver resolver({"."});
     resolver.addSearchPath(".");
+    resolver.addSearchPath("packages/");
     resolver.addSearchPath(findStdlibDir());
     for (const auto& p : gConfig.searchPaths) resolver.addSearchPath(p);
 
@@ -797,7 +798,10 @@ int runDriver(const std::vector<std::string>& args) {
         if (args.size() >= 4 && args[2] == "add") return commandPkgAdd(args[3], args.size() >= 5 ? args[4] : "");
         if (args.size() >= 4 && args[2] == "remove") return commandPkgRemove(args[3]);
         if (args.size() >= 3 && args[2] == "list") return commandPkgList();
-        if (args.size() >= 3 && args[2] == "install") return commandPkgInstall();
+        if (args.size() >= 3 && args[2] == "install") {
+            if (args.size() >= 4) return commandPkgInstallFromUrl(args[3]);
+            return commandPkgInstall();
+        }
         return commandPkg();
     }
     if (command == "--emit-llvm" && args.size() >= 3) {
