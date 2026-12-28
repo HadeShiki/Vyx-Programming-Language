@@ -1,0 +1,4 @@
+let name = "remotepkg"
+let version = "1.2.3"
+let deps = {}
+let sources = ["src"]
