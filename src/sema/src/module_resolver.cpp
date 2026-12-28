@@ -22,6 +22,7 @@
 #include <sys/stat.h>
 #include <utility>
 #include "vyx/support/arena.hpp"
+#include "vyx/vm/vm.hpp"
 
 namespace vyx {
 
@@ -327,7 +328,7 @@ void ModuleResolver::collectSources(const std::string& path, const std::string& 
         resolved = resolveSource(path, importerPath);
     }
     if (resolved.empty()) {
-        error = "module '" + path + "' not found";
+        error = lastError_.empty() ? ("module '" + path + "' not found") : lastError_;
         return;
     }
     const auto cycleStart = std::find(stack.begin(), stack.end(), resolved);
@@ -619,12 +620,79 @@ std::string ModuleResolver::resolvePackage(const std::string& name,
 
     /* Resolve transitive dependencies. */
     std::string err;
+    lastError_.clear();
     if (!resolvePackageDeps(*manifest, storePkg, err)) {
-        /* Deps resolution failed but the package itself is stored; proceed. */
-        (void)err;
+        lastError_ = err;
+        return "";
     }
+    lastError_.clear();
 
     return storePkg;
+}
+
+bool ModuleResolver::findPackageManifest(const std::string& name,
+                                           const std::string& version,
+                                           std::string& path, std::string& text) const {
+    std::string layouts[2];
+    int layoutCount = 0;
+    if (version != "*") {
+        layouts[layoutCount++] = "/" + name + "/" + version + "/vyx.pkg";
+    }
+    layouts[layoutCount++] = "/" + name + "/vyx.pkg";
+
+    for (const auto& sp : searchPaths_) {
+        for (int i = 0; i < layoutCount; ++i) {
+            const std::string candidate = sp + layouts[i];
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(candidate, ec)) continue;
+            const std::string contents = readFileText(candidate);
+            if (contents.empty()) continue;
+            path = candidate;
+            text = contents;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ModuleResolver::callManifestHook(const std::string& source, const std::string& filename,
+                                       const std::string& fnName,
+                                       const std::vector<std::string>& strArgs,
+                                       HookCallResult& out, std::string& error) {
+    vm::BytecodeModule module;
+    if (!compileSource(source, filename, module, error)) return false;
+
+    int fnIndex = -1;
+    for (int i = 0; i < static_cast<int>(module.functions.size()); ++i) {
+        if (module.functions[i].name == fnName) {
+            fnIndex = i;
+            break;
+        }
+    }
+    if (fnIndex < 0) {
+        error = "hook function '" + fnName + "' not found in manifest";
+        return false;
+    }
+
+    std::vector<ir::Constant> args;
+    args.reserve(strArgs.size());
+    for (const auto& arg : strArgs) args.emplace_back(arg);
+
+    ir::Constant result;
+    vm::Vm vm;
+    if (!vm.runFunction(module, fnIndex, args, result, error)) return false;
+
+    if (std::holds_alternative<bool>(result)) {
+        out.isBool = true;
+        out.boolVal = std::get<bool>(result);
+    } else if (std::holds_alternative<std::string>(result)) {
+        out.strVal = std::get<std::string>(result);
+    } else {
+        error = "hook '" + fnName + "' must return a string or bool";
+        return false;
+    }
+    out.ok = true;
+    return true;
 }
 
 bool ModuleResolver::resolvePackageDeps(const PackageManifest& manifest,
@@ -634,35 +702,50 @@ bool ModuleResolver::resolvePackageDeps(const PackageManifest& manifest,
         /* Skip if already resolved. */
         if (resolvedPackages_.find(depName) != resolvedPackages_.end()) continue;
 
-        /* Look for the dependency's vyx.pkg in search paths. */
         std::string depManifest;
-        for (const std::string& sp : searchPaths_) {
-            std::string path = sp + "/" + depName + "/vyx.pkg";
-            std::ifstream test(path);
-            if (static_cast<bool>(test)) {
-                depManifest = path;
-                break;
-            }
-        }
-        if (depManifest.empty()) {
+        std::string depText;
+        if (!findPackageManifest(depName, depVer, depManifest, depText)) {
             error = "dependency '" + depName + "' not found";
             return false;
         }
-
-        auto text = readFileText(depManifest);
-        if (text.empty()) {
-            error = "cannot read dependency manifest '" + depManifest + "'";
-            return false;
-        }
-        auto depManifestParsed = parseVyxPkg(text, depManifest);
+        auto depManifestParsed = parseVyxPkg(depText, depManifest);
         if (!depManifestParsed) {
             error = "invalid dependency manifest '" + depManifest + "'";
             return false;
         }
 
+        std::string effectiveVer = depVer;
+        if (depManifestParsed->onResolve) {
+            HookCallResult hookResult;
+            if (!callManifestHook(depText, depManifest, *depManifestParsed->onResolve,
+                                  {depManifestParsed->name, depVer}, hookResult, error))
+                return false;
+            if (hookResult.isBool) {
+                if (!hookResult.boolVal) {
+                    error = "dependency '" + depName + "' rejected by onResolve hook";
+                    return false;
+                }
+            } else {
+                effectiveVer = hookResult.strVal;
+            }
+            if (effectiveVer != depVer) {
+                if (!findPackageManifest(depName, effectiveVer, depManifest, depText)) {
+                    error = "dependency '" + depName + "' version '" + effectiveVer +
+                            "' requested by onResolve hook not found";
+                    return false;
+                }
+                auto reparsed = parseVyxPkg(depText, depManifest);
+                if (!reparsed) {
+                    error = "invalid dependency manifest '" + depManifest + "'";
+                    return false;
+                }
+                depManifestParsed = reparsed;
+            }
+        }
+
         /* Version check: if a specific version is requested, match it. */
-        if (depVer != "*" && depManifestParsed->version != depVer) {
-            error = "dependency '" + depName + "' requires version '" + depVer +
+        if (effectiveVer != "*" && depManifestParsed->version != effectiveVer) {
+            error = "dependency '" + depName + "' requires version '" + effectiveVer +
                     "', found '" + depManifestParsed->version + "'";
             return false;
         }

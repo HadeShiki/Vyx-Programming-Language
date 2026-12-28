@@ -1,0 +1,6 @@
+let major = "1"
+let minor = "0"
+let name = "app"
+let version = major + "." + minor
+let deps = { "lib": "1.0.0" }
+let sources = ["src"]

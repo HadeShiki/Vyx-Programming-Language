@@ -183,6 +183,7 @@ if(VYX_BUILD_TESTS)
     tests/lexer_test.cpp
     tests/parser_test.cpp
     tests/module_test.cpp
+    tests/pkg_manifest_test.cpp
     tests/stdlib_test.cpp
     tests/stdlib_api_test.cpp
     tests/sema_test.cpp

@@ -1,0 +1,3 @@
+import "lib";
+
+fn answer() : i32 { return lib_answer(); }

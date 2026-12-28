@@ -99,10 +99,31 @@ private:
                                const std::string& importerDir);
 
     /* Resolve all transitive dependencies of a package manifest. Returns
-       false if any dependency cannot be found. */
+     * false if any dependency cannot be found. onResolve hooks may pin or
+     * reject a dependency version. */
     bool resolvePackageDeps(const PackageManifest& manifest,
                             const std::string& packageStorePath,
                             std::string& error);
+
+    /* Find a dependency manifest, trying <name>/<version>/vyx.pkg before the
+       flat <name>/vyx.pkg layout. Returns false when no search path holds it. */
+    bool findPackageManifest(const std::string& name, const std::string& version,
+                             std::string& path, std::string& text) const;
+
+    /* Result of calling a manifest hook function with string arguments. */
+    struct HookCallResult {
+        bool ok = false;
+        bool isBool = false;
+        bool boolVal = false;
+        std::string strVal;
+    };
+
+    /* Compile a manifest source and call one of its hook functions with string
+       arguments, capturing a string or bool return. */
+    bool callManifestHook(const std::string& source, const std::string& filename,
+                          const std::string& fnName,
+                          const std::vector<std::string>& strArgs,
+                          HookCallResult& out, std::string& error);
 
     bool sourceNewerThanCache(const std::string& sourcePath,
                               const std::string& cachePath) const;
@@ -128,6 +149,9 @@ private:
     std::vector<std::string> packageRoots_;
     /* Package name -> content hash (store key). */
     std::unordered_map<std::string, std::string> resolvedPackages_;
+    /* Error from the most recent package dependency resolution, surfaced to
+       the caller when a module fails to resolve. */
+    std::string lastError_;
     std::unordered_set<std::string> loading_;
     std::unordered_set<std::string> nativeFunctions_;
     ir::PassStats lastStats_;

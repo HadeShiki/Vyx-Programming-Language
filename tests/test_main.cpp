@@ -106,6 +106,7 @@ void testBundleRoundTrip() {
 void runLexerTests();
 void runParserTests();
 void runModuleTests();
+void runPkgManifestTests();
 void runStdlibTests();
 void runStdlibApiTests();
 void runGcTests();
@@ -127,7 +128,8 @@ void runSelfhostParityTests();
 int main() {
     runLexerTests();
     runParserTests();
-    runModuleTests();
+runModuleTests();
+    runPkgManifestTests();
     runStdlibTests();
     runStdlibApiTests();
     runGcTests();

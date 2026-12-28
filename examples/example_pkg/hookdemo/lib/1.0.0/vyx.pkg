@@ -1,0 +1,5 @@
+let name = "lib"
+let version = "1.0.0"
+let deps = {}
+let sources = ["src"]
+fn onResolve(n: string, v: string): string { return "2.0.0"; }
