@@ -615,7 +615,23 @@ std::string ModuleResolver::resolvePackage(const std::string& name,
         std::string srcDir = pkgSource;
         auto slash = srcDir.find_last_of("\\/");
         if (slash != std::string::npos) srcDir = srcDir.substr(0, slash);
-        storePackage(hash, srcDir);
+
+        /* Invoke the package's onCache hook before storing. A bool false opts
+           the package out of the content-addressed store. */
+        bool shouldCache = true;
+        if (manifest->onCache) {
+            HookCallResult hookResult;
+            std::string hookError;
+            if (!callManifestHook(text, pkgSource, *manifest->onCache,
+                                  {hash, manifest->name}, hookResult, hookError)) {
+                lastError_ = "package '" + name + "' cache hook failed: " + hookError;
+                return "";
+            }
+            if (hookResult.isBool) shouldCache = hookResult.boolVal;
+        }
+        if (shouldCache) {
+            storePackage(hash, srcDir);
+        }
     }
 
     /* Resolve transitive dependencies. */
@@ -626,6 +642,22 @@ std::string ModuleResolver::resolvePackage(const std::string& name,
         return "";
     }
     lastError_.clear();
+
+    /* Invoke the package's onBuild hook after dependencies resolve. A bool
+       false rejects the package; a string or true proceeds to the store path. */
+    if (manifest->onBuild) {
+        HookCallResult hookResult;
+        std::string hookError;
+        if (!callManifestHook(text, pkgSource, *manifest->onBuild,
+                              {manifest->name, manifest->version}, hookResult, hookError)) {
+            lastError_ = "package '" + name + "' build hook failed: " + hookError;
+            return "";
+        }
+        if (hookResult.isBool && !hookResult.boolVal) {
+            lastError_ = "package '" + name + "' rejected by onBuild hook";
+            return "";
+        }
+    }
 
     return storePkg;
 }
@@ -756,11 +788,45 @@ bool ModuleResolver::resolvePackageDeps(const PackageManifest& manifest,
 
         std::string depStorePath = storePath(hash);
         if (!pkgInStore(hash)) {
-            auto slash = depManifest.find_last_of("\\/");
-            std::string depSrcDir = (slash != std::string::npos)
-                                        ? depManifest.substr(0, slash)
-                                        : ".";
-            storePackage(hash, depSrcDir);
+            /* Invoke the dependency's onCache hook before storing. A bool false
+               opts the package out of the content-addressed store. */
+            bool shouldCache = true;
+            if (depManifestParsed->onCache) {
+                HookCallResult hookResult;
+                std::string hookError;
+                if (!callManifestHook(depText, depManifest,
+                                      *depManifestParsed->onCache,
+                                      {hash, depManifestParsed->name},
+                                      hookResult, hookError)) {
+                    error = "dependency '" + depName + "' cache hook failed: " + hookError;
+                    return false;
+                }
+                if (hookResult.isBool) shouldCache = hookResult.boolVal;
+            }
+            if (shouldCache) {
+                auto slash = depManifest.find_last_of("\\/");
+                std::string depSrcDir = (slash != std::string::npos)
+                                            ? depManifest.substr(0, slash)
+                                            : ".";
+                storePackage(hash, depSrcDir);
+            }
+        }
+
+        /* Invoke the dependency's onBuild hook after dependencies resolve. A
+           bool false rejects the package. */
+        if (depManifestParsed->onBuild) {
+            HookCallResult hookResult;
+            std::string hookError;
+            if (!callManifestHook(depText, depManifest, *depManifestParsed->onBuild,
+                                  {depManifestParsed->name, depManifestParsed->version},
+                                  hookResult, hookError)) {
+                error = "dependency '" + depName + "' build hook failed: " + hookError;
+                return false;
+            }
+            if (hookResult.isBool && !hookResult.boolVal) {
+                error = "dependency '" + depName + "' rejected by onBuild hook";
+                return false;
+            }
         }
 
         /* Recurse into transitive deps. */

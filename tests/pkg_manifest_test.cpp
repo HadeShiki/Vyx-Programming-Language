@@ -163,6 +163,64 @@ void testOnResolvePin() {
                     "onResolve pins dependency to available version: " + error);
 }
 
+void testOnBuildReject() {
+    Fixture fixture;
+    fixture.write("badbuild/1.0.0/vyx.pkg",
+                  "let name = \"badbuild\"\n"
+                  "let version = \"1.0.0\"\n"
+                  "let deps = {}\n"
+                  "let sources = [\"src\"]\n"
+                  "fn onBuild(pkg: string, version: string): bool { return false; }\n");
+    fixture.write("badbuild/1.0.0/src/badbuild.vyx", "fn answer() : i32 { return 1; }\n");
+    fixture.write("app/vyx.pkg",
+                  "let name = \"app\"\n"
+                  "let version = \"1.0.0\"\n"
+                  "let deps = { \"badbuild\": \"1.0.0\" }\n"
+                  "let sources = [\"src\"]\n");
+    fixture.write("app/src/app.vyx", "fn answer() : i32 { return 1; }\n");
+    fixture.write("main.vyx", "import \"app\";\nprint(answer());\n");
+
+    ModuleResolver resolver({});
+    resolver.addSearchPath(fixture.directory().string());
+    std::string error;
+    vm::BytecodeModule module =
+        resolver.loadProgram((fixture.directory() / "main.vyx").string(), error);
+
+    testutil::check(module.functions.empty(), "rejected by onBuild fails to resolve");
+    testutil::check(error.find("onBuild") != std::string::npos,
+                    "onBuild rejection reported: " + error);
+}
+
+void testOnCacheOptOut() {
+    Fixture fixture;
+    fixture.write("cacheopt/1.0.0/vyx.pkg",
+                  "let name = \"cacheopt\"\n"
+                  "let version = \"1.0.0\"\n"
+                  "let deps = {}\n"
+                  "let sources = [\"src\"]\n"
+                  "fn onCache(key: string, pkg: string): bool { return false; }\n");
+    fixture.write("cacheopt/1.0.0/src/cacheopt.vyx", "fn answer() : i32 { return 1; }\n");
+    fixture.write("app/vyx.pkg",
+                  "let name = \"app\"\n"
+                  "let version = \"1.0.0\"\n"
+                  "let deps = { \"cacheopt\": \"1.0.0\" }\n"
+                  "let sources = [\"src\"]\n");
+    fixture.write("app/src/app.vyx", "fn answer() : i32 { return 1; }\n");
+    fixture.write("main.vyx", "import \"app\";\nprint(answer());\n");
+
+    ModuleResolver resolver({});
+    resolver.addSearchPath(fixture.directory().string());
+    std::string error;
+    vm::BytecodeModule module =
+        resolver.loadProgram((fixture.directory() / "main.vyx").string(), error);
+
+    testutil::check(!module.functions.empty() && error.empty(),
+                    "onCache opt-out still resolves: " + error);
+    std::string hash = pkgHash("cacheopt", "1.0.0", {});
+    testutil::check(!pkgInStore(hash),
+                    "onCache false keeps package out of store");
+}
+
 void testOnResolveKeepStillFails() {
     Fixture fixture;
     fixture.write("pinned/1.0.0/vyx.pkg",
@@ -200,4 +258,6 @@ void runPkgManifestTests() {
     testOnResolveReject();
     testOnResolvePin();
     testOnResolveKeepStillFails();
+    testOnBuildReject();
+    testOnCacheOptOut();
 }
