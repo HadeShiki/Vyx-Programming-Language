@@ -932,9 +932,40 @@ Value nativeGfxMap(VyxGC* gc, int argc, const Value* argv) {
 
 Vm::Vm() : Vm(VYX_GC_MODE_TRACING) {}
 
+void Vm::markGcRoots(VyxGC* gc) {
+    if (!gc) return;
+    std::vector<ir::GCHandle> work;
+    for (const Frame& frame : frames_) {
+        for (const Value& v : frame.locals) pushReachable(v, work);
+        for (const Value& v : frame.regs) pushReachable(v, work);
+        for (const Value& v : frame.stack) pushReachable(v, work);
+        for (const ir::UpvalueCellPtr& cell : frame.upvalues) {
+            if (cell->closed && cell->closedValue) pushReachable(*cell->closedValue, work);
+            if (!cell->closed && cell->ref) pushReachable(*cell->ref, work);
+        }
+    }
+    if (current_module_) {
+        for (const Proto& proto : current_module_->functions) {
+            for (const Value& v : proto.constants) pushReachable(v, work);
+        }
+    }
+    while (!work.empty()) {
+        const ir::GCHandle handle = work.back();
+        work.pop_back();
+        if (!vyx_gc_mark(gc, handle)) continue;
+        const Value* payload = static_cast<const Value*>(vyx_gc_payload(gc, handle));
+        if (payload) pushReachable(*payload, work);
+    }
+}
+
 Vm::Vm(VyxGCMode mode) : gcMode_(mode) {
     gc_ = vyx_gc_create_with_mode(mode);
-    if (gc_) vyx_gc_set_finalizer(gc_, VYX_GC_TYPE_CONSTANT, &finalizeConstant);
+    if (gc_) {
+        vyx_gc_set_finalizer(gc_, VYX_GC_TYPE_CONSTANT, &finalizeConstant);
+        vyx_gc_set_mark_roots(gc_, [](VyxGC* gc, void* user_data) {
+            static_cast<Vm*>(user_data)->markGcRoots(gc);
+        }, this);
+    }
     mark_stack_.reserve(256);
 
     /* Register stdlib native functions callable via Op::CallNative. */
@@ -1332,6 +1363,7 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
                  std::vector<ir::Constant>* finalRegs,
                  std::string& error) {
     debugModule_ = &module;
+    current_module_ = &module;
     if (!gc_) {
         error = "collector unavailable";
         return false;

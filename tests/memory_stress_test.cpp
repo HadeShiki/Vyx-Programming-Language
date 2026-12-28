@@ -4,6 +4,7 @@
 #include "vyx/frontend/parser.hpp"
 #include "vyx/ir/lowering.hpp"
 #include "vyx/sema/semantic.hpp"
+#include "vyx/sema/module_resolver.hpp"
 #include "vyx/support/diagnostic.hpp"
 #include "vyx/support/source.hpp"
 
@@ -211,6 +212,55 @@ void testGcUnlockRegression() {
 
 }  // namespace
 
+/* Regression: a manual gc_collect()/gc_collect_force() issued through a
+ * native must not reclaim objects still reachable from the running frame.
+ * Before the fix these natives called vyx_gc_collect directly, which only
+ * marked the (empty) root table and reclaimed live arrays. */
+void testGcManualCollectKeepsLive() {
+    ModuleResolver resolver({"./stdlib"});
+    resolver.registerNative("gc_collect");
+    resolver.registerNative("gc_collect_force");
+    resolver.registerNative("newArray");
+    resolver.registerNative("len");
+
+    const std::string source =
+        "let keep = newArray(64);\n"
+        "let i = 0;\n"
+        "while (i < 64) { keep[i] = i * i; i = i + 1; }\n"
+        "fn churn(n) {\n"
+        "    let sink = newArray(n);\n"
+        "    let j = 0;\n"
+        "    while (j < n) { sink[j] = j; j = j + 1; }\n"
+        "    return len(sink);\n"
+        "}\n"
+        "let round = 0;\n"
+        "while (round < 500) {\n"
+        "    churn(256);\n"
+        "    gc_collect();\n"
+        "    churn(256);\n"
+        "    gc_collect_force();\n"
+        "    round = round + 1;\n"
+        "}\n"
+        "if (len(keep) != 64) { exit(1); }\n"
+        "i = 0;\n"
+        "while (i < 64) { if (keep[i] != i * i) { exit(1); } i = i + 1; }\n"
+        "print(\"gc manual collect ok\");\n";
+
+    vm::BytecodeModule module;
+    std::string error;
+    if (!resolver.compileSource(source, "gc_manual_collect.vyx", module, error)) {
+        check(false, "gc manual collect: compileSource failed: " + error);
+        return;
+    }
+    vm::Vm vm;
+    std::string runError;
+    if (!vm.run(module, runError)) {
+        check(false, "gc manual collect: vm.run failed: " + runError);
+        return;
+    }
+    check(true, "gc manual collect: live arrays survived repeated native gc_collect/collectForce");
+}
+
 void runMemoryStressTests() {
     const std::filesystem::path dir = findStressDir();
     std::vector<std::filesystem::path> files;
@@ -224,6 +274,7 @@ void runMemoryStressTests() {
     testGcApiStress();
     testLargePayloadStress();
     testGcUnlockRegression();
+    testGcManualCollectKeepsLive();
 
     std::cout << "memory stress: " << files.size() << " programs ok\n";
 }

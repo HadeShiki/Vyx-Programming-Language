@@ -3,6 +3,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
 
 #if defined(VYX_X86_64_ASM)
 extern void* vyx_build_freelist(void* chunk, size_t block_size, size_t count);
@@ -47,6 +48,9 @@ typedef struct GCImpl {
     void** raw_allocs;
     size_t raw_count;
     size_t raw_capacity;
+    pthread_mutex_t mutex;
+    VyxGCMarkRootFn mark_roots_fn;
+    void* mark_roots_user_data;
 } GCImpl;
 
 static const uint32_t kSlotMask = 0x003FFFFFu;
@@ -237,6 +241,11 @@ VyxGC* vyx_gc_create_with_mode(VyxGCMode mode) {
     GCImpl* impl = (GCImpl*)calloc(1, sizeof(GCImpl));
     if (!impl) return NULL;
     impl->mode = mode;
+    pthread_mutexattr_t attr;
+    pthread_mutexattr_init(&attr);
+    pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&impl->mutex, &attr);
+    pthread_mutexattr_destroy(&attr);
     return (VyxGC*)impl;
 }
 
@@ -282,6 +291,7 @@ void vyx_gc_free_raw_default(void* ptr) {
 void vyx_gc_destroy(VyxGC* gc) {
     GCImpl* impl = (GCImpl*)gc;
     if (!impl) return;
+    pthread_mutex_destroy(&impl->mutex);
     for (size_t i = 0; i < impl->slot_count; ++i) {
         Slot* slot = &impl->slots[i];
         if (type_of(slot) == VYX_GC_TYPE_NONE) continue;
@@ -300,7 +310,18 @@ void vyx_gc_destroy(VyxGC* gc) {
 void vyx_gc_set_finalizer(VyxGC* gc, VyxGCType type, VyxGCFinalizer fn) {
     GCImpl* impl = (GCImpl*)gc;
     if (!impl) return;
+    pthread_mutex_lock(&impl->mutex);
     if ((uint32_t)type < 256) impl->finalizers[type] = fn;
+    pthread_mutex_unlock(&impl->mutex);
+}
+
+void vyx_gc_set_mark_roots(VyxGC* gc, VyxGCMarkRootFn fn, void* user_data) {
+    GCImpl* impl = (GCImpl*)gc;
+    if (!impl) return;
+    pthread_mutex_lock(&impl->mutex);
+    impl->mark_roots_fn = fn;
+    impl->mark_roots_user_data = user_data;
+    pthread_mutex_unlock(&impl->mutex);
 }
 
 VyxGCHandle vyx_gc_alloc(VyxGC* gc, VyxGCType type, size_t byte_size) {
@@ -309,81 +330,116 @@ VyxGCHandle vyx_gc_alloc(VyxGC* gc, VyxGCType type, size_t byte_size) {
         (uint32_t)type > kTypeMask) {
         return VYX_GC_HANDLE_NULL;
     }
+    pthread_mutex_lock(&impl->mutex);
     const uint8_t size_class = size_class_for(byte_size);
     void* payload = allocate_payload(impl, size_class, byte_size);
-    if (!payload) return VYX_GC_HANDLE_NULL;
-    const size_t idx = pop_free_slot(impl);
-    if (idx == (size_t)-1) {
-        if (size_class == kLargeClass) free(payload);
-        return VYX_GC_HANDLE_NULL;
+    VyxGCHandle result = VYX_GC_HANDLE_NULL;
+    if (payload) {
+        const size_t idx = pop_free_slot(impl);
+        if (idx != (size_t)-1) {
+            Slot* slot = &impl->slots[idx];
+            set_generation(slot, next_generation(generation_of(slot)));
+            set_type(slot, type);
+            set_class(slot, size_class);
+            set_marked(slot, 0);
+            slot->size = (uint32_t)byte_size;
+            slot->data.payload = payload;
+            slot->finalizer = impl->finalizers[type];
+            impl->allocated_bytes += byte_size;
+            ++impl->live_count;
+            result = (VyxGCHandle)((uint32_t)((idx + 1) & kSlotMask) |
+                                   (generation_of(slot) << kGenShift));
+        } else if (size_class == kLargeClass) {
+            free(payload);
+        }
     }
-    Slot* slot = &impl->slots[idx];
-    set_generation(slot, next_generation(generation_of(slot)));
-    set_type(slot, type);
-    set_class(slot, size_class);
-    set_marked(slot, 0);
-    slot->size = (uint32_t)byte_size;
-    slot->data.payload = payload;
-    slot->finalizer = impl->finalizers[type];
-    impl->allocated_bytes += byte_size;
-    ++impl->live_count;
-    const uint32_t handle = (uint32_t)((idx + 1) & kSlotMask) |
-                            (generation_of(slot) << kGenShift);
-    return (VyxGCHandle)handle;
+    pthread_mutex_unlock(&impl->mutex);
+    return result;
 }
 
 void vyx_gc_release(VyxGC* gc, VyxGCHandle handle) {
     GCImpl* impl = (GCImpl*)gc;
     if (!impl) return;
+    pthread_mutex_lock(&impl->mutex);
     Slot* slot = live_slot(impl, handle);
-    if (!slot) return;
-    if (slot->finalizer) slot->finalizer(slot->data.payload, slot->size);
-    release_payload(impl, slot);
-    clear_slot(impl, slot);
-    push_free_slot(impl, (size_t)(slot - impl->slots));
+    if (slot) {
+        if (slot->finalizer) slot->finalizer(slot->data.payload, slot->size);
+        release_payload(impl, slot);
+        clear_slot(impl, slot);
+        push_free_slot(impl, (size_t)(slot - impl->slots));
+    }
+    pthread_mutex_unlock(&impl->mutex);
 }
 
 void* vyx_gc_payload(VyxGC* gc, VyxGCHandle handle) {
     GCImpl* impl = (GCImpl*)gc;
     if (!impl) return NULL;
+    pthread_mutex_lock(&impl->mutex);
     Slot* slot = live_slot(impl, handle);
-    return slot ? slot->data.payload : NULL;
+    void* result = slot ? slot->data.payload : NULL;
+    pthread_mutex_unlock(&impl->mutex);
+    return result;
 }
 
 VyxGCType vyx_gc_type(VyxGC* gc, VyxGCHandle handle) {
     GCImpl* impl = (GCImpl*)gc;
     if (!impl) return VYX_GC_TYPE_NONE;
+    pthread_mutex_lock(&impl->mutex);
     Slot* slot = live_slot(impl, handle);
-    return slot ? type_of(slot) : VYX_GC_TYPE_NONE;
+    VyxGCType result = slot ? type_of(slot) : VYX_GC_TYPE_NONE;
+    pthread_mutex_unlock(&impl->mutex);
+    return result;
 }
 
 size_t vyx_gc_size(VyxGC* gc, VyxGCHandle handle) {
     GCImpl* impl = (GCImpl*)gc;
     if (!impl) return 0;
+    pthread_mutex_lock(&impl->mutex);
     Slot* slot = live_slot(impl, handle);
-    return slot ? slot->size : 0;
+    size_t result = slot ? slot->size : 0;
+    pthread_mutex_unlock(&impl->mutex);
+    return result;
 }
 
 int vyx_gc_is_valid(VyxGC* gc, VyxGCHandle handle) {
     GCImpl* impl = (GCImpl*)gc;
     if (!impl) return 0;
-    return live_slot(impl, handle) ? 1 : 0;
+    pthread_mutex_lock(&impl->mutex);
+    int result = live_slot(impl, handle) ? 1 : 0;
+    pthread_mutex_unlock(&impl->mutex);
+    return result;
 }
 
 int vyx_gc_mark(VyxGC* gc, VyxGCHandle handle) {
     GCImpl* impl = (GCImpl*)gc;
     if (!impl) return 0;
+    pthread_mutex_lock(&impl->mutex);
     Slot* slot = live_slot(impl, handle);
-    if (!slot || marked_of(slot)) return 0;
-    set_marked(slot, 1);
-    return 1;
+    int result = 0;
+    if (slot && !marked_of(slot)) {
+        set_marked(slot, 1);
+        result = 1;
+    }
+    pthread_mutex_unlock(&impl->mutex);
+    return result;
 }
 
 void vyx_gc_collect(VyxGC* gc) {
     GCImpl* impl = (GCImpl*)gc;
     if (!impl) return;
-    if (impl->mode == VYX_GC_MODE_MANUAL) return;
-    if (impl->gc_disabled) return;
+    pthread_mutex_lock(&impl->mutex);
+    if (impl->mode == VYX_GC_MODE_MANUAL) {
+        pthread_mutex_unlock(&impl->mutex);
+        return;
+    }
+    if (impl->gc_disabled) {
+        pthread_mutex_unlock(&impl->mutex);
+        return;
+    }
+    /* Mark embedder/VM-supplied roots first, then the root table. */
+    if (impl->mark_roots_fn) {
+        impl->mark_roots_fn(gc, impl->mark_roots_user_data);
+    }
     for (size_t i = 0; i < impl->root_count; ++i) {
         vyx_gc_mark(gc, impl->roots[i]);
     }
@@ -399,27 +455,36 @@ void vyx_gc_collect(VyxGC* gc) {
         clear_slot(impl, slot);
         push_free_slot(impl, i);
     }
+    pthread_mutex_unlock(&impl->mutex);
 }
 
 int vyx_gc_unlock(VyxGC* gc) {
     GCImpl* impl = (GCImpl*)gc;
     if (!impl) return 0;
+    pthread_mutex_lock(&impl->mutex);
     int was_locked = !impl->gc_disabled;
     impl->gc_disabled = 1;
+    pthread_mutex_unlock(&impl->mutex);
     return was_locked;
 }
 
 int vyx_gc_lock(VyxGC* gc) {
     GCImpl* impl = (GCImpl*)gc;
     if (!impl) return 0;
+    pthread_mutex_lock(&impl->mutex);
     int was_unlocked = impl->gc_disabled;
     impl->gc_disabled = 0;
+    pthread_mutex_unlock(&impl->mutex);
     return was_unlocked;
 }
 
 int vyx_gc_is_unlocked(const VyxGC* gc) {
     const GCImpl* impl = (const GCImpl*)gc;
-    return impl ? impl->gc_disabled : 0;
+    if (!impl) return 0;
+    pthread_mutex_lock((pthread_mutex_t*)&impl->mutex);
+    int result = impl->gc_disabled;
+    pthread_mutex_unlock((pthread_mutex_t*)&impl->mutex);
+    return result;
 }
 
 static int raw_alloc_track(GCImpl* impl, void* ptr) {
@@ -447,105 +512,152 @@ static int raw_alloc_untrack(GCImpl* impl, void* ptr) {
 void* vyx_gc_alloc_raw(VyxGC* gc, size_t byte_size) {
     GCImpl* impl = (GCImpl*)gc;
     if (!impl) return NULL;
+    pthread_mutex_lock(&impl->mutex);
     void* payload = malloc(byte_size == 0 ? 1 : byte_size);
-    if (!payload) return NULL;
-    if (!raw_alloc_track(impl, payload)) {
-        free(payload);
-        return NULL;
+    void* result = NULL;
+    if (payload) {
+        if (!raw_alloc_track(impl, payload)) {
+            free(payload);
+        } else {
+            impl->reserved_bytes += byte_size;
+            result = payload;
+        }
     }
-    impl->reserved_bytes += byte_size;
-    return payload;
+    pthread_mutex_unlock(&impl->mutex);
+    return result;
 }
 
 void vyx_gc_free_raw(VyxGC* gc, void* ptr) {
     GCImpl* impl = (GCImpl*)gc;
     if (!impl || !ptr) return;
+    pthread_mutex_lock(&impl->mutex);
     if (raw_alloc_untrack(impl, ptr)) {
         free(ptr);
     }
+    pthread_mutex_unlock(&impl->mutex);
 }
 
 void vyx_gc_collect_force(VyxGC* gc) {
     GCImpl* impl = (GCImpl*)gc;
     if (!impl) return;
-    if (impl->mode == VYX_GC_MODE_MANUAL) return;
+    pthread_mutex_lock(&impl->mutex);
+    if (impl->mode == VYX_GC_MODE_MANUAL) {
+        pthread_mutex_unlock(&impl->mutex);
+        return;
+    }
     int was_disabled = impl->gc_disabled;
     impl->gc_disabled = 0;
+    pthread_mutex_unlock(&impl->mutex);
     vyx_gc_collect(gc);
+    pthread_mutex_lock(&impl->mutex);
     impl->gc_disabled = was_disabled;
+    pthread_mutex_unlock(&impl->mutex);
 }
 
 int vyx_gc_verify(const VyxGC* gc) {
     const GCImpl* impl = (const GCImpl*)gc;
     if (!impl) return 0;
+    pthread_mutex_lock((pthread_mutex_t*)&impl->mutex);
+    int result = 1;
     for (size_t i = 0; i < impl->root_count; ++i) {
         VyxGCHandle h = impl->roots[i];
         size_t idx = 0;
         uint32_t gen = 0;
-        if (!decode_handle(h, &idx, &gen)) return 0;
-        if (idx >= impl->slot_count) return 0;
+        if (!decode_handle(h, &idx, &gen)) { result = 0; break; }
+        if (idx >= impl->slot_count) { result = 0; break; }
         const Slot* slot = &impl->slots[idx];
-        if (type_of(slot) == VYX_GC_TYPE_NONE) return 0;
-        if (generation_of(slot) != gen) return 0;
+        if (type_of(slot) == VYX_GC_TYPE_NONE) { result = 0; break; }
+        if (generation_of(slot) != gen) { result = 0; break; }
     }
-    size_t head = impl->free_head;
-    size_t seen = 0;
-    while (head != 0) {
-        if (seen++ > impl->slot_count) return 0;
-        size_t idx = head - 1;
-        if (idx >= impl->slot_count) return 0;
-        head = impl->slots[idx].data.next_free;
+    if (result) {
+        size_t head = impl->free_head;
+        size_t seen = 0;
+        while (head != 0) {
+            if (seen++ > impl->slot_count) { result = 0; break; }
+            size_t idx = head - 1;
+            if (idx >= impl->slot_count) { result = 0; break; }
+            head = impl->slots[idx].data.next_free;
+        }
     }
-    return 1;
+    pthread_mutex_unlock((pthread_mutex_t*)&impl->mutex);
+    return result;
 }
 
 int vyx_gc_push_root(VyxGC* gc, VyxGCHandle handle) {
     GCImpl* impl = (GCImpl*)gc;
     if (!impl) return 0;
+    pthread_mutex_lock(&impl->mutex);
     if (impl->root_count == impl->root_capacity) {
         size_t capacity = impl->root_capacity ? impl->root_capacity * 2 : 64;
         VyxGCHandle* grown = (VyxGCHandle*)realloc(impl->roots, capacity * sizeof(VyxGCHandle));
-        if (!grown) return 0;
+        if (!grown) {
+            pthread_mutex_unlock(&impl->mutex);
+            return 0;
+        }
         impl->roots = grown;
         impl->root_capacity = capacity;
     }
     impl->roots[impl->root_count++] = handle;
+    pthread_mutex_unlock(&impl->mutex);
     return 1;
 }
 
 int vyx_gc_pop_root(VyxGC* gc, VyxGCHandle handle) {
     GCImpl* impl = (GCImpl*)gc;
     if (!impl) return 0;
+    pthread_mutex_lock(&impl->mutex);
     for (size_t i = 0; i < impl->root_count; ++i) {
         if (impl->roots[i] == handle) {
             impl->roots[i] = impl->roots[--impl->root_count];
+            pthread_mutex_unlock(&impl->mutex);
             return 1;
         }
     }
+    pthread_mutex_unlock(&impl->mutex);
     return 0;
 }
 
 size_t vyx_gc_allocated(const VyxGC* gc) {
     const GCImpl* impl = (const GCImpl*)gc;
-    return impl ? impl->allocated_bytes : 0;
+    if (!impl) return 0;
+    pthread_mutex_lock((pthread_mutex_t*)&impl->mutex);
+    size_t result = impl->allocated_bytes;
+    pthread_mutex_unlock((pthread_mutex_t*)&impl->mutex);
+    return result;
 }
 
 size_t vyx_gc_reserved(const VyxGC* gc) {
     const GCImpl* impl = (const GCImpl*)gc;
-    return impl ? impl->reserved_bytes : 0;
+    if (!impl) return 0;
+    pthread_mutex_lock((pthread_mutex_t*)&impl->mutex);
+    size_t result = impl->reserved_bytes;
+    pthread_mutex_unlock((pthread_mutex_t*)&impl->mutex);
+    return result;
 }
 
 size_t vyx_gc_count(const VyxGC* gc) {
     const GCImpl* impl = (const GCImpl*)gc;
-    return impl ? impl->live_count : 0;
+    if (!impl) return 0;
+    pthread_mutex_lock((pthread_mutex_t*)&impl->mutex);
+    size_t result = impl->live_count;
+    pthread_mutex_unlock((pthread_mutex_t*)&impl->mutex);
+    return result;
 }
 
 size_t vyx_gc_capacity(const VyxGC* gc) {
     const GCImpl* impl = (const GCImpl*)gc;
-    return impl ? impl->slot_count : 0;
+    if (!impl) return 0;
+    pthread_mutex_lock((pthread_mutex_t*)&impl->mutex);
+    size_t result = impl->slot_count;
+    pthread_mutex_unlock((pthread_mutex_t*)&impl->mutex);
+    return result;
 }
 
 VyxGCMode vyx_gc_mode(const VyxGC* gc) {
     const GCImpl* impl = (const GCImpl*)gc;
-    return impl ? impl->mode : VYX_GC_MODE_TRACING;
+    if (!impl) return VYX_GC_MODE_TRACING;
+    pthread_mutex_lock((pthread_mutex_t*)&impl->mutex);
+    VyxGCMode result = impl->mode;
+    pthread_mutex_unlock((pthread_mutex_t*)&impl->mutex);
+    return result;
 }

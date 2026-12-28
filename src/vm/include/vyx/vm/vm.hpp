@@ -115,6 +115,15 @@ public:
     /* Instructions executed since the last collection (diagnostics). */
     std::uint64_t instructionsSinceGc() const { return instructions_since_gc_; }
 
+    /* Module currently executing, used by the mark-roots GC callback so a
+     * manual vyx_gc_collect() from a native keeps every constant alive. */
+    const vyx::vm::BytecodeModule* currentModule() const { return current_module_; }
+
+    /* Perform the full transitive marking over all live frames and the current
+     * module's constants. Installed as the GC mark-roots callback so manual
+     * collections from natives do not collect still-live objects. */
+    void markGcRoots(VyxGC* gc);
+
 private:
     struct Handler {
         std::size_t frameDepth = 0;
@@ -124,6 +133,8 @@ private:
 
     VyxGC* gc_ = nullptr;
     VyxGCMode gcMode_ = VYX_GC_MODE_TRACING;
+    /* Bytecode module currently executing (for the GC mark-roots callback). */
+    const vyx::vm::BytecodeModule* current_module_ = nullptr;
     std::uint64_t instructions_since_gc_ = 0;
     std::uint64_t gc_threshold_ = 10000;
     std::vector<ir::GCHandle> mark_stack_;

@@ -136,6 +136,19 @@ int vyx_gc_is_valid(VyxGC* gc, VyxGCHandle handle);
  * own traversal stack cycle-safe. */
 int vyx_gc_mark(VyxGC* gc, VyxGCHandle handle);
 
+/* Callback supplied by the VM/embedder to mark additional GC roots
+ * (stacks, registers, upvalues, globals, ...) immediately before a
+ * collection sweeps. `user_data` is the value passed to
+ * vyx_gc_set_mark_roots. The collector holds its lock while the callback
+ * runs, so the callback must not call any GC function that acquires the
+ * lock (use vyx_gc_mark only). */
+typedef void (*VyxGCMarkRootFn)(VyxGC* gc, void* user_data);
+
+/* Register a mark-roots callback. The collector invokes it at the start of
+ * every vyx_gc_collect / vyx_gc_collect_force, before marking its own
+ * root table and before sweeping. Passing NULL clears the callback. */
+void vyx_gc_set_mark_roots(VyxGC* gc, VyxGCMarkRootFn fn, void* user_data);
+
 /* Run a mark-and-sweep collection. All roots must already be marked.
  * Unmarked objects are finalized, their payloads released, and their
  * handles invalidated. When GC is unlocked this is a no-op. In manual mode
