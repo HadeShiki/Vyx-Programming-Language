@@ -65,7 +65,7 @@ void CompileProfiler::note(const std::string& label, std::chrono::nanoseconds ns
 /* --- Incremental compilation: per-module lowered-IR cache. --- */
 
 constexpr char kCacheMagic[4] = { 'V', 'Y', 'X', 'C' };
-constexpr std::uint32_t kCacheVersion = 1;
+constexpr std::uint32_t kCacheVersion = 2;
 
 std::uint64_t fnv1a(std::string_view s) {
     std::uint64_t h = 1469598103934665603ull;
@@ -183,6 +183,21 @@ std::string serializeModuleToBytes(const ir::Module& module, std::uint64_t hash)
         std::uint32_t ncode = static_cast<std::uint32_t>(fn.code.size());
         os.write(reinterpret_cast<const char*>(&ncode), 4);
         for (const auto& inst : fn.code) writeInst(os, inst);
+    }
+    /* External C libraries (cache format v2). */
+    std::uint32_t nlib = static_cast<std::uint32_t>(module.externLibs.size());
+    os.write(reinterpret_cast<const char*>(&nlib), 4);
+    for (const auto& lib : module.externLibs) {
+        writeStr(os, lib.path);
+        std::uint32_t nfn = static_cast<std::uint32_t>(lib.functions.size());
+        os.write(reinterpret_cast<const char*>(&nfn), 4);
+        for (const auto& fn : lib.functions) {
+            writeStr(os, fn.name);
+            std::uint32_t np = static_cast<std::uint32_t>(fn.paramTypes.size());
+            os.write(reinterpret_cast<const char*>(&np), 4);
+            for (const auto& pt : fn.paramTypes) writeStr(os, pt);
+            writeStr(os, fn.returnType);
+        }
     }
     return os.str();
 }
@@ -374,6 +389,26 @@ bool loadModuleCache(const std::string& path, std::uint64_t hash,
             }
             if (!readVec(is, fn.code)) return false;
             out.functions.push_back(std::move(fn));
+        }
+        /* External C libraries (cache format v2). */
+        std::uint32_t nlib = 0;
+        if (!readExact(is, &nlib, 4) || nlib > 100000) return false;
+        for (std::uint32_t li = 0; li < nlib; ++li) {
+            ir::ExternLib lib;
+            if (!readStr(is, lib.path)) return false;
+            std::uint32_t nfn = 0;
+            if (!readExact(is, &nfn, 4) || nfn > 1000000) return false;
+            for (std::uint32_t fi = 0; fi < nfn; ++fi) {
+                ir::ExternLib::Fn fn;
+                if (!readStr(is, fn.name)) return false;
+                std::uint32_t np = 0;
+                if (!readExact(is, &np, 4) || np > 1000000) return false;
+                fn.paramTypes.resize(np);
+                for (auto& pt : fn.paramTypes) if (!readStr(is, pt)) return false;
+                if (!readStr(is, fn.returnType)) return false;
+                lib.functions.push_back(std::move(fn));
+            }
+            out.externLibs.push_back(std::move(lib));
         }
         return is.good();
     } catch (...) {

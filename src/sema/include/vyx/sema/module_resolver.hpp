@@ -147,6 +147,18 @@ private:
 
     std::vector<std::string> searchPaths_;
     std::vector<std::string> packageRoots_;
+
+    /* Extern-library helpers: collect AST extern libs into IR form, and the
+       set of extern fn names (so sema/lowering treat them as natives). */
+    static std::unordered_set<std::string> collectExternFnNames(
+        const std::vector<SourceModule>& units);
+    static void collectExternLibs(const ast::Module& ast,
+                                 std::vector<ir::ExternLib>& out);
+    static void collectExternLibs(const std::vector<SourceModule>& units,
+                                 std::vector<ir::ExternLib>& out);
+    static std::unordered_set<std::string> effectiveNatives(
+        const std::unordered_set<std::string>& registered,
+        const ast::Module& ast);
     /* Package name -> content hash (store key). */
     std::unordered_map<std::string, std::string> resolvedPackages_;
     /* Error from the most recent package dependency resolution, surfaced to

@@ -106,6 +106,18 @@ struct BytecodeModule {
     std::int32_t mainIndex = 0;
     VyxGCMode gcMode = VYX_GC_MODE_TRACING;  /* from ![gc(...)] attribute, default tracing */
     std::vector<std::string> sourceFiles;
+    /* External C libraries declared with `extern lib`, with per-function C
+       signatures so the VM can build marshalling thunks at run time. */
+    struct ExternLib {
+        std::string path;
+        struct Fn {
+            std::string name;
+            std::vector<std::string> paramTypes;
+            std::string returnType;
+        };
+        std::vector<Fn> functions;
+    };
+    std::vector<ExternLib> externLibs;
 };
 
 inline const LineEntry* findLineEntry(const Proto& proto, std::int32_t ip) {

@@ -1,5 +1,7 @@
 #include "vyx/vm/vm.hpp"
 
+#include "vyx/vm/ffi.hpp"
+#include "vyx/vm/vm.hpp"
 #include "os.h"
 #include "gfx.h"
 #include "vyx/embedding.h"
@@ -1223,6 +1225,82 @@ void Vm::registerNativeC(const std::string& name, VyxNativeFn fn, void* user_dat
     };
 }
 
+bool Vm::registerExternFn(const std::string& name, const std::vector<std::string>& paramTypes,
+                          const std::string& returnType, void* funcPtr, std::string& error) {
+    if (!funcPtr) {
+        error = "extern function '" + name + "' has null address";
+        return false;
+    }
+    int retIdx = ffi::resultIndex(returnType);
+    if (retIdx < 0) {
+        error = "extern function '" + name + "' has unsupported return type '" + returnType + "'";
+        return false;
+    }
+    std::vector<int> paramIdxs;
+    paramIdxs.reserve(paramTypes.size());
+    for (const auto& pt : paramTypes) {
+        int idx = ffi::paramIndex(pt);
+        if (idx < 0) {
+            error = "extern function '" + name + "' has unsupported parameter type '" + pt + "'";
+            return false;
+        }
+        paramIdxs.push_back(idx);
+    }
+    if (paramTypes.size() > 3) {
+        error = "extern function '" + name + "' has more than 3 parameters (unsupported in this build)";
+        return false;
+    }
+    auto thunk = ffi::makeThunkForSignature(retIdx, paramIdxs, funcPtr);
+    if (!thunk) {
+        error = "extern function '" + name + "' has an unsupported signature";
+        return false;
+    }
+    natives_[name] = thunk;
+    return true;
+}
+
+bool Vm::loadExternLibs(const std::vector<BytecodeModule::ExternLib>& libs, std::string& error) {
+    for (auto lib : libs) {
+        // Tolerate a path that still carries surrounding quotes.
+        if (lib.path.size() >= 2 && lib.path.front() == '"' && lib.path.back() == '"')
+            lib.path = lib.path.substr(1, lib.path.size() - 2);
+        void* mod = nullptr;
+#if defined(_WIN32)
+        mod = LoadLibraryA(lib.path.c_str());
+        if (!mod) {
+            error = "cannot load extern library '" + lib.path + "'";
+            return false;
+        }
+#else
+        mod = dlopen(lib.path.c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (!mod) {
+            error = "cannot load extern library '" + lib.path + "': " + std::string(dlerror());
+            return false;
+        }
+        dlerror();
+#endif
+        for (const auto& fn : lib.functions) {
+            void* sym = nullptr;
+#if defined(_WIN32)
+            sym = reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(mod), fn.name.c_str()));
+#else
+            sym = dlsym(mod, fn.name.c_str());
+#endif
+            if (!sym) {
+                error = "extern library '" + lib.path + "' missing symbol '" + fn.name + "'";
+                return false;
+            }
+            std::string ferr;
+            if (!registerExternFn(fn.name, fn.paramTypes, fn.returnType, sym, ferr)) {
+                error = ferr;
+                return false;
+            }
+        }
+        loadedModules_.push_back(mod);  // keep the library alive
+    }
+    return true;
+}
+
 bool Vm::loadNativeModule(const std::string& path, std::string& error) {
     void* mod = nullptr;
 #if defined(_WIN32)
@@ -1368,6 +1446,7 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
         error = "collector unavailable";
         return false;
     }
+    if (!loadExternLibs(module.externLibs, error)) return false;
 
     frames_.reserve(16);
     std::vector<Frame> reusableFrames;

@@ -381,3 +381,8 @@ out.txt
 *.o
 
 editor/jetbrains/.gradle/
+
+# Vyx build/package artifacts (package store, FFI test DLL)
+.vyx-store/
+*.vyx-store/
+tests/ffi/ffi_lib.dll

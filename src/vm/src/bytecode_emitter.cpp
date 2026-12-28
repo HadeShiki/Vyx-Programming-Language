@@ -224,6 +224,14 @@ vm::BytecodeModule emitBytecode(const ir::Module& module) {
     for (const ir::Function& fn : module.functions) {
         out.functions.push_back(emitFunction(fn, &out.sourceFiles));
     }
+    for (const ir::ExternLib& lib : module.externLibs) {
+        vm::BytecodeModule::ExternLib outLib;
+        outLib.path = lib.path;
+        for (const ir::ExternLib::Fn& fn : lib.functions) {
+            outLib.functions.push_back({fn.name, fn.paramTypes, fn.returnType});
+        }
+        out.externLibs.push_back(std::move(outLib));
+    }
     return out;
 }
 

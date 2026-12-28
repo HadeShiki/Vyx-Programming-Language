@@ -58,6 +58,7 @@ private:
     std::unique_ptr<ast::BaseExpr> parseCall();
     std::unique_ptr<ast::BaseExpr> parsePrimary();
     ast::FunctionDecl parseFunction();
+    ast::ExternLibDecl parseExternLib();
     std::string parseTypeName();
     std::optional<ast::Attribute> parseAttribute();
 

@@ -165,6 +165,50 @@ bool ModuleResolver::parseSourceFromText(const std::string& source, const std::s
     return true;
 }
 
+/* The set of names the compiler must treat as natives (so calls lower to
+   CallNative): registered C natives plus every extern-lib function. */
+std::unordered_set<std::string> ModuleResolver::effectiveNatives(
+    const std::unordered_set<std::string>& registered,
+    const ast::Module& ast) {
+    auto set = registered;
+    for (const auto& lib : ast.externLibs)
+        for (const auto& fn : lib.functions) set.insert(fn.name);
+    return set;
+}
+
+/* Collect extern fn names from every parsed unit into one set. */
+std::unordered_set<std::string> ModuleResolver::collectExternFnNames(
+    const std::vector<SourceModule>& units) {
+    std::unordered_set<std::string> names;
+    for (const auto& unit : units)
+        for (const auto& lib : unit.ast.externLibs)
+            for (const auto& fn : lib.functions) names.insert(fn.name);
+    return names;
+}
+
+/* Collect extern libs from every parsed unit into one IR list. */
+void ModuleResolver::collectExternLibs(const std::vector<SourceModule>& units,
+                                       std::vector<ir::ExternLib>& out) {
+    for (const auto& unit : units) collectExternLibs(unit.ast, out);
+}
+
+/* Collect extern libs from one AST module into the IR list. */
+void ModuleResolver::collectExternLibs(const ast::Module& ast,
+                                       std::vector<ir::ExternLib>& out) {
+    for (const auto& astLib : ast.externLibs) {
+        ir::ExternLib lib;
+        lib.path = astLib.path;
+        for (const auto& fn : astLib.functions) {
+            ir::ExternLib::Fn ifn;
+            ifn.name = fn.name;
+            for (const auto& p : fn.parameters) ifn.paramTypes.push_back(p.annotation.value_or(""));
+            ifn.returnType = fn.returnAnnotation;
+            lib.functions.push_back(std::move(ifn));
+        }
+        out.push_back(std::move(lib));
+    }
+}
+
 bool ModuleResolver::compileSource(const std::string& source, const std::string& filename,
                                    vm::BytecodeModule& out, std::string& error) {
     SourceModule unit;
@@ -175,15 +219,15 @@ bool ModuleResolver::compileSource(const std::string& source, const std::string&
 
     DiagnosticEngine diagnostics(&unit.source);
     SemanticAnalyzer analyzer(diagnostics);
-    for (const std::string& name : nativeFunctions_) {
-        analyzer.registerExternalFunction(name, 0);
-    }
+    const auto natives = effectiveNatives(nativeFunctions_, unit.ast);
+    for (const std::string& name : natives) analyzer.registerExternalFunction(name, 0);
     if (!analyzer.analyze(unit.ast)) {
         error = diagnostics.render();
         return false;
     }
 
-    ir::Module irModule = lowerToIr(unit.ast, nativeFunctions_, nullptr, unit.path);
+    ir::Module irModule = lowerToIr(unit.ast, natives, nullptr, unit.path);
+    collectExternLibs(unit.ast, irModule.externLibs);
 
     /* Build a name→index map for this module so calls between its own
        functions can be retargeted. */
@@ -257,13 +301,15 @@ bool ModuleResolver::compileModule(const std::string& sourcePath,
     DiagnosticEngine diagnostics(&unit.source);
     SemanticAnalyzer analyzer(diagnostics);
     for (const auto& kv : externalFunctions) analyzer.registerExternalFunction(kv.first, kv.second);
-    for (const std::string& name : nativeFunctions_) analyzer.registerExternalFunction(name, 0);
+    const auto natives = effectiveNatives(nativeFunctions_, unit.ast);
+    for (const std::string& name : natives) analyzer.registerExternalFunction(name, 0);
     if (!analyzer.analyze(unit.ast)) {
         error = diagnostics.render();
         return false;
     }
 
-    ir::Module irModule = lowerToIr(unit.ast, nativeFunctions_, nullptr, unit.path);
+    ir::Module irModule = lowerToIr(unit.ast, natives, nullptr, unit.path);
+    collectExternLibs(unit.ast, irModule.externLibs);
 
     /* Build a name→index map for this module so calls between its own
        functions can be retargeted. */
@@ -413,6 +459,8 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
         for (const auto& fn : unit.ast.functions) declared.insert(fn.name);
     }
     for (const std::string& name : nativeFunctions_) declared.insert(name);
+    /* Extern-lib functions are callable and must resolve in sema. */
+    for (const std::string& name : collectExternFnNames(modules)) declared.insert(name);
 
     /* Merged-program fast path: if the combined source hash matches a cached
        optimized IR, skip parsing/sema/lowering/merge/optimize entirely. */
@@ -473,7 +521,7 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
         prep_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(
                        std::chrono::steady_clock::now() - prepStart).count();
 
-        const auto semaStart = std::chrono::steady_clock::now();
+const auto semaStart = std::chrono::steady_clock::now();
         if (!analyzer.analyze(unit.ast)) {
             error = diagnostics.render();
             return false;
@@ -481,9 +529,11 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
         sema_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(
                        std::chrono::steady_clock::now() - semaStart).count();
         const auto lowerStart = std::chrono::steady_clock::now();
-        ir::Module loweredModule = lowerToIr(unit.ast, nativeFunctions_, nullptr, unit.path);
+        const auto natives = effectiveNatives(nativeFunctions_, unit.ast);
+        ir::Module loweredModule = lowerToIr(unit.ast, natives, nullptr, unit.path);
+        collectExternLibs(unit.ast, loweredModule.externLibs);
         lower_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(
-                        std::chrono::steady_clock::now() - lowerStart).count();
+                       std::chrono::steady_clock::now() - lowerStart).count();
         const auto saveStart = std::chrono::steady_clock::now();
         cacheWriter.submit(moduleCache, serializeModuleToBytes(loweredModule, hash));
         save_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -521,6 +571,10 @@ bool ModuleResolver::loadIrProgram(const std::string& mainPath, ir::Module& out,
         return false;
     }
     out.mainIndex = mainEntry->second;
+
+    /* Carry extern C libraries from every source unit into the merged module. */
+    collectExternLibs(modules, out.externLibs);
+
     g_profile.mark("merge modules");
 
     if (!retargetCalls(out, indexByName, error)) return false;

@@ -90,7 +90,10 @@ ast::Module Parser::parseModule() {
 
     while (!check(TokenKind::End)) {
         depthFailure_ = false;
-        if (check(TokenKind::Fn)) {
+        if (check(TokenKind::Extern)) {
+            auto lib = parseExternLib();
+            module.externLibs.push_back(std::move(lib));
+        } else if (check(TokenKind::Fn)) {
             /* Function-level attributes #[attr] ... stacked before fn. */
             std::vector<ast::Attribute> fnAttrs;
             while (check(TokenKind::Bang)) {
@@ -167,6 +170,63 @@ ast::FunctionDecl Parser::parseFunction() {
     }
     fn.body = parseBlock();
     return fn;
+}
+
+/* extern lib "path" { fn name(params) -> ret; ... }
+   Binds a shared library and declares the C functions it exports. Each fn
+   name is the C symbol; the Vyx signature drives argument/result
+   marshalling at the call. */
+ast::ExternLibDecl Parser::parseExternLib() {
+    ast::ExternLibDecl lib;
+    lib.location = peek().location;
+    matchOrError(TokenKind::Extern, "expected 'extern'");
+    if (!match(TokenKind::Lib)) {
+        diagnostics_.error(peek().location, "expected 'lib' after 'extern'");
+        return lib;
+    }
+    Token pathToken = matchOrError(TokenKind::StringLiteral, "expected a library path string");
+    std::string path = std::string(pathToken.lexeme);
+    // Strip surrounding quotes if the lexer keeps them in the lexeme.
+    if (path.size() >= 2 && path.front() == '"' && path.back() == '"') path = path.substr(1, path.size() - 2);
+    lib.path = path;
+    lib.location = pathToken.location;
+    matchOrError(TokenKind::LBrace, "expected '{' before the function list");
+    while (!check(TokenKind::RBrace) && !check(TokenKind::End)) {
+        depthFailure_ = false;
+        if (check(TokenKind::Fn)) {
+            ast::ExternFnDecl fn;
+            fn.location = peek().location;
+            matchOrError(TokenKind::Fn, "expected 'fn'");
+            Token name = matchOrError(TokenKind::Identifier, "expected an extern function name");
+            fn.name = std::string(name.lexeme);
+            fn.location = name.location;
+            matchOrError(TokenKind::LParen, "expected '(' after extern function name");
+            if (!check(TokenKind::RParen)) {
+                while (true) {
+                    Token paramName = matchOrError(TokenKind::Identifier, "expected a parameter name");
+                    ast::Parameter parameter;
+                    parameter.name = std::string(paramName.lexeme);
+                    parameter.location = paramName.location;
+                    if (match(TokenKind::Colon)) parameter.annotation = parseTypeName();
+                    fn.parameters.push_back(std::move(parameter));
+                    if (!match(TokenKind::Comma)) break;
+                }
+            }
+            matchOrError(TokenKind::RParen, "expected ')' after extern parameters");
+            /* Return type: accept both the language's `:` and a `->` arrow. */
+            if (match(TokenKind::Colon) || (match(TokenKind::Minus) && match(TokenKind::Gt))) {
+                fn.returnAnnotation = parseTypeName();
+            }
+            lib.functions.push_back(std::move(fn));
+            if (!match(TokenKind::Semi)) synchronize();
+        } else {
+            diagnostics_.error(peek().location, "expected 'fn' in extern lib block");
+            synchronize();
+        }
+        if (hadError_) break;
+    }
+    matchOrError(TokenKind::RBrace, "expected '}' to close extern lib");
+    return lib;
 }
 
 std::unique_ptr<ast::BlockStmt> Parser::parseBlock() {

@@ -254,7 +254,12 @@ void runSelfhostParityTests() {
     const std::vector<std::filesystem::path> files = collectPrograms(root);
     testutil::check(!files.empty(), "selfhost parity: program files found");
 
-    const std::map<std::string, std::string> knownGaps = {};
+    // Files the selfhost compiler (vyxc.vyx) cannot yet compile, with the
+    // category they currently produce. `extern lib` FFI is not yet supported
+    // by the selfhost compiler, so the FFI demo is a known compile-missing gap.
+    const std::map<std::string, std::string> knownGaps = {
+        {"tests/ffi/ffi_test.vyx", "compile-missing"},
+    };
 
     std::size_t matches = 0;
     std::size_t gaps = 0;

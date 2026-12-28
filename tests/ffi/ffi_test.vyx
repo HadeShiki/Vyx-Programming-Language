@@ -1,0 +1,30 @@
+// Language-level FFI test: call C functions via `extern lib`.
+extern lib "./tests/ffi/ffi_lib.dll" {
+    fn ffi_add(a: i64, b: i64) : i64;
+    fn f64_mul(a: f64, b: f64) : f64;
+    fn ffi_is_even(n: i64) : bool;
+    fn ffi_greet(name: string) : string;
+    fn ffi_sum3(a: i64, b: i64, c: i64) : i64;
+    fn ffi_noop() : void;
+}
+
+fn main() {
+    let s = ffi_add(20, 22);
+    if (s != 42) { exit(1); }
+
+    let p = f64_mul(1.5, 2.0);
+    if (p != 3.0) { exit(1); }
+
+    if (!ffi_is_even(42)) { exit(1); }
+    if (ffi_is_even(43)) { exit(1); }
+
+    let t = ffi_sum3(1, 2, 3);
+    if (t != 6) { exit(1); }
+
+    let g = ffi_greet("Vyx");
+    if (g != "hello, Vyx") { exit(1); }
+
+    ffi_noop();
+
+    print("ffi ok");
+}

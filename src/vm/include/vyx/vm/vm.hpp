@@ -124,6 +124,17 @@ public:
      * collections from natives do not collect still-live objects. */
     void markGcRoots(VyxGC* gc);
 
+/* Register a C function (resolved symbol) as a native with the given Vyx
+     signature, building a marshalling thunk. Returns false if the signature
+     is unsupported or the function pointer is null. */
+    bool registerExternFn(const std::string& name, const std::vector<std::string>& paramTypes,
+                          const std::string& returnType, void* funcPtr, std::string& error);
+
+    /* Load every extern library in the module, resolving its symbols and
+       registering thunks. Call before executing. Returns false on the first
+       load/resolve error. */
+    bool loadExternLibs(const std::vector<BytecodeModule::ExternLib>& libs, std::string& error);
+
 private:
     struct Handler {
         std::size_t frameDepth = 0;

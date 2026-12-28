@@ -261,6 +261,55 @@ void testGcManualCollectKeepsLive() {
     check(true, "gc manual collect: live arrays survived repeated native gc_collect/collectForce");
 }
 
+/* Regression: language-level FFI. Compile a program that `extern lib` a real
+   shared library and call its functions through the full resolver+VM path
+   (which loads the library and registers marshalling thunks). */
+void testLanguageFFI() {
+    // Absolute path to the test DLL so it resolves regardless of CWD.
+#ifndef VYX_SOURCE_DIR
+#define VYX_SOURCE_DIR "."
+#endif
+    std::filesystem::path dll = std::filesystem::path(VYX_SOURCE_DIR) / "tests/ffi/ffi_lib.dll";
+    if (!std::filesystem::exists(dll)) {
+        check(false, "ffi: test DLL missing at " + dll.string());
+        return;
+    }
+    const std::string source =
+        "extern lib \"" + dll.string() + "\" {\n"
+        "    fn ffi_add(a: i64, b: i64) -> i64;\n"
+        "    fn f64_mul(a: f64, b: f64) -> f64;\n"
+        "    fn ffi_is_even(n: i64) -> bool;\n"
+        "    fn ffi_sum3(a: i64, b: i64, c: i64) -> i64;\n"
+        "    fn ffi_greet(name: string) -> string;\n"
+        "    fn ffi_noop() -> void;\n"
+        "}\n"
+        "fn main() {\n"
+        "    if (ffi_add(20, 22) != 42) { exit(1); }\n"
+        "    if (f64_mul(1.5, 2.0) != 3.0) { exit(1); }\n"
+        "    if (!ffi_is_even(42)) { exit(1); }\n"
+        "    if (ffi_is_even(43)) { exit(1); }\n"
+        "    if (ffi_sum3(1, 2, 3) != 6) { exit(1); }\n"
+        "    if (ffi_greet(\"Vyx\") != \"hello, Vyx\") { exit(1); }\n"
+        "    ffi_noop();\n"
+        "    print(\"ffi ok\");\n"
+        "}\n";
+
+    ModuleResolver resolver({"./stdlib"});
+    vm::BytecodeModule module;
+    std::string error;
+    if (!resolver.compileSource(source, "ffi_test.vyx", module, error)) {
+        check(false, "ffi: compileSource failed: " + error);
+        return;
+    }
+    vm::Vm vm;
+    std::string runError;
+    if (!vm.run(module, runError)) {
+        check(false, "ffi: vm.run failed: " + runError);
+        return;
+    }
+    check(true, "ffi: extern lib calls returned correct values");
+}
+
 void runMemoryStressTests() {
     const std::filesystem::path dir = findStressDir();
     std::vector<std::filesystem::path> files;
@@ -275,6 +324,7 @@ void runMemoryStressTests() {
     testLargePayloadStress();
     testGcUnlockRegression();
     testGcManualCollectKeepsLive();
+    testLanguageFFI();
 
     std::cout << "memory stress: " << files.size() << " programs ok\n";
 }

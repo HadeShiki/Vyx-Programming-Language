@@ -261,7 +261,27 @@ struct Module {
     std::vector<Attribute> attributes;  /* top-of-file ![...] directives only */
     std::vector<FunctionDecl> functions;
     std::vector<std::unique_ptr<BaseStmt>> statements;
+    /* External C libraries declared with `extern lib "path" { fn ...; }`. */
+    std::vector<struct ExternLibDecl> externLibs;
     int maxSlots = 0;
+};
+
+/* One function exported by an external C library, with the Vyx signature
+   that determines how arguments and the result are marshalled at the call. */
+struct ExternFnDecl {
+    std::string name;
+    SourceLocation location;
+    std::vector<Parameter> parameters;
+    std::string returnAnnotation;
+};
+
+/* An external C library and the functions it exports. `path` is the shared
+   library the VM loads at run time; each fn is bound to a C symbol of the
+   same name. */
+struct ExternLibDecl {
+    SourceLocation location;
+    std::string path;
+    std::vector<ExternFnDecl> functions;
 };
 
 }

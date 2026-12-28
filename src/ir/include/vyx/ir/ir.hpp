@@ -214,6 +214,20 @@ struct Function {
 struct Module {
     std::vector<Function> functions;
     int mainIndex = 0;
+    /* External C libraries declared with `extern lib` in any module. */
+    std::vector<struct ExternLib> externLibs;
+};
+
+/* One external C library, with the signatures of the functions it exports so
+   the VM can build argument/result marshalling thunks at run time. */
+struct ExternLib {
+    std::string path;
+    struct Fn {
+        std::string name;
+        std::vector<std::string> paramTypes;
+        std::string returnType;
+    };
+    std::vector<Fn> functions;
 };
 
 const char* opcodeName(Opcode opcode);

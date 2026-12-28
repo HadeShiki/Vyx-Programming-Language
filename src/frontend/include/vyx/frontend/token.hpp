@@ -24,6 +24,8 @@ enum class TokenKind {
     Nil,
     Struct,
     While,
+    Extern,
+    Lib,
     For,
     Break,
     Continue,

@@ -204,6 +204,16 @@ if(VYX_BUILD_TESTS)
         VYX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME vyx-tests COMMAND vyx-tests)
     set_tests_properties(vyx-tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    # Build the language-level FFI test library so the FFI test can dlopen it.
+    add_custom_command(
+        OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/tests/ffi/ffi_lib.dll
+        COMMAND ${CMAKE_C_COMPILER} -shared -O2
+                -o ${CMAKE_CURRENT_SOURCE_DIR}/tests/ffi/ffi_lib.dll
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/ffi/ffi_lib.c
+        VERBATIM)
+    add_custom_target(ffi_lib_dll ALL
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/ffi/ffi_lib.dll)
+    add_dependencies(vyx-tests ffi_lib_dll)
     add_test(NAME hello-vm COMMAND vyx run ${CMAKE_CURRENT_SOURCE_DIR}/examples/hello.vyx)
     set_tests_properties(hello-vm PROPERTIES PASS_REGULAR_EXPRESSION "42")
 endif()
