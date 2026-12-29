@@ -1,0 +1,17 @@
+fn worker(ch: channel, id: i32): void {
+    chanSend(ch, id * 10);
+}
+fn main(): void {
+    let ch = chan(3);
+    spawn worker(ch, 1);
+    spawn worker(ch, 2);
+    spawn worker(ch, 3);
+    let sum = 0;
+    let i = 0;
+    while (i < 3) {
+        sum += chanRecv(ch);
+        i += 1;
+    }
+    if (sum != 60) { exit(1); }
+    print("multi spawn ok");
+}

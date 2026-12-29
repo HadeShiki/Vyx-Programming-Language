@@ -1,0 +1,10 @@
+fn main(): void {
+    let ch = chan(2);
+    chanSend(ch, 1);
+    chanSend(ch, 2);
+    let v1 = chanRecv(ch);
+    let v2 = chanRecv(ch);
+    if (v1 != 1) { exit(1); }
+    if (v2 != 2) { exit(1); }
+    print("buffered chan ok");
+}

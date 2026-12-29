@@ -1297,6 +1297,7 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
             call->callee == "chanRecv" || call->callee == "chanClose") {
             const std::size_t expected = call->callee == "chan" ? 1
                                      : call->callee == "chanRecv" ? 1
+                                     : call->callee == "chanClose" ? 1
                                      : 2;
             if (call->arguments.size() != expected) {
                 diagnostics_.error(call->location,

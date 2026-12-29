@@ -1,0 +1,10 @@
+fn worker(): void {
+    yield;
+    print("worker done");
+}
+fn main(): void {
+    spawn worker();
+    print("main start");
+    yield;
+    print("main done");
+}

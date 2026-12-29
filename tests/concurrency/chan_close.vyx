@@ -1,0 +1,10 @@
+fn main(): void {
+    let ch = chan(1);
+    chanSend(ch, 99);
+    chanClose(ch);
+    let v = chanRecv(ch);
+    if (v != 99) { exit(1); }
+    let v2 = chanRecv(ch);
+    if (v2 != nil) { exit(1); }
+    print("close chan ok");
+}

@@ -1,0 +1,7 @@
+fn worker(): void {
+    print("worker");
+}
+fn main(): void {
+    spawn worker();
+    print("main");
+}

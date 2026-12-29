@@ -1,0 +1,10 @@
+fn producer(ch: channel): void {
+    chanSend(ch, 42);
+}
+fn main(): void {
+    let ch = chan(0);
+    spawn producer(ch);
+    let v = chanRecv(ch);
+    if (v != 42) { exit(1); }
+    print("rendezvous ok");
+}

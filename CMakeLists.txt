@@ -195,6 +195,7 @@ if(VYX_BUILD_TESTS)
     tests/conformance_test.cpp
     tests/native_parity_test.cpp
     tests/integration_test.cpp
+    tests/concurrency_test.cpp
     tests/selfhost_test.cpp
     tests/selfhost_parity_test.cpp
     tests/memory_stress_test.cpp)
