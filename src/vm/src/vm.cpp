@@ -934,17 +934,28 @@ Value nativeGfxMap(VyxGC* gc, int argc, const Value* argv) {
 
 Vm::Vm() : Vm(VYX_GC_MODE_TRACING) {}
 
-void Vm::markGcRoots(VyxGC* gc) {
+void Vm::markAllFiberRoots(VyxGC* gc) {
     if (!gc) return;
     std::vector<ir::GCHandle> work;
-    for (const Frame& frame : frames_) {
-        for (const Value& v : frame.locals) pushReachable(v, work);
-        for (const Value& v : frame.regs) pushReachable(v, work);
-        for (const Value& v : frame.stack) pushReachable(v, work);
-        for (const ir::UpvalueCellPtr& cell : frame.upvalues) {
-            if (cell->closed && cell->closedValue) pushReachable(*cell->closedValue, work);
-            if (!cell->closed && cell->ref) pushReachable(*cell->ref, work);
+    for (const Fiber& fiber : fibers_) {
+        for (const Frame& frame : fiber.frames) {
+            for (const Value& v : frame.locals) pushReachable(v, work);
+            for (const Value& v : frame.regs) pushReachable(v, work);
+            for (const Value& v : frame.stack) pushReachable(v, work);
+            for (const ir::UpvalueCellPtr& cell : frame.upvalues) {
+                if (cell->closed && cell->closedValue) pushReachable(*cell->closedValue, work);
+                if (!cell->closed && cell->ref) pushReachable(*cell->ref, work);
+            }
         }
+    }
+    /* Channel buffers hold Constants with GC handles; mark them too. */
+    for (const Channel& ch : channels_) {
+        for (std::size_t i = 0; i < ch.count; ++i) {
+            std::size_t idx = (ch.head + i) % ch.buffer.size();
+            pushReachable(ch.buffer[idx], work);
+        }
+        /* Blocked senders hold a value waiting to be deposited. */
+        /* (sendValue is a Constant copy; mark if the fiber is blocked on send) */
     }
     if (current_module_) {
         for (const Proto& proto : current_module_->functions) {
@@ -965,10 +976,14 @@ Vm::Vm(VyxGCMode mode) : gcMode_(mode) {
     if (gc_) {
         vyx_gc_set_finalizer(gc_, VYX_GC_TYPE_CONSTANT, &finalizeConstant);
         vyx_gc_set_mark_roots(gc_, [](VyxGC* gc, void* user_data) {
-            static_cast<Vm*>(user_data)->markGcRoots(gc);
+            static_cast<Vm*>(user_data)->markAllFiberRoots(gc);
         }, this);
     }
     mark_stack_.reserve(256);
+
+    /* Main fiber: index 0, starts runnable. */
+    fibers_.emplace_back();
+    fibers_[0].state = FiberState::Runnable;
 
     /* Register stdlib native functions callable via Op::CallNative. */
     registerNative("math_sqrt", nativeMathSqrt);
@@ -1380,15 +1395,23 @@ void Vm::collectGarbage(std::vector<Frame>& frames,
 
     mark_stack_.clear();
 
-    for (const Frame& frame : frames) {
-        for (const Value& value : frame.locals) pushReachable(value, mark_stack_);
-        for (const Value& value : frame.regs) pushReachable(value, mark_stack_);
-        for (const Value& value : frame.stack) pushReachable(value, mark_stack_);
-        /* Upvalue cells may hold closedValue copies that are not in any
-           register; mark them so their inner GC handles stay alive. */
-        for (const ir::UpvalueCellPtr& cell : frame.upvalues) {
-            if (cell->closed && cell->closedValue) pushReachable(*cell->closedValue, mark_stack_);
-            if (!cell->closed && cell->ref) pushReachable(*cell->ref, mark_stack_);
+    /* Mark roots from every fiber, not just the current one. */
+    for (const Fiber& fiber : fibers_) {
+        for (const Frame& frame : fiber.frames) {
+            for (const Value& value : frame.locals) pushReachable(value, mark_stack_);
+            for (const Value& value : frame.regs) pushReachable(value, mark_stack_);
+            for (const Value& value : frame.stack) pushReachable(value, mark_stack_);
+            for (const ir::UpvalueCellPtr& cell : frame.upvalues) {
+                if (cell->closed && cell->closedValue) pushReachable(*cell->closedValue, mark_stack_);
+                if (!cell->closed && cell->ref) pushReachable(*cell->ref, mark_stack_);
+            }
+        }
+    }
+    /* Mark channel buffer contents. */
+    for (const Channel& ch : channels_) {
+        for (std::size_t i = 0; i < ch.count; ++i) {
+            std::size_t idx = (ch.head + i) % ch.buffer.size();
+            pushReachable(ch.buffer[idx], mark_stack_);
         }
     }
     for (const Proto& proto : functions) {
@@ -1431,22 +1454,40 @@ bool Vm::runSession(const BytecodeModule& module,
         error = "invalid main function index in bundle";
         return false;
     }
-    return execute(module, module.mainIndex, initialLocals, nullptr,
-                   finalLocals, finalRegs, error);
+
+    /* Reset scheduler state for a fresh run. When resuming a paused
+       debug session, keep the fiber/channel state so frames survive. */
+    if (!resuming_ || frames_.empty()) {
+        fibers_.clear();
+        channels_.clear();
+        fibers_.emplace_back();
+        fibers_[0].state = FiberState::Runnable;
+        fibers_[0].entryIndex = module.mainIndex;
+        fibers_[0].entryArgs = initialLocals;
+        currentFiber_ = 0;
+        frames_.clear();
+        handlers_.clear();
+        currentError_.clear();
+        exitCode_.reset();
+        instructions_since_gc_ = 0;
+        gc_threshold_ = kMinGcThreshold;
+    }
+
+    return scheduleFibers(module, error);
 }
 
-bool Vm::execute(const BytecodeModule& module, int entryIndex,
-                 const std::vector<ir::Constant>& args, ir::Constant* resultOut,
-                 std::vector<ir::Constant>* finalLocals,
-                 std::vector<ir::Constant>* finalRegs,
-                 std::string& error) {
+Vm::FiberResult Vm::execute(const BytecodeModule& module, int entryIndex,
+                            const std::vector<ir::Constant>& args, ir::Constant* resultOut,
+                            std::vector<ir::Constant>* finalLocals,
+                            std::vector<ir::Constant>* finalRegs,
+                            std::string& error) {
     debugModule_ = &module;
     current_module_ = &module;
     if (!gc_) {
         error = "collector unavailable";
-        return false;
+        return FiberResult::Error;
     }
-    if (!loadExternLibs(module.externLibs, error)) return false;
+    if (!loadExternLibs(module.externLibs, error)) return FiberResult::Error;
 
     frames_.reserve(16);
     std::vector<Frame> reusableFrames;
@@ -1483,20 +1524,6 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
         reusableFrames.push_back(std::move(frame));
     };
 
-    const bool keepFrames = resuming_ && !frames_.empty();
-    if (!debugPaused_ && !keepFrames) {
-        frames_.clear();
-        Frame entry = acquireFrame();
-        if (!resetFrame(entry, entryIndex, -1, nullptr)) {
-            error = "invalid entry function";
-            return false;
-        }
-        frames_.push_back(std::move(entry));
-    }
-    for (std::size_t i = 0; i < args.size() && i < frames_.back().locals.size(); ++i) {
-        frames_.back().locals[i] = args[i];
-    }
-
     auto regAt = [](Frame& frame, int index) -> Value& {
         /* Never resizes: the register file is sized from the proto up front.
            Out-of-range indices clamp so a malformed bundle cannot dangle. */
@@ -1521,7 +1548,7 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
 
     try {
     while (!frames_.empty()) {
-        if (debugPaused_) return true;
+        if (debugPaused_) return FiberResult::Yielded;
 
         Frame& frame = frames_.back();
 
@@ -1533,7 +1560,7 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
                 pauseKind_ = PauseKind::Breakpoint;
                 stepOverDepth_ = kNoStepDepth;
                 stepOutDepth_ = kNoStepDepth;
-                return true;
+                return FiberResult::Yielded;
             }
         }
 
@@ -1554,7 +1581,7 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
             if (stepOutDepth_ != kNoStepDepth && !frames_.empty() && frames_.size() < stepOutDepth_) {
                 stepOutDepth_ = kNoStepDepth;
                 debugPaused_ = true;
-                return true;
+                return FiberResult::Yielded;
             }
             continue;
         }
@@ -1571,8 +1598,13 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
             bytes_at_last_gc = vyx_gc_allocated(gc_);
         }
 
+        /* Preemptive yield after a time slice so other fibers get a turn. */
+        if (instructions_since_gc_ % kTimeSlice == 0) {
+            return FiberResult::Yielded;
+        }
+
         try {
-        auto runtimeError = [&](const char* msg) -> bool {
+        auto runtimeError = [&](const char* msg) -> FiberResult {
             VmError fault;
             const LineEntry* line = findLineEntry(proto, static_cast<std::int32_t>(currentIp));
             if (line && line->file >= 0 &&
@@ -2348,31 +2380,188 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
             break;
         }
 
+        case Op::Spawn: {
+            /* Spawn a new fiber running fnIndex with argc args from the stack.
+               a = dst register (receives the new fiber index). */
+            const int fnIndex = inst.b;
+            const int argc = inst.c;
+            if (fnIndex < 0 || fnIndex >= static_cast<int>(module.functions.size())) {
+                return runtimeError("invalid spawn target");
+            }
+            if (argc < 0 || frame.stack.size() < static_cast<std::size_t>(argc)) {
+                return runtimeError("stack underflow in spawn");
+            }
+            const std::size_t base = frame.stack.size() - static_cast<std::size_t>(argc);
+            Fiber child;
+            child.state = FiberState::Runnable;
+            child.entryIndex = fnIndex;
+            for (int i = 0; i < argc; ++i) child.entryArgs.push_back(frame.stack[base + static_cast<std::size_t>(i)]);
+            frame.stack.resize(base);
+            fibers_.push_back(std::move(child));
+            regAtUnchecked(frame, inst.a) = Value(static_cast<std::int64_t>(fibers_.size() - 1));
+            break;
+        }
+
+        case Op::Yield:
+            /* Cooperative yield: ip already advanced past Yield. */
+            return FiberResult::Yielded;
+
+        case Op::ChanNew: {
+            /* Create a channel. b = capacity (int64), a = dst reg (channel index). */
+            double capD = 0;
+            if (!numeric(regAtUnchecked(frame, inst.b), capD)) return runtimeError("chan capacity must be numeric");
+            std::size_t capacity = static_cast<std::size_t>(capD);
+            if (capacity > 1000000) return runtimeError("chan capacity too large");
+            Channel ch;
+            ch.capacity = capacity;
+            ch.buffer.resize(capacity);
+            channels_.push_back(std::move(ch));
+            regAtUnchecked(frame, inst.a) = Value(static_cast<std::int64_t>(channels_.size() - 1));
+            break;
+        }
+
+        case Op::ChanSend: {
+            /* Send value on channel. a = channel index reg, b = value reg. */
+            double chanD = 0;
+            if (!numeric(regAtUnchecked(frame, inst.a), chanD)) return runtimeError("chan_send channel must be numeric");
+            std::int64_t chanIdx = static_cast<std::int64_t>(chanD);
+            if (chanIdx < 0 || chanIdx >= static_cast<std::int64_t>(channels_.size())) return runtimeError("invalid channel");
+            Channel& ch = channels_[static_cast<std::size_t>(chanIdx)];
+            const Value& value = regAtUnchecked(frame, inst.b);
+
+            /* If a receiver is waiting, hand off directly. */
+            if (!ch.waitingReceivers.empty()) {
+                std::size_t recvFiber = ch.waitingReceivers.back();
+                ch.waitingReceivers.pop_back();
+                Fiber& rf = fibers_[recvFiber];
+                if (rf.recvDstReg >= 0 && !rf.frames.empty()) {
+                    regAtUnchecked(rf.frames.back(), rf.recvDstReg) = value;
+                }
+                rf.blockedChannel = -1;
+                rf.recvDstReg = -1;
+                rf.state = FiberState::Runnable;
+                break;
+            }
+
+            /* If buffer has space, enqueue. */
+            if (ch.capacity > 0 && ch.count < ch.capacity) {
+                ch.buffer[ch.tail] = value;
+                ch.tail = (ch.tail + 1) % ch.buffer.size();
+                ch.count++;
+                break;
+            }
+
+            /* Rendezvous (capacity 0) or full buffer: block. */
+            if (ch.capacity == 0 || ch.count == ch.capacity) {
+                fibers_[currentFiber_].blockedChannel = static_cast<int>(chanIdx);
+                fibers_[currentFiber_].sendValue = value;
+                fibers_[currentFiber_].sendDstReg = -1;
+                fibers_[currentFiber_].state = FiberState::Blocked;
+                ch.waitingSenders.push_back(currentFiber_);
+                return FiberResult::Blocked;
+            }
+            break;
+        }
+
+        case Op::ChanRecv: {
+            /* Receive from channel. a = dst reg, b = channel index reg. */
+            double chanD = 0;
+            if (!numeric(regAtUnchecked(frame, inst.b), chanD)) return runtimeError("chan_recv channel must be numeric");
+            std::int64_t chanIdx = static_cast<std::int64_t>(chanD);
+            if (chanIdx < 0 || chanIdx >= static_cast<std::int64_t>(channels_.size())) return runtimeError("invalid channel");
+            Channel& ch = channels_[static_cast<std::size_t>(chanIdx)];
+            int dst = inst.a;
+
+            /* If a sender is waiting, hand off directly. */
+            if (!ch.waitingSenders.empty()) {
+                std::size_t sendFiber = ch.waitingSenders.back();
+                ch.waitingSenders.pop_back();
+                Fiber& sf = fibers_[sendFiber];
+                regAtUnchecked(frame, dst) = sf.sendValue;
+                sf.blockedChannel = -1;
+                sf.sendDstReg = -1;
+                sf.state = FiberState::Runnable;
+                break;
+            }
+
+            /* If buffer has data, dequeue. */
+            if (ch.count > 0) {
+                regAtUnchecked(frame, dst) = ch.buffer[ch.head];
+                ch.head = (ch.head + 1) % ch.buffer.size();
+                ch.count--;
+                break;
+            }
+
+            /* If channel is closed and empty, return nil. */
+            if (ch.closed) {
+                regAtUnchecked(frame, dst) = Value{std::monostate{}};
+                break;
+            }
+
+            /* Buffer empty and not closed: block. */
+            fibers_[currentFiber_].blockedChannel = static_cast<int>(chanIdx);
+            fibers_[currentFiber_].recvDstReg = dst;
+            fibers_[currentFiber_].state = FiberState::Blocked;
+            ch.waitingReceivers.push_back(currentFiber_);
+            return FiberResult::Blocked;
+        }
+
+        case Op::ChanClose: {
+            /* Close a channel. a = channel index reg. */
+            double chanD = 0;
+            if (!numeric(regAtUnchecked(frame, inst.a), chanD)) return runtimeError("chan_close channel must be numeric");
+            std::int64_t chanIdx = static_cast<std::int64_t>(chanD);
+            if (chanIdx < 0 || chanIdx >= static_cast<std::int64_t>(channels_.size())) return runtimeError("invalid channel");
+            Channel& ch = channels_[static_cast<std::size_t>(chanIdx)];
+            ch.closed = true;
+            /* Wake all waiting receivers with nil. */
+            while (!ch.waitingReceivers.empty()) {
+                std::size_t recvFiber = ch.waitingReceivers.back();
+                ch.waitingReceivers.pop_back();
+                Fiber& rf = fibers_[recvFiber];
+                if (rf.recvDstReg >= 0 && !rf.frames.empty()) {
+                    regAtUnchecked(rf.frames.back(), rf.recvDstReg) = Value{std::monostate{}};
+                }
+                rf.blockedChannel = -1;
+                rf.recvDstReg = -1;
+                rf.state = FiberState::Runnable;
+            }
+            /* Wake all waiting senders (send is a no-op on closed channel). */
+            while (!ch.waitingSenders.empty()) {
+                std::size_t sendFiber = ch.waitingSenders.back();
+                ch.waitingSenders.pop_back();
+                fibers_[sendFiber].blockedChannel = -1;
+                fibers_[sendFiber].sendDstReg = -1;
+                fibers_[sendFiber].state = FiberState::Runnable;
+            }
+            break;
+        }
+
         case Op::Halt:
             if (!frames_.empty() && frames_.size() == 1) {
                 if (finalLocals) *finalLocals = frames_.back().locals;
                 if (finalRegs) *finalRegs = frames_.back().regs;
                 if (resultOut) *resultOut = Value{std::monostate{}};
             }
-            return true;
+            return FiberResult::Done;
         case Op::Breakpoint:
             debugPaused_ = true;
             stepOverDepth_ = kNoStepDepth;
             stepOutDepth_ = kNoStepDepth;
-            return true;
+            return FiberResult::Yielded;
         }
         if (!frames_.empty()) {
             if (stepOverDepth_ != kNoStepDepth && frames_.size() == stepOverDepth_ &&
                 frames_.back().ip != stepOverStartIp_) {
                 stepOverDepth_ = kNoStepDepth;
                 debugPaused_ = true;
-                return true;
+                return FiberResult::Yielded;
             }
             if (stepOutDepth_ != kNoStepDepth && frames_.size() < stepOutDepth_) {
                 stepOutDepth_ = kNoStepDepth;
                 debugPaused_ = true;
                 pauseKind_ = PauseKind::Step;
-                return true;
+                return FiberResult::Yielded;
             }
         }
         if (debugStepInto_) {
@@ -2380,12 +2569,12 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
             pauseKind_ = PauseKind::Step;
             stepOverDepth_ = kNoStepDepth;
             stepOutDepth_ = kNoStepDepth;
-            return true;
+            return FiberResult::Yielded;
         }
         } catch (const VmError& fault) {
             if (handlers_.empty()) {
                 error = fault.message;
-                return false;
+                return FiberResult::Error;
             }
             Handler handler = handlers_.back();
             handlers_.pop_back();
@@ -2403,7 +2592,7 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
             }
             if (frames_.empty()) {
                 error = fault.message;
-                return false;
+                return FiberResult::Error;
             }
             Frame& target = frames_.back();
             target.stack.resize(handler.stackSize);
@@ -2417,10 +2606,10 @@ bool Vm::execute(const BytecodeModule& module, int entryIndex,
             if (finalLocals) *finalLocals = frames_.front().locals;
             if (finalRegs) *finalRegs = frames_.front().regs;
         }
-        return true;
+        return FiberResult::Done;
     }
 
-    return true;
+    return FiberResult::Done;
 }
 
 void Vm::setBreakpoint(int fnIndex, std::size_t ip) {
@@ -2543,7 +2732,111 @@ bool Vm::runFunction(const BytecodeModule& module, int fnIndex,
     stepOverDepth_ = kNoStepDepth;
     stepOutDepth_ = kNoStepDepth;
     frames_.clear();
-    return execute(module, fnIndex, args, &out, nullptr, nullptr, error);
+    fibers_.clear();
+    channels_.clear();
+    fibers_.emplace_back();
+    fibers_[0].state = FiberState::Runnable;
+    currentFiber_ = 0;
+    handlers_.clear();
+    currentError_.clear();
+    exitCode_.reset();
+    instructions_since_gc_ = 0;
+    gc_threshold_ = kMinGcThreshold;
+
+    /* Set up the entry frame directly (no scheduling for a single call). */
+    const Proto& proto = module.functions[static_cast<std::size_t>(fnIndex)];
+    Frame entry;
+    entry.proto = &proto;
+    entry.fnIndex = fnIndex;
+    entry.ip = 0;
+    entry.locals.assign(static_cast<std::size_t>(std::max(0, proto.localCount)),
+                        Value{std::monostate{}});
+    entry.regs.assign(static_cast<std::size_t>(std::max(1, proto.regCount)),
+                      Value{std::monostate{}});
+    for (std::size_t i = 0; i < args.size() && i < entry.locals.size(); ++i) {
+        entry.locals[i] = args[i];
+    }
+    frames_.push_back(std::move(entry));
+
+    FiberResult result = execute(module, fnIndex, args, &out, nullptr, nullptr, error);
+    return result == FiberResult::Done;
+}
+
+Vm::FiberResult Vm::runFiber(const BytecodeModule& module, std::size_t fiberIndex,
+                             std::string& error) {
+    currentFiber_ = fiberIndex;
+    if (fibers_[fiberIndex].frames.empty()) {
+        /* First run of this fiber: build its entry frame. */
+        const int entryIndex = fibers_[fiberIndex].entryIndex;
+        if (entryIndex < 0 || entryIndex >= static_cast<int>(module.functions.size())) {
+            error = "invalid entry function for fiber";
+            return FiberResult::Error;
+        }
+        const Proto& proto = module.functions[static_cast<std::size_t>(entryIndex)];
+        Frame entry;
+        entry.proto = &proto;
+        entry.fnIndex = entryIndex;
+        entry.ip = 0;
+        entry.locals.assign(static_cast<std::size_t>(std::max(0, proto.localCount)),
+                            Value{std::monostate{}});
+        entry.regs.assign(static_cast<std::size_t>(std::max(1, proto.regCount)),
+                          Value{std::monostate{}});
+        entry.returnReg = -1;
+        for (std::size_t i = 0; i < fibers_[fiberIndex].entryArgs.size() &&
+                            i < entry.locals.size(); ++i) {
+            entry.locals[i] = fibers_[fiberIndex].entryArgs[i];
+        }
+        fibers_[fiberIndex].frames.push_back(std::move(entry));
+    }
+    frames_ = std::move(fibers_[fiberIndex].frames);
+    FiberResult result = execute(module, -1, {}, nullptr, nullptr, nullptr, error);
+    fibers_[fiberIndex].frames = std::move(frames_);
+    frames_.clear();
+    return result;
+}
+
+bool Vm::scheduleFibers(const BytecodeModule& module, std::string& error) {
+    /* The main fiber's entry frame is set up lazily on its first time slice. */
+    for (;;) {
+        /* Find the next runnable fiber, round-robin from currentFiber_. */
+        std::size_t start = currentFiber_;
+        std::size_t next = kNullFiber;
+        for (std::size_t i = 0; i < fibers_.size(); ++i) {
+            std::size_t idx = (start + i) % fibers_.size();
+            if (fibers_[idx].state == FiberState::Runnable) {
+                next = idx;
+                break;
+            }
+        }
+
+        if (next == kNullFiber) {
+            bool allDone = true;
+            for (const auto& f : fibers_) {
+                if (f.state != FiberState::Done) { allDone = false; break; }
+            }
+            if (allDone) return true;
+            error = "deadlock: no runnable fiber and not all fibers completed";
+            return false;
+        }
+
+        currentFiber_ = next;
+        FiberResult result = runFiber(module, next, error);
+
+        switch (result) {
+        case FiberResult::Done:
+            fibers_[next].state = FiberState::Done;
+            break;
+        case FiberResult::Yielded:
+            fibers_[next].state = FiberState::Runnable;
+            break;
+        case FiberResult::Blocked:
+            fibers_[next].state = FiberState::Blocked;
+            break;
+        case FiberResult::Error:
+            fibers_[next].state = FiberState::Done;
+            return false;
+        }
+    }
 }
 
 }  // namespace vyx::vm

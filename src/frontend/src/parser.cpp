@@ -407,6 +407,25 @@ std::unique_ptr<ast::BaseStmt> Parser::parseContinue() {
     return stmt;
 }
 
+std::unique_ptr<ast::BaseStmt> Parser::parseSpawn() {
+    Token keyword = advance();
+    /* spawn <call>; the spawned expression should be a function call. */
+    auto call = parseExpression();
+    auto stmt = std::make_unique<ast::SpawnStmt>();
+    stmt->location = keyword.location;
+    stmt->call = std::move(call);
+    matchOrError(TokenKind::Semi, "expected ';' after 'spawn'");
+    return stmt;
+}
+
+std::unique_ptr<ast::BaseStmt> Parser::parseYield() {
+    Token keyword = advance();
+    auto stmt = std::make_unique<ast::YieldStmt>();
+    stmt->location = keyword.location;
+    matchOrError(TokenKind::Semi, "expected ';' after 'yield'");
+    return stmt;
+}
+
 std::unique_ptr<ast::BaseStmt> Parser::parseStruct() {
     Token keyword = advance();
     auto stmt = std::make_unique<ast::StructDecl>();
@@ -482,6 +501,8 @@ std::unique_ptr<ast::BaseStmt> Parser::parseStatement() {
     if (check(TokenKind::For)) return parseFor();
     if (check(TokenKind::Break)) return parseBreak();
     if (check(TokenKind::Continue)) return parseContinue();
+    if (check(TokenKind::Spawn)) return parseSpawn();
+    if (check(TokenKind::Yield)) return parseYield();
     if (check(TokenKind::Enum)) return parseEnum();
     if (check(TokenKind::Struct)) return parseStruct();
     if (check(TokenKind::LBrace)) return parseBlock();

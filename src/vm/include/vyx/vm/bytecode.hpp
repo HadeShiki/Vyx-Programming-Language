@@ -73,7 +73,14 @@ enum class Op : std::uint8_t {
     CallClosure = 64,
     CallNative = 65,
     Breakpoint = 74,
-    NewStruct = 75
+    NewStruct = 75,
+    /* --- Concurrency --- */
+    Spawn = 76,      /* spawn a new fiber: a=dst(fiber id), b=fnIndex, c=argc */
+    Yield = 77,      /* cooperative yield to scheduler */
+    ChanNew = 78,    /* create channel: a=dst, b=capacity */
+    ChanSend = 79,   /* send value on channel: a=chan reg, b=value reg */
+    ChanRecv = 80,   /* receive from channel: a=dst reg, b=chan reg */
+    ChanClose = 81   /* close channel: a=chan reg */
 };
 
 struct Inst {

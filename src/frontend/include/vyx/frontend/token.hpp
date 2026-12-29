@@ -34,6 +34,8 @@ enum class TokenKind {
     Try,
     Catch,
     In,
+    Spawn,
+    Yield,
     LParen,
     RParen,
     LBrace,

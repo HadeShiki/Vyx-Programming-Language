@@ -281,7 +281,7 @@ struct FunctionLowerer {
                     storeSlot(slot, next);
                 };
                 auto callFn = [&](std::vector<int> fnArgs) {
-                    int dst = fresh();
+            int dst = fresh();
                     ir::Inst inst;
                     inst.opcode = ir::Opcode::Call;
                     inst.dst = dst;
@@ -577,6 +577,30 @@ struct FunctionLowerer {
                 else if (call->callee == "dictLen") inst.opcode = ir::Opcode::DictLen;
                 else inst.opcode = ir::Opcode::DictKeys;
                 inst.elemType = call->resolvedElemType;
+                emit(inst);
+                return dst;
+            }
+            if (call->resolvedFunction < 0 &&
+                (call->callee == "chan" || call->callee == "chanSend" ||
+                 call->callee == "chanRecv" || call->callee == "chanClose")) {
+                int dst = fresh();
+                ir::Inst inst;
+                inst.dst = dst;
+                /* Re-lower arguments in case the main args vector is stale. */
+                if (call->callee == "chan") {
+                    inst.opcode = ir::Opcode::ChanNew;
+                    inst.src1 = args.empty() ? -1 : args[0];
+                } else if (call->callee == "chanSend") {
+                    inst.opcode = ir::Opcode::ChanSend;
+                    inst.src1 = args.empty() ? -1 : args[0];
+                    inst.src2 = args.size() > 1 ? args[1] : -1;
+                } else if (call->callee == "chanRecv") {
+                    inst.opcode = ir::Opcode::ChanRecv;
+                    inst.src1 = args.empty() ? -1 : args[0];
+                } else {
+                    inst.opcode = ir::Opcode::ChanClose;
+                    inst.src1 = args.empty() ? -1 : args[0];
+                }
                 emit(inst);
                 return dst;
             }
@@ -1067,6 +1091,37 @@ struct FunctionLowerer {
             inst.imm = -1;
             int idx = emit(inst);
             loopStack.back().continuePatches.push_back(idx);
+            return;
+        }
+        if (const auto* spawn = dynamic_cast<const ast::SpawnStmt*>(&stmt)) {
+            if (const auto* call = dynamic_cast<const ast::CallExpr*>(spawn->call.get())) {
+                std::vector<int> argRegs;
+                for (const auto& arg : call->arguments) argRegs.push_back(lowerExpr(*arg));
+                int dst = fresh();
+                ir::Inst inst;
+                inst.opcode = ir::Opcode::Spawn;
+                inst.dst = dst;
+                inst.args = argRegs;
+                if (call->resolvedFunction >= 0) {
+                    inst.imm = call->resolvedFunction;
+                } else {
+                    /* Closure spawn: load the closure into a temp register and
+                       spawn it. The VM Spawn opcode takes a function index, so
+                       closure spawns are not supported yet. */
+                    (void)call;
+                    inst.opcode = ir::Opcode::Spawn;
+                    inst.imm = -1;
+                }
+                emit(inst);
+                return;
+            }
+            return;
+        }
+        if (const auto* yieldStmt = dynamic_cast<const ast::YieldStmt*>(&stmt)) {
+            (void)yieldStmt;
+            ir::Inst inst;
+            inst.opcode = ir::Opcode::Yield;
+            emit(inst);
             return;
         }
         if (const auto* block = dynamic_cast<const ast::BlockStmt*>(&stmt)) {

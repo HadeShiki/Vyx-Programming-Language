@@ -79,6 +79,12 @@ inline constexpr IrOpcodeMeta kIrOpcodeMeta[] = {
     {false, true, false, true, false, false, true, false, false, false, false}, /* callclosure */
     {false, true, false, false, false, false, true, false, false, false, false}, /* callnative */
     {true, true, false, true, false, false, false, false, false, false, false}, /* newstruct */
+    {false, true, false, false, false, false, true, false, false, false, false}, /* spawn */
+    {false, false, false, false, false, false, false, false, false, false, false}, /* yield */
+    {false, true, false, true, false, false, false, false, false, false, false}, /* channew */
+    {false, false, false, true, true, false, false, false, false, false, false}, /* chansend */
+    {false, true, false, true, false, false, false, false, false, false, false}, /* chanrecv */
+    {false, false, false, true, false, false, false, false, false, false, false}, /* chanclose */
 };
 
 inline constexpr std::size_t kIrOpcodeMetaCount =

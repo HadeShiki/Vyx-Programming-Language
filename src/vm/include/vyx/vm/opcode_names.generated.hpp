@@ -65,6 +65,12 @@ inline constexpr const char* kIrOpcodeNames[] = {
     "callclosure",
     "callnative",
     "newstruct",
+    "spawn",
+    "yield",
+    "channew",
+    "chansend",
+    "chanrecv",
+    "chanclose",
 };
 
 inline constexpr const char* kVmOpcodeNames[] = {
@@ -144,6 +150,12 @@ inline constexpr const char* kVmOpcodeNames[] = {
     "?",
     "breakpoint",
     "newstruct",
+    "spawn",
+    "yield",
+    "channew",
+    "chansend",
+    "chanrecv",
+    "chanclose",
 };
 
 }

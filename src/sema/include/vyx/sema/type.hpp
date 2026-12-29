@@ -19,7 +19,8 @@ enum class TypeKind {
     Struct,
     Array,
     Enum,
-    Dict
+    Dict,
+    Channel
 };
 
 struct Type {

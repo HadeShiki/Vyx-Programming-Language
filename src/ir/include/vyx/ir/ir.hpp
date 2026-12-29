@@ -181,7 +181,14 @@ enum class Opcode {
     CloseUpvalue,
     CallClosure,
     CallNative,
-    NewStruct
+    NewStruct,
+    /* Concurrency */
+    Spawn,
+    Yield,
+    ChanNew,
+    ChanSend,
+    ChanRecv,
+    ChanClose
 };
 
 struct Inst {

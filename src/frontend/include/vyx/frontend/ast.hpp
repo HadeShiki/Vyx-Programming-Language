@@ -150,6 +150,14 @@ struct BreakStmt : BaseStmt {};
 
 struct ContinueStmt : BaseStmt {};
 
+/* `spawn <call>` — start a new fiber running the call. */
+struct SpawnStmt : BaseStmt {
+    std::unique_ptr<BaseExpr> call;
+};
+
+/* `yield` — cooperatively yield to the fiber scheduler. */
+struct YieldStmt : BaseStmt {};
+
 struct StructField {
     std::string name;
     SourceLocation location;

@@ -157,6 +157,25 @@ vm::Proto emitFunction(const ir::Function& fn, std::vector<std::string>* sourceF
             emit(vm::Op::CallNative, addConstant(ir::Constant(inst.name)),
                  static_cast<std::int32_t>(inst.args.size()), inst.dst);
             break;
+        case ir::Opcode::Spawn:
+            for (int arg : inst.args) emit(vm::Op::PushReg, arg);
+            emit(vm::Op::Spawn, inst.dst, inst.imm, static_cast<std::int32_t>(inst.args.size()));
+            break;
+        case ir::Opcode::Yield:
+            emit(vm::Op::Yield);
+            break;
+        case ir::Opcode::ChanNew:
+            emit(vm::Op::ChanNew, inst.dst, inst.src1);
+            break;
+        case ir::Opcode::ChanSend:
+            emit(vm::Op::ChanSend, inst.src1, inst.src2);
+            break;
+        case ir::Opcode::ChanRecv:
+            emit(vm::Op::ChanRecv, inst.dst, inst.src1);
+            break;
+        case ir::Opcode::ChanClose:
+            emit(vm::Op::ChanClose, inst.src1);
+            break;
         case ir::Opcode::Closure:
             emit(vm::Op::Closure, inst.dst, inst.imm);
             break;

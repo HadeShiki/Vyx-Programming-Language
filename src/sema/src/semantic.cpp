@@ -942,6 +942,15 @@ void SemanticAnalyzer::analyzeStmt(ast::BaseStmt& stmt, SymbolTable& table, bool
         (void)imp;
         return;
     }
+    if (auto* spawn = dynamic_cast<ast::SpawnStmt*>(&stmt)) {
+        /* Resolve the spawned call so lowering knows the target function. */
+        if (spawn->call) (void)typeOf(*spawn->call, table);
+        return;
+    }
+    if (auto* yieldStmt = dynamic_cast<ast::YieldStmt*>(&stmt)) {
+        (void)yieldStmt;
+        return;
+    }
     if (auto* block = dynamic_cast<ast::BlockStmt*>(&stmt)) {
         analyzeBlock(*block, table, inFunction, inLoop);
         return;
@@ -1283,6 +1292,24 @@ Type SemanticAnalyzer::typeOf(ast::BaseExpr& expr, SymbolTable& table) {
                 if (!keyPart.empty()) return Type{TypeKind::Array, keyPart};
             }
             return Type{TypeKind::Array, "array"};
+        }
+        if (call->callee == "chan" || call->callee == "chanSend" ||
+            call->callee == "chanRecv" || call->callee == "chanClose") {
+            const std::size_t expected = call->callee == "chan" ? 1
+                                     : call->callee == "chanRecv" ? 1
+                                     : 2;
+            if (call->arguments.size() != expected) {
+                diagnostics_.error(call->location,
+                                   "'" + call->callee + "' expects " +
+                                       std::to_string(expected) + " argument(s)");
+            }
+            call->resolvedFunction = -1;
+            if (call->callee == "chan") return Type{TypeKind::Channel, "channel"};
+            if (call->callee == "chanSend" || call->callee == "chanClose")
+                return Type{TypeKind::Void, "void"};
+            /* chanRecv: result type follows the value received; keep it
+               polymorphic so callers can use whatever was sent. */
+            return Type{TypeKind::Unknown, "auto"};
         }
         auto genericFound = genericFunctions_.find(call->callee);
         if (genericFound != genericFunctions_.end()) {

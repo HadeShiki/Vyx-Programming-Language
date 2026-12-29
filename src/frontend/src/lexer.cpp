@@ -109,6 +109,8 @@ Token Lexer::scanIdentifier(int start) {
         {"struct", TokenKind::Struct},
         {"extern", TokenKind::Extern},
         {"lib", TokenKind::Lib},
+        {"spawn", TokenKind::Spawn},
+        {"yield", TokenKind::Yield},
     };
     auto it = keywords.find(word);
     return makeToken(it == keywords.end() ? TokenKind::Identifier : it->second, start);
