@@ -308,3 +308,401 @@ const char* vyxrt_dict_format(void* dict) {
     buffer_append_char(&buffer, '}');
     return buffer.data;
 }
+/* ---- Concurrency runtime ---- */
+
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <pthread.h>
+#include <sched.h>
+#include <unistd.h>
+#endif
+
+static volatile int registered_atexit = 0;
+
+#if defined(_WIN32)
+static volatile LONG active_threads = 0;
+#else
+static volatile int active_threads = 0;
+static pthread_mutex_t active_lock = PTHREAD_MUTEX_INITIALIZER;
+#endif
+
+static int64_t next_thread_id = 0;
+
+#if defined(_WIN32)
+static void wait_all_threads(void) {
+    while (InterlockedCompareExchange(&active_threads, 0, 0) > 0) {
+        Sleep(1);
+    }
+}
+#else
+static void wait_all_threads(void) {
+    for (;;) {
+        pthread_mutex_lock(&active_lock);
+        int n = active_threads;
+        pthread_mutex_unlock(&active_lock);
+        if (n <= 0) break;
+        usleep(1000);
+    }
+}
+#endif
+
+typedef struct SpawnArgs {
+    void* fn;
+    int64_t a[8];
+} SpawnArgs;
+
+#if defined(_WIN32)
+static DWORD WINAPI spawn_thread_proc(LPVOID param) {
+    SpawnArgs* args = (SpawnArgs*)param;
+    typedef int64_t (*Fn)(void*, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t);
+    Fn fn = (Fn)args->fn;
+    fn(NULL, args->a[0], args->a[1], args->a[2], args->a[3], args->a[4], args->a[5], args->a[6], args->a[7]);
+    free(args);
+    InterlockedDecrement(&active_threads);
+    return 0;
+}
+#else
+static void* spawn_thread_proc(void* param) {
+    SpawnArgs* args = (SpawnArgs*)param;
+    typedef int64_t (*Fn)(void*, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t);
+    Fn fn = (Fn)args->fn;
+    fn(NULL, args->a[0], args->a[1], args->a[2], args->a[3], args->a[4], args->a[5], args->a[6], args->a[7]);
+    free(args);
+    pthread_mutex_lock(&active_lock);
+    active_threads--;
+    pthread_mutex_unlock(&active_lock);
+    return NULL;
+}
+#endif
+
+int64_t vyxrt_spawn(int64_t fn_index,
+                     int64_t a0, int64_t a1, int64_t a2, int64_t a3,
+                     int64_t a4, int64_t a5, int64_t a6, int64_t a7) {
+    if (!registered_atexit) {
+        registered_atexit = 1;
+        atexit(wait_all_threads);
+    }
+    if (fn_index < 0 || fn_index >= vyxrt_fn_table_count) return -1;
+    void* fn = vyxrt_fn_table[fn_index];
+    if (!fn) return -1;
+
+    SpawnArgs* args = (SpawnArgs*)malloc(sizeof(SpawnArgs));
+    if (!args) return -1;
+    args->fn = fn;
+    args->a[0] = a0; args->a[1] = a1; args->a[2] = a2; args->a[3] = a3;
+    args->a[4] = a4; args->a[5] = a5; args->a[6] = a6; args->a[7] = a7;
+
+#if defined(_WIN32)
+    InterlockedIncrement(&active_threads);
+    HANDLE h = CreateThread(NULL, 0, spawn_thread_proc, args, 0, NULL);
+    if (!h) {
+        free(args);
+        InterlockedDecrement(&active_threads);
+        return -1;
+    }
+    CloseHandle(h);
+#else
+    pthread_mutex_lock(&active_lock);
+    active_threads++;
+    pthread_mutex_unlock(&active_lock);
+    pthread_t t;
+    if (pthread_create(&t, NULL, spawn_thread_proc, args) != 0) {
+        free(args);
+        pthread_mutex_lock(&active_lock);
+        active_threads--;
+        pthread_mutex_unlock(&active_lock);
+        return -1;
+    }
+    pthread_detach(t);
+#endif
+
+    int64_t id = ++next_thread_id;
+    return id;
+}
+
+void vyxrt_yield(void) {
+#if defined(_WIN32)
+    Sleep(0);
+#else
+    sched_yield();
+#endif
+}
+
+typedef struct RecvWaiter {
+    int64_t* resultSlot;
+    volatile int done;
+#if defined(_WIN32)
+    CONDITION_VARIABLE cond;
+#else
+    pthread_cond_t cond;
+#endif
+    struct RecvWaiter* next;
+} RecvWaiter;
+
+typedef struct SendWaiter {
+    int64_t value;
+    volatile int done;
+#if defined(_WIN32)
+    CONDITION_VARIABLE cond;
+#else
+    pthread_cond_t cond;
+#endif
+    struct SendWaiter* next;
+} SendWaiter;
+
+typedef struct VyxChan {
+    int64_t capacity;
+    int64_t* buf;
+    int64_t head;
+    int64_t tail;
+    int64_t count;
+    int closed;
+#if defined(_WIN32)
+    CRITICAL_SECTION lock;
+#else
+    pthread_mutex_t lock;
+#endif
+    RecvWaiter* recvWaiters;
+    SendWaiter* sendWaiters;
+} VyxChan;
+
+void* vyxrt_chan_new(int64_t capacity) {
+    if (capacity < 0) capacity = 0;
+    if (capacity > 1000000) capacity = 1000000;
+    VyxChan* ch = (VyxChan*)calloc(1, sizeof(VyxChan));
+    if (!ch) return NULL;
+    ch->capacity = capacity;
+    if (capacity > 0) {
+        ch->buf = (int64_t*)malloc((size_t)capacity * sizeof(int64_t));
+        if (!ch->buf) { free(ch); return NULL; }
+    }
+    ch->head = 0; ch->tail = 0; ch->count = 0;
+    ch->closed = 0;
+    ch->recvWaiters = NULL;
+    ch->sendWaiters = NULL;
+#if defined(_WIN32)
+    InitializeCriticalSection(&ch->lock);
+#else
+    pthread_mutex_init(&ch->lock, NULL);
+#endif
+    return ch;
+}
+
+void vyxrt_chan_send(void* chan, int64_t value) {
+    VyxChan* ch = (VyxChan*)chan;
+    if (!ch) return;
+
+#if defined(_WIN32)
+    EnterCriticalSection(&ch->lock);
+#else
+    pthread_mutex_lock(&ch->lock);
+#endif
+
+    for (;;) {
+        if (ch->closed) break;
+
+        if (ch->recvWaiters) {
+            RecvWaiter* rw = ch->recvWaiters;
+            ch->recvWaiters = rw->next;
+            *(rw->resultSlot) = value;
+            rw->done = 1;
+#if defined(_WIN32)
+            WakeConditionVariable(&rw->cond);
+#else
+            pthread_cond_signal(&rw->cond);
+#endif
+            break;
+        }
+
+        if (ch->capacity > 0 && ch->count < ch->capacity) {
+            ch->buf[ch->tail] = value;
+            ch->tail = (ch->tail + 1) % ch->capacity;
+            ch->count++;
+            break;
+        }
+
+        if (ch->capacity == 0 || ch->count == ch->capacity) {
+            SendWaiter sw;
+            sw.value = value;
+            sw.done = 0;
+#if defined(_WIN32)
+            InitializeConditionVariable(&sw.cond);
+#else
+            pthread_cond_init(&sw.cond, NULL);
+#endif
+            sw.next = ch->sendWaiters;
+            ch->sendWaiters = &sw;
+
+#if defined(_WIN32)
+            SleepConditionVariableCS(&sw.cond, &ch->lock, INFINITE);
+#else
+            pthread_cond_wait(&sw.cond, &ch->lock);
+#endif
+            SendWaiter** pp = &ch->sendWaiters;
+            while (*pp) {
+                if (*pp == &sw) { *pp = sw.next; break; }
+                pp = &(*pp)->next;
+            }
+#if defined(_WIN32)
+#else
+            pthread_cond_destroy(&sw.cond);
+#endif
+            continue;
+        }
+        break;
+    }
+
+#if defined(_WIN32)
+    LeaveCriticalSection(&ch->lock);
+#else
+    pthread_mutex_unlock(&ch->lock);
+#endif
+}
+
+int64_t vyxrt_chan_recv(void* chan) {
+    VyxChan* ch = (VyxChan*)chan;
+    if (!ch) return VYX_NIL_INT;
+
+#if defined(_WIN32)
+    EnterCriticalSection(&ch->lock);
+#else
+    pthread_mutex_lock(&ch->lock);
+#endif
+
+    int64_t result = VYX_NIL_INT;
+    for (;;) {
+        if (ch->count > 0) {
+            result = ch->buf[ch->head];
+            ch->head = (ch->head + 1) % ch->capacity;
+            ch->count--;
+            if (ch->sendWaiters) {
+                SendWaiter* sw = ch->sendWaiters;
+                ch->sendWaiters = sw->next;
+                if (ch->capacity > 0 && ch->count < ch->capacity) {
+                    ch->buf[ch->tail] = sw->value;
+                    ch->tail = (ch->tail + 1) % ch->capacity;
+                    ch->count++;
+                    sw->done = 1;
+#if defined(_WIN32)
+                    WakeConditionVariable(&sw->cond);
+#else
+                    pthread_cond_signal(&sw->cond);
+#endif
+                } else if (ch->capacity == 0) {
+                    /* rendezvous: hand directly to a future receiver not possible here;
+                       instead treat sender's value as delivered to this recv? Already got buffered value.
+                       Just unblock sender. */
+                    sw->done = 1;
+#if defined(_WIN32)
+                    WakeConditionVariable(&sw->cond);
+#else
+                    pthread_cond_signal(&sw->cond);
+#endif
+                }
+            }
+            break;
+        }
+
+        if (ch->sendWaiters) {
+            SendWaiter* sw = ch->sendWaiters;
+            ch->sendWaiters = sw->next;
+            result = sw->value;
+            sw->done = 1;
+#if defined(_WIN32)
+            WakeConditionVariable(&sw->cond);
+#else
+            pthread_cond_signal(&sw->cond);
+#endif
+            break;
+        }
+
+        if (ch->closed) {
+            result = VYX_NIL_INT;
+            break;
+        }
+
+        int64_t slot = VYX_NIL_INT;
+        RecvWaiter rw;
+        rw.resultSlot = &slot;
+        rw.done = 0;
+#if defined(_WIN32)
+        InitializeConditionVariable(&rw.cond);
+#else
+        pthread_cond_init(&rw.cond, NULL);
+#endif
+        rw.next = ch->recvWaiters;
+        ch->recvWaiters = &rw;
+
+#if defined(_WIN32)
+        SleepConditionVariableCS(&rw.cond, &ch->lock, INFINITE);
+#else
+        pthread_cond_wait(&rw.cond, &ch->lock);
+#endif
+
+        RecvWaiter** pp = &ch->recvWaiters;
+        while (*pp) {
+            if (*pp == &rw) { *pp = rw.next; break; }
+            pp = &(*pp)->next;
+        }
+#if defined(_WIN32)
+#else
+        pthread_cond_destroy(&rw.cond);
+#endif
+
+        if (rw.done) {
+            result = slot;
+            break;
+        }
+    }
+
+#if defined(_WIN32)
+    LeaveCriticalSection(&ch->lock);
+#else
+    pthread_mutex_unlock(&ch->lock);
+#endif
+
+    return result;
+}
+
+void vyxrt_chan_close(void* chan) {
+    VyxChan* ch = (VyxChan*)chan;
+    if (!ch) return;
+
+#if defined(_WIN32)
+    EnterCriticalSection(&ch->lock);
+#else
+    pthread_mutex_lock(&ch->lock);
+#endif
+
+    ch->closed = 1;
+
+    while (ch->recvWaiters) {
+        RecvWaiter* rw = ch->recvWaiters;
+        ch->recvWaiters = rw->next;
+        *(rw->resultSlot) = VYX_NIL_INT;
+        rw->done = 1;
+#if defined(_WIN32)
+        WakeConditionVariable(&rw->cond);
+#else
+        pthread_cond_signal(&rw->cond);
+#endif
+    }
+
+    while (ch->sendWaiters) {
+        SendWaiter* sw = ch->sendWaiters;
+        ch->sendWaiters = sw->next;
+        sw->done = 1;
+#if defined(_WIN32)
+        WakeConditionVariable(&sw->cond);
+#else
+        pthread_cond_signal(&sw->cond);
+#endif
+    }
+
+#if defined(_WIN32)
+    LeaveCriticalSection(&ch->lock);
+#else
+    pthread_mutex_unlock(&ch->lock);
+#endif
+}

@@ -580,25 +580,35 @@ struct FunctionLowerer {
                 emit(inst);
                 return dst;
             }
-            if (call->resolvedFunction < 0 &&
-                (call->callee == "chan" || call->callee == "chanSend" ||
-                 call->callee == "chanRecv" || call->callee == "chanClose")) {
+            if (call->callee == "chan" || call->callee == "chanSend" ||
+                call->callee == "chanRecv" || call->callee == "chanClose") {
+                /* ChanSend and ChanClose have no destination register.
+                   ChanNew and ChanRecv do.  Allocate dst only for the latter. */
+                if (call->callee == "chanSend") {
+                    ir::Inst inst;
+                    inst.opcode = ir::Opcode::ChanSend;
+                    inst.dst = -1;
+                    inst.src1 = args.empty() ? -1 : args[0];
+                    inst.src2 = args.size() > 1 ? args[1] : -1;
+                    emit(inst);
+                    return -1;
+                }
+                if (call->callee == "chanClose") {
+                    ir::Inst inst;
+                    inst.opcode = ir::Opcode::ChanClose;
+                    inst.dst = -1;
+                    inst.src1 = args.empty() ? -1 : args[0];
+                    emit(inst);
+                    return -1;
+                }
                 int dst = fresh();
                 ir::Inst inst;
                 inst.dst = dst;
-                /* Re-lower arguments in case the main args vector is stale. */
                 if (call->callee == "chan") {
                     inst.opcode = ir::Opcode::ChanNew;
                     inst.src1 = args.empty() ? -1 : args[0];
-                } else if (call->callee == "chanSend") {
-                    inst.opcode = ir::Opcode::ChanSend;
-                    inst.src1 = args.empty() ? -1 : args[0];
-                    inst.src2 = args.size() > 1 ? args[1] : -1;
-                } else if (call->callee == "chanRecv") {
-                    inst.opcode = ir::Opcode::ChanRecv;
-                    inst.src1 = args.empty() ? -1 : args[0];
                 } else {
-                    inst.opcode = ir::Opcode::ChanClose;
+                    inst.opcode = ir::Opcode::ChanRecv;
                     inst.src1 = args.empty() ? -1 : args[0];
                 }
                 emit(inst);

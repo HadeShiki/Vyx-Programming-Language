@@ -341,6 +341,13 @@ ModuleTypes inferTypes(const ir::Module& module) {
                     inferred = sig ? sig->resultTy : Ty::Unknown;
                     break;
                 }
+                case ir::Opcode::Spawn:
+                    inferred = Ty::Int;
+                    break;
+                case ir::Opcode::ChanNew:
+                    /* Channels are opaque pointers. */
+                    inferred = Ty::Str;
+                    break;
                 default:
                     break;
                 }
@@ -1746,6 +1753,65 @@ private:
             break;
         }
 
+        case ir::Opcode::Spawn: {
+            const int fnIndex = inst.imm;
+            if (fnIndex < 0 || fnIndex >= static_cast<int>(module_.functions.size())) {
+                out_ << "  ; unsupported: spawn target out of range\n";
+                if (!dst.empty()) emitConstantInto(dst, dstType, ir::Constant{std::monostate{}});
+                break;
+            }
+            /* Box up to eight arguments as i64 cells, matching the generic
+               calling convention used by CallClosure and vyxrt_spawn. */
+            std::string argCells[8];
+            for (int a = 0; a < 8; ++a) {
+                if (a < static_cast<int>(inst.args.size())) {
+                    argCells[a] = box(reg(inst.args[a]), typeOf(inst.args[a]));
+                } else {
+                    argCells[a] = "0";
+                }
+            }
+            out_ << "  " << dst << " = call i64 @vyxrt_spawn(i64 " << fnIndex
+                 << ", i64 " << argCells[0] << ", i64 " << argCells[1]
+                 << ", i64 " << argCells[2] << ", i64 " << argCells[3]
+                 << ", i64 " << argCells[4] << ", i64 " << argCells[5]
+                 << ", i64 " << argCells[6] << ", i64 " << argCells[7] << ")\n";
+            break;
+        }
+
+        case ir::Opcode::Yield:
+            out_ << "  call void @vyxrt_yield()\n";
+            break;
+
+        case ir::Opcode::ChanNew: {
+            const std::string cap = inst.src1 >= 0
+                ? convertInto(fresh(), reg(inst.src1), typeOf(inst.src1), Ty::Int)
+                : "0";
+            out_ << "  " << dst << " = call ptr @vyxrt_chan_new(i64 " << cap << ")\n";
+            break;
+        }
+
+        case ir::Opcode::ChanSend: {
+            const std::string chan =
+                convertArgToC(reg(inst.src1), typeOf(inst.src1), CType::Ptr);
+            const std::string value = box(reg(inst.src2), typeOf(inst.src2));
+            out_ << "  call void @vyxrt_chan_send(ptr " << chan << ", i64 " << value << ")\n";
+            break;
+        }
+
+        case ir::Opcode::ChanRecv: {
+            const std::string chan =
+                convertArgToC(reg(inst.src1), typeOf(inst.src1), CType::Ptr);
+            out_ << "  " << dst << " = call i64 @vyxrt_chan_recv(ptr " << chan << ")\n";
+            break;
+        }
+
+        case ir::Opcode::ChanClose: {
+            const std::string chan =
+                convertArgToC(reg(inst.src1), typeOf(inst.src1), CType::Ptr);
+            out_ << "  call void @vyxrt_chan_close(ptr " << chan << ")\n";
+            break;
+        }
+
         case ir::Opcode::Return: {
             const Ty resultType = normalize(types_.functions[index_].result);
             if (inst.src1 < 0) {
@@ -1857,7 +1923,13 @@ std::string emitLlvmIr(const ir::Module& module) {
     out << "declare i64 @vyxrt_random_int(i64, i64)\n";
     out << "declare double @vyxrt_random_double()\n";
     out << "declare i32 @vyxrt_fs_exists(ptr)\n";
-    out << "declare ptr @vyxrt_fs_list_dir(ptr)\n\n";
+    out << "declare ptr @vyxrt_fs_list_dir(ptr)\n";
+    out << "declare i64 @vyxrt_spawn(i64, i64, i64, i64, i64, i64, i64, i64, i64)\n";
+    out << "declare void @vyxrt_yield()\n";
+    out << "declare ptr @vyxrt_chan_new(i64)\n";
+    out << "declare void @vyxrt_chan_send(ptr, i64)\n";
+    out << "declare i64 @vyxrt_chan_recv(ptr)\n";
+    out << "declare void @vyxrt_chan_close(ptr)\n\n";
 
     for (std::size_t i = 0; i < strings.size(); ++i) {
         const std::string& text = *strings[i];
@@ -1865,6 +1937,19 @@ std::string emitLlvmIr(const ir::Module& module) {
             << " x i8] c\"" << escapeLlvmString(text) << "\\00\"\n";
     }
     if (!strings.empty()) out << '\n';
+
+    /* Function table so vyxrt_spawn can look up a function pointer by IR
+       function index. Forward references to @fnname are resolved by the
+       assembler/linker. */
+    if (!module.functions.empty()) {
+        out << "@vyxrt_fn_table_count = constant i32 " << module.functions.size() << "\n";
+        out << "@vyxrt_fn_table = constant [" << module.functions.size() << " x ptr] [";
+        for (std::size_t i = 0; i < module.functions.size(); ++i) {
+            if (i) out << ", ";
+            out << "ptr @" << module.functions[i].name;
+        }
+        out << "]\n\n";
+    }
 
     for (std::size_t i = 0; i < module.functions.size(); ++i) {
         FunctionEmitter emitter(module, types, i, stringIds, out);

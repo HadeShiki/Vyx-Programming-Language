@@ -59,6 +59,24 @@ char* vyxrt_double_to_str(double value);
 
 void vyxrt_sleep_ms(int ms);
 
+/* Concurrency primitives used by the LLVM native backend. Spawn runs a
+   module function (by index into @vyxrt_fn_table) on a new OS thread with up
+   to eight boxed i64 arguments and returns a thread id. Channels are
+   mutex/condition-variable monitored rendezvous or buffered channels. */
+int64_t vyxrt_spawn(int64_t fn_index,
+                    int64_t a0, int64_t a1, int64_t a2, int64_t a3,
+                    int64_t a4, int64_t a5, int64_t a6, int64_t a7);
+void vyxrt_yield(void);
+void* vyxrt_chan_new(int64_t capacity);
+void vyxrt_chan_send(void* chan, int64_t value);
+int64_t vyxrt_chan_recv(void* chan);
+void vyxrt_chan_close(void* chan);
+
+/* Function table indexed by IR function index, emitted by the LLVM backend so
+   vyxrt_spawn can look up a function pointer at run time. */
+extern void* const vyxrt_fn_table[];
+extern int vyxrt_fn_table_count;
+
 double vyxrt_math_sqrt(double x);
 double vyxrt_math_sin(double x);
 double vyxrt_math_cos(double x);
