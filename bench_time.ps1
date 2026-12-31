@@ -1,5 +1,5 @@
 $ErrorActionPreference = "Stop"
-$root = "C:\Users\Lunar\source\repos\Vyx"
+$root = $PSScriptRoot
 Push-Location $root
 $vyx = "$root\build\release\vyx.exe"
 $f = "$root\tests\stdlib_depth_test.vyx"
