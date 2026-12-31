@@ -69,6 +69,12 @@ bool isRegisterOp(Op op) {
     case Op::CloseUpvalue:
     case Op::CallClosure:
     case Op::CallNative:
+    case Op::Spawn:
+    case Op::Yield:
+    case Op::ChanNew:
+    case Op::ChanSend:
+    case Op::ChanRecv:
+    case Op::ChanClose:
         return true;
     }
     return false;
@@ -305,6 +311,35 @@ struct Checker {
                     if (inst.a < 0 || inst.a >= static_cast<std::int32_t>(proto.constants.size()))
                         return fail(proto, ip, "native name constant index out of range");
                     if (inst.b < 0) return fail(proto, ip, "negative argument count");
+                    break;
+
+                case Op::Spawn:
+                    if (!reg(proto, ip, inst.a, "destination")) return false;
+                    if (inst.b < 0 || inst.b >= static_cast<std::int32_t>(module.functions.size()))
+                        return fail(proto, ip, "spawn target out of range");
+                    if (inst.c < 0) return fail(proto, ip, "negative argument count");
+                    break;
+
+                case Op::Yield:
+                    break;
+
+                case Op::ChanNew:
+                    if (!reg(proto, ip, inst.a, "destination")) return false;
+                    if (!reg(proto, ip, inst.b, "capacity")) return false;
+                    break;
+
+                case Op::ChanSend:
+                    if (!reg(proto, ip, inst.a, "channel")) return false;
+                    if (!reg(proto, ip, inst.b, "value")) return false;
+                    break;
+
+                case Op::ChanRecv:
+                    if (!reg(proto, ip, inst.a, "destination")) return false;
+                    if (!reg(proto, ip, inst.b, "channel")) return false;
+                    break;
+
+                case Op::ChanClose:
+                    if (!reg(proto, ip, inst.a, "channel")) return false;
                     break;
 
                 case Op::ExitCall:

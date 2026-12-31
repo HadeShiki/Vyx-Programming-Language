@@ -160,6 +160,31 @@ void testRejectsBadArithmeticOperands() {
     assert(!validate(module));
 }
 
+void testAcceptsConcurrencyOpcodes() {
+    vm::BytecodeModule module = validModule();
+    vm::Proto worker;
+    worker.name = "worker";
+    worker.code.push_back(at(vm::Op::Halt));
+    module.functions.push_back(std::move(worker));
+
+    auto& code = module.functions[0].code;
+    code.insert(code.begin(), at(vm::Op::ChanNew, 0, 1));
+    code.insert(code.begin() + 1, at(vm::Op::ChanSend, 0, 1));
+    code.insert(code.begin() + 2, at(vm::Op::ChanRecv, 1, 0));
+    code.insert(code.begin() + 3, at(vm::Op::ChanClose, 0));
+    code.insert(code.begin() + 4, at(vm::Op::Spawn, 0, 1, 0));
+    code.insert(code.begin() + 5, at(vm::Op::Yield));
+    assert(validate(module));
+
+    module = validModule();
+    module.functions[0].code[0] = at(vm::Op::Spawn, 0, 7, 0);
+    assert(!validate(module));
+
+    module = validModule();
+    module.functions[0].code[0] = at(vm::Op::ChanSend, 5, 0);
+    assert(!validate(module));
+}
+
 void testLineTableValidation() {
     vm::BytecodeModule module = validModule();
     module.sourceFiles.push_back("main.vyx");
@@ -205,5 +230,6 @@ void runValidateTests() {
     testRejectsBadCallTarget();
     testRejectsNegativeFieldIndex();
     testRejectsBadArithmeticOperands();
+    testAcceptsConcurrencyOpcodes();
     testLineTableValidation();
 }
