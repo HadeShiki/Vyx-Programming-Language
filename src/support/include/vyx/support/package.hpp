@@ -7,8 +7,7 @@
 
 namespace vyx {
 
-/* Parsed package manifest. Can come from either vyx-pkg.toml (legacy) or
-   vyx.pkg (Vyx-native source). */
+/* Parsed package manifest. Comes from vyx.pkg (Vyx-native source). */
 struct PackageManifest {
     std::string name;
     std::string version;
@@ -20,9 +19,6 @@ struct PackageManifest {
     std::optional<std::string> onBuild;
     std::optional<std::string> onCache;
 };
-
-/* Parse a vyx-pkg.toml text blob. Returns nullopt on parse failure. */
-std::optional<PackageManifest> parsePackageManifest(const std::string& text);
 
 /* Parse a vyx.pkg Vyx source blob. Walks top-level `let` bindings with simple
    literal values to extract the manifest. Returns nullopt if no name/version. */

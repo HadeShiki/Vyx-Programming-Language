@@ -1,8 +1,0 @@
-[package]
-name = "gfx_lib"
-version = "0.0.1"
-
-[dependencies]
-
-[sources]
-paths = ["src"]
