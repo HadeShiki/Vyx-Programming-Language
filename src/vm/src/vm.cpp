@@ -948,6 +948,16 @@ void Vm::markAllFiberRoots(VyxGC* gc) {
             }
         }
     }
+    /* The current fiber's active frames are held in `frames_`, not in `fibers_`. */
+    for (const Frame& frame : frames_) {
+        for (const Value& v : frame.locals) pushReachable(v, work);
+        for (const Value& v : frame.regs) pushReachable(v, work);
+        for (const Value& v : frame.stack) pushReachable(v, work);
+        for (const ir::UpvalueCellPtr& cell : frame.upvalues) {
+            if (cell->closed && cell->closedValue) pushReachable(*cell->closedValue, work);
+            if (!cell->closed && cell->ref) pushReachable(*cell->ref, work);
+        }
+    }
     /* Channel buffers hold Constants with GC handles; mark them too. */
     for (const Channel& ch : channels_) {
         for (std::size_t i = 0; i < ch.count; ++i) {
@@ -1407,6 +1417,17 @@ void Vm::collectGarbage(std::vector<Frame>& frames,
             }
         }
     }
+    /* Mark roots from the current fiber's active frames (held in `frames_`,
+       not in `fibers_`). */
+    for (const Frame& frame : frames) {
+        for (const Value& value : frame.locals) pushReachable(value, mark_stack_);
+        for (const Value& value : frame.regs) pushReachable(value, mark_stack_);
+        for (const Value& value : frame.stack) pushReachable(value, mark_stack_);
+        for (const ir::UpvalueCellPtr& cell : frame.upvalues) {
+            if (cell->closed && cell->closedValue) pushReachable(*cell->closedValue, mark_stack_);
+            if (!cell->closed && cell->ref) pushReachable(*cell->ref, mark_stack_);
+        }
+    }
     /* Mark channel buffer contents. */
     for (const Channel& ch : channels_) {
         for (std::size_t i = 0; i < ch.count; ++i) {
@@ -1598,8 +1619,11 @@ Vm::FiberResult Vm::execute(const BytecodeModule& module, int entryIndex,
             bytes_at_last_gc = vyx_gc_allocated(gc_);
         }
 
-        /* Preemptive yield after a time slice so other fibers get a turn. */
+        /* Preemptive yield after a time slice so other fibers get a turn.
+           Restore frame.ip so the fetched instruction is re-fetched on resume
+           instead of being skipped. */
         if (instructions_since_gc_ % kTimeSlice == 0) {
+            frame.ip = currentIp;
             return FiberResult::Yielded;
         }
 
